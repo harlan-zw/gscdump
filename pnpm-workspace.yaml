@@ -72,7 +72,7 @@ onlyBuiltDependencies:
   - workerd
 
 catalog:
-  '@cloudflare/vitest-pool-workers': ^0.22.0
+  '@cloudflare/vitest-plugin': ^1.10.0
   '@cloudflare/workers-types': ^5.20260923.1
   '@duckdb/duckdb-wasm': 1.33.1-dev57.0
   '@duckdb/node-api': 1.5.5-r.5
@@ -84,7 +84,7 @@ catalog:
   '@types/proper-lockfile': ^4.1.4
   '@unovis/ts': ^1.7.0
   '@unovis/vue': ^1.7.0
-  '@vitest/browser-playwright': ^5.0.1
+  '@vitest/browser-playwright': ^5.1.2
   '@vueuse/core': ^15.0.0
   aws4fetch: ^1.0.20
   changelogithub: 15.0.5
@@ -130,8 +130,8 @@ catalogs:
     eslint: ^10.11.0
   dev-test:
     '@nuxt/test-utils': ^4.3.2
-    '@vitest/browser': ^5.0.1
-    vitest: 5.0.1
+    '@vitest/browser': ^5.1.2
+    vitest: 5.1.2
   devframe:
     '@types/chrome': ^0.3.4
     '@types/ws': ^8.18.2
@@ -142,6 +142,6 @@ catalogs:
     vite: ^8.3.3
     ws: ^8.22.0
   workers-test:
-    '@vitest/browser-playwright': ^4.1.11
-    '@vitest/ui': ^4.1.11
-    vitest: ^4.1.11
+    '@vitest/browser-playwright': ^5.1.2
+    '@vitest/ui': ^5.1.2
+    vitest: 5.1.2

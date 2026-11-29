@@ -1,5 +1,5 @@
 import process from 'node:process'
-import { cloudflarePool, cloudflareTest } from '@cloudflare/vitest-pool-workers'
+import { cloudflarePool, cloudflareTest } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vitest/config'
 
 // Runs the R2-binding tests inside a real workerd runtime (miniflare-backed R2)
@@ -9,9 +9,6 @@ import { defineConfig } from 'vitest/config'
 //
 // Kept as a SEPARATE config (`pnpm test:workers`) so the default node `pnpm
 // test` run is unaffected; the root config excludes `*.workers.test.ts`.
-//
-// vitest-pool-workers v0.16 (vitest 4) replaced `defineWorkersConfig` with the
-// programmatic `cloudflareTest` plugin + `cloudflarePool` pool initializer.
 const poolOptions = {
   miniflare: {
     compatibilityDate: '2026-08-22',

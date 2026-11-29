@@ -4,6 +4,8 @@ export default defineProject({
   test: {
     name: '@gscdump/sdk',
     globals: true,
+    // The root Vitest run uses the same worker limit for both projects.
+    maxWorkers: 4,
     setupFiles: ['../../vitest.setup.ts'],
     typecheck: {
       enabled: true,
