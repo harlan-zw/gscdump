@@ -39,7 +39,7 @@ The `data` array contains up to one daily row. In `meta.source`, `live` means Se
 
 ## Guides
 
-- [Start](/gscdump-cli/guides/start): access, first result, and agent setup.
+- [Start with gscdump CLI](/gscdump-cli/guides/start): access, first result, and agent setup.
 - [Use data](/gscdump-cli/guides/use-data): Store, queries, and exports.
 - [Investigate traffic](/gscdump-cli/guides/investigate-traffic): seven SEO runbooks.
 - [Check visibility](/gscdump-cli/guides/check-visibility): pages, sitemaps, Google, and Bing.
