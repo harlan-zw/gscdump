@@ -18,7 +18,8 @@ Use read-only gscdump MCP tools. Start with `list-sites`. If no Sites are connec
 ## Fleet
 
 1. Call `get-fleet-analytics` with `period: "last-7d"`, `comparison: "prev-period"`, `sortBy: "clicksDelta"`, and `sortDir: "asc"`. If the user names up to 50 Sites, pass their `siteIds`. For a larger named subset, ask the user to choose up to 50. If the whole Fleet has more than 50 Sites, state that the report covers only the Sites returned.
-2. Use the returned `window` and `window.comparison`. Show Fleet changes only if `deduplicatedTotals._tag` is `Complete` and `previousTotals` is present. Otherwise, show individual Site changes and say which Sites lack comparable data. For Site changes, use `Ok` rows with complete coverage and `previousTotals`. Count each host once, using the Site listed in `includedSiteIds` when duplicates exist.
+2. Use the returned `window` and `window.comparison`. Consider only `Ok` rows that have `coverage.complete: true` and `previousTotals`. For each host, check the eligible row in `deduplicatedTotals.includedSiteIds` first. Call `get-analytics-coverage` with its `siteId` and all four dates. A verified row has both windows complete. If the included row fails, try another eligible row for that host. Check different hosts in parallel when available.
+3. Report a Fleet-wide change only when the full requested scope was returned, `deduplicatedTotals` is `Complete` with `previousTotals`, and every included Site passed the coverage check. If any condition fails, show verified Site changes only, once per host. Name unverified Sites and the affected dates. Leave all aggregate metrics and unverified Site metrics out of the answer, including in explanations or caveats.
 
 ## Answer
 
