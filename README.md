@@ -37,15 +37,15 @@
 ## What is gscdump?
 
 Ask your agent which pages lost clicks last month. Then ask for the queries, dates, and click counts behind its answer.
-You can chart the same Search Console data on gscdump.com or export it as Parquet to query with DuckDB.
+On gscdump.com, you can chart that data or export it as Parquet. Open the export in DuckDB to query it with SQL.
 
 gscdump.com runs the sync and keeps the data it collects past [Google's 16-month window](https://gscdump.com/learn-google-search-console/limits/16-month-data-retention).
-In Local mode, `gscdump sync` saves rows to a Parquet Store on your disk.
+In Local mode, `gscdump sync` saves rows to a Parquet Store on your disk. If you keep the Store, you can query those rows after they leave Google's window.
 Google's [API quotas](https://gscdump.com/learn-google-search-console/api/rate-limits) and [row limits](https://gscdump.com/learn-google-search-console/limits/export-row-limits) still apply when collecting data.
 
 ## Use with Claude or ChatGPT
 
-Add gscdump from your agent's directory, then connect a Site.
+Add gscdump from your agent's directory, then connect a Site. Once gscdump syncs its data, your agent can query it.
 
 - **Claude:** [gscdump in the Claude directory](https://claude.ai/directory/gscdump)
 - **ChatGPT:** [gscdump in the ChatGPT directory](https://chatgpt.com/plugins/plugin_asdk_app_6ac71bf470188191a736feaa2f0c8c6c)
