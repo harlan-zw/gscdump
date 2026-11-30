@@ -12,14 +12,15 @@ Connect your Sites with one Google sign-in. gscdump backfills up to 16 months of
 
 ## Connect
 
-In Claude, open the plugin's **Connectors** tab and select **Connect** for gscdump. Sign in with Google and approve access to the Sites you want to ask about. Follow the [Claude setup guide](https://gscdump.com/mcp/claude) if you need to connect a Site.
+In Claude, open the plugin's **Connectors** tab and select **Connect** for gscdump. Sign in with Google and allow read-only Search Console access for your Google account. In gscdump, connect a Site if needed, then approve the Sites Claude can read. [Claude setup guide](https://gscdump.com/mcp/claude)
 
 Google Search Console access is read-only. A live URL Inspection counts toward your allowance.
 
 ## Install from GitHub in Claude Code
 
 ```sh
-claude plugin install gscdump --marketplace harlan-zw/gscdump
+claude plugin marketplace add harlan-zw/gscdump
+claude plugin install gscdump@gscdump
 ```
 
 Open source: the engine, CLI, and SDK are MIT licensed on GitHub.

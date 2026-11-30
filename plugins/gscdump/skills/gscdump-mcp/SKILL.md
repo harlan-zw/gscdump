@@ -34,7 +34,7 @@ Use gscdump MCP tools only. Never tell the user to run local CLI commands or ter
 ## 3. Find striking-distance queries and CTR wins
 
 1. Call `get-keywords` for the target window; use `questions: "questions"` for question queries or `longQueries: true` for queries with 8 or more words.
-2. Filter rows to positions 4 to 20 with high impressions and low CTR.
+2. While `page.hasMore` is true and `page.nextOffset` is set, fetch the next page. Keep the same Site, dates, filters, `searchType`, and `limit`. Filter the combined rows to positions 4 to 20 with high impressions and low CTR. If you stop early, report that the list is incomplete.
 3. Call `get-ctr-curve` (same window) to compare query CTR against the Site's position buckets and spot underperforming outliers.
 4. Call `get-keyword-details` (`keyword`) to list every page ranking for that query and check split rankings across URLs.
 5. Before proposing title, snippet, or content edits, call `get-page-details` (`url`) to see every query the page serves.
@@ -47,7 +47,7 @@ Read saved `Indexing Evidence` first; saved reads spend no URL Inspection allowa
 2. `get-indexing-urls` (`status`: `"indexed"`, `"not_indexed"`, or `"pending"`; optional `search`): affected URLs.
 3. `list-watched-urls`: scheduled checkpoint history for Watched URLs.
 4. `get-url-inspection` (`url`): saved Google verdict and `lastCheckedAt` for one exact URL on the Site host.
-5. Call `inspect-url` only when no recent saved verdict exists. Saved verdicts under 7 days answer without calling Google; live checks spend the Site's URL Inspection allowance and shared Google daily quota.
+5. Use a saved verdict under 7 days old. If the verdict is older or missing, show any saved verdict and its date. Explain that a live check spends the Site's URL Inspection allowance and shared Google daily quota. Call `inspect-url` only after the user explicitly asks for or approves a live check.
 6. Audit sitemaps and canonicals separately:
    - `get-sitemap-visibility`: `Sitemap search visibility` (sitemap URLs with search impressions), invisible sitemap URLs, orphan ranking URLs; keep distinct from Google indexing.
    - `list-sitemaps`: sitemap URL counts, errors, warnings, `lastDownloaded`.
