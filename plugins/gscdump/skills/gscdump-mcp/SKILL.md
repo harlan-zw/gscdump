@@ -22,7 +22,7 @@ Use gscdump MCP tools only. Never tell the user to run local CLI commands or ter
 
 ## 2. Triage a traffic drop or anomaly
 
-1. If sync coverage looks partial, call `get-analytics-coverage` (current and comparison dates) before explaining a drop.
+1. Before reading comparison metrics, call `get-analytics-coverage` with `startDate`, `endDate`, `comparisonStartDate`, and `comparisonEndDate`, using the same Site and `searchType` as the analytics reads. For `prev-period`, use the preceding equal-length window. For `yoy`, shift both dates back 52 weeks. If either window's `complete` is false or the check fails, report the unverified window and stop. Check narrower dates only if the user asks. Site sync bounds alone cannot prove that every day is covered.
 2. Call `get-analytics` with `startDate`, `endDate`, `comparison: "prev-period"` (or `"yoy"`), and `timeSeries: true`; add `trajectory: true` when checking multi-month decline against peak traffic.
 3. With the same `startDate` and `endDate`, call `list-annotations` (Google Search ranking updates and custom deploy markers), then `get-pages` and `get-keywords` (same `comparison`) for top losing pages and queries.
 4. If `page.hasMore` is true and `page.nextOffset` is non-null, page with the same dates, filters, and `searchType`.
@@ -34,8 +34,8 @@ Use gscdump MCP tools only. Never tell the user to run local CLI commands or ter
 ## 3. Find striking-distance queries and CTR wins
 
 1. Call `get-keywords` for the target window; use `questions: "questions"` for question queries or `longQueries: true` for queries with 8 or more words.
-2. While `page.hasMore` is true and `page.nextOffset` is set, fetch the next page. Keep the same Site, dates, filters, `searchType`, and `limit`. Filter the combined rows to positions 4 to 20 with high impressions and low CTR. If you stop early, report that the list is incomplete.
-3. Call `get-ctr-curve` (same window) to compare query CTR against the Site's position buckets and spot underperforming outliers.
+2. While `page.hasMore` is true and `page.nextOffset` is set, fetch the next page. Keep the same Site, dates, filters, `searchType`, and `limit`. Filter the combined rows to the requested positions and impressions. For striking-distance opportunities, default to positions 4 to 20. If you stop early, report that the list is incomplete.
+3. If the user asks for low CTR or CTR opportunities, call `get-ctr-curve` for the same window and compare query CTR with the Site's position buckets. For a request about positions and impressions alone, keep qualifying rows at any CTR.
 4. Call `get-keyword-details` (`keyword`) to list every page ranking for that query and check split rankings across URLs.
 5. Before proposing title, snippet, or content edits, call `get-page-details` (`url`) to see every query the page serves.
 
