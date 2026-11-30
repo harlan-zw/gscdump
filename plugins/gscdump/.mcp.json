@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "gscdump": {
+      "type": "http",
+      "url": "https://gscdump.com/mcp"
+    }
+  }
+}

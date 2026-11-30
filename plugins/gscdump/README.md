@@ -1,0 +1,27 @@
+# gscdump
+
+Ask Claude to compare your Google Search Console clicks this quarter with the same quarter last year. See which queries and pages gained or lost clicks. Check whether Google indexed a URL. Answers include the rows and dates behind them.
+
+Connect your Sites with one Google sign-in. gscdump backfills up to 16 months of available history. It keeps each day it syncs past Google's 16-month window.
+
+## What to ask first
+
+- Which pages lost clicks this week? Show the queries that lost clicks on those pages.
+- Which queries sit at positions 4 to 20 with high impressions?
+- Is my home page indexed by Google? Show the verdict and the date.
+
+## Connect
+
+In Claude, open the plugin's **Connectors** tab and select **Connect** for gscdump. Sign in with Google and approve access to the Sites you want to ask about. Follow the [Claude setup guide](https://gscdump.com/mcp/claude) if you need to connect a Site.
+
+Google Search Console access is read-only. A live URL Inspection counts toward your allowance.
+
+## Install from GitHub in Claude Code
+
+```sh
+claude plugin install gscdump --marketplace harlan-zw/gscdump
+```
+
+Open source: the engine, CLI, and SDK are MIT licensed on GitHub.
+
+[Privacy](https://gscdump.com/privacy) · [Support](https://gscdump.com/support)
