@@ -9,10 +9,10 @@
 [![gscdump MCP server](https://glama.ai/mcp/servers/harlan-zw/gscdump/badges/score.svg)](https://glama.ai/mcp/servers/harlan-zw/gscdump)
 [![gscdump MCP connector](https://glama.ai/mcp/connectors/com.gscdump/gscdump/badges/score.svg)](https://glama.ai/mcp/connectors/com.gscdump/gscdump)
 
-> **Google Search Console data for agents.** Dump your entire Google Search Console dataset and put your agents to work finding insights and improving your SEO.
+> **Google Search Console data for agents.** Connect Google Search Console to your agents. Ask where clicks fell or which pages compete for the same query. Keep your own copy of the data.
 
 - 🔓 **Open source:** every package in this repository is MIT licensed, including the Google and Bing clients, the Parquet and DuckDB engine, the CLI, and its local MCP server.
-- ☁️ **Hosted:** [gscdump.com](https://gscdump.com) runs the sync and keeps your search history. Add it from the [Claude directory](https://claude.ai/directory/gscdump) or the [ChatGPT directory](https://chatgpt.com/plugins/plugin_asdk_app_6ac71bf470188191a736feaa2f0c8c6c).
+- **Start free on [gscdump.com](https://gscdump.com).** Add gscdump to [Claude](https://claude.ai/directory/gscdump) or [ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6ac71bf470188191a736feaa2f0c8c6c).
 
 <p align="center">
 <table>
@@ -36,19 +36,16 @@
 
 ## What is gscdump?
 
-Google Search Console's API answers narrow questions and [limits how much you can ask](https://gscdump.com/learn-google-search-console/api/rate-limits).
-Its [16-month history window](https://gscdump.com/learn-google-search-console/limits/16-month-data-retention) keeps moving.
-Comparing pages and queries over time takes extra work, especially when you want a chart.
+Ask your agent which pages lost clicks last month. Then ask for the queries, dates, and click counts behind its answer.
+On gscdump.com, you can chart that data or export it as Parquet. Open the export in DuckDB to query it with SQL.
 
-With gscdump, you can keep the data you collect and compare old periods with new ones.
-See the changes in charts, then ask your agents about the same record.
-Keep your own copy for deeper analysis.
-Google's [row limits](https://gscdump.com/learn-google-search-console/limits/export-row-limits) still decide what data is available.
+gscdump.com runs the sync and keeps the data it collects past [Google's 16-month window](https://gscdump.com/learn-google-search-console/limits/16-month-data-retention).
+In Local mode, `gscdump sync` saves rows to a Parquet Store on your disk. If you keep the Store, you can query those rows after they leave Google's window.
+Google's [API quotas](https://gscdump.com/learn-google-search-console/api/rate-limits) and [row limits](https://gscdump.com/learn-google-search-console/limits/export-row-limits) still apply when collecting data.
 
 ## Use with Claude or ChatGPT
 
-Add the hosted gscdump connector from a directory.
-It queries your gscdump.com record, which keeps your collected data after Google's 16-month window moves on.
+Add gscdump from your agent's directory, then connect a Site. Once gscdump syncs its data, your agent can query it.
 
 - **Claude:** [gscdump in the Claude directory](https://claude.ai/directory/gscdump)
 - **ChatGPT:** [gscdump in the ChatGPT directory](https://chatgpt.com/plugins/plugin_asdk_app_6ac71bf470188191a736feaa2f0c8c6c)
@@ -58,9 +55,6 @@ For developers, the CLI runs its own MCP server.
 `gscdump mcp` starts a stdio server in Local mode with your own Google keys.
 It reads live Google data. It does not read your local Store.
 See [AI integration and MCP](./docs/gscdump-cli/guides/1.start/3.connect-an-agent.md) for setup.
-
-Many Search Console MCP servers read Google live on each call and store nothing.
-gscdump keeps history: `gscdump sync` writes your rows to a local Parquet Store that you query with DuckDB, and gscdump.com preserves your collected data.
 
 ## Get Started
 
