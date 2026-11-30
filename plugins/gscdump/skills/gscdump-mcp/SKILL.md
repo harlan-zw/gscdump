@@ -9,7 +9,9 @@ description: >-
 
 # gscdump MCP Workflows
 
-Use gscdump MCP tools only. Never tell the user to run local CLI commands or terminal steps.
+Use gscdump MCP tools for data reads and actions. Never tell the user to run local CLI commands or terminal steps.
+
+For a latest-week click comparison across one Site or a Fleet, invoke `gscdump:weekly-site-check` before calling Tools. Follow its coverage checks for the report.
 
 ## 1. Start and resolve the Site
 
@@ -59,7 +61,7 @@ Read saved `Indexing Evidence` first; saved reads spend no URL Inspection allowa
 ## 5. Compare a Fleet and open visual views
 
 1. For multi-Site questions, use `get-fleet-analytics` instead of per-Site `get-analytics`. Read `deduplicatedTotals` so shared `siteUrl` entries count once; report any held or unsynced Sites returned.
-2. Biggest weekly click drops: pass `period: "last-7d"`, `comparison: "prev-period"`, `sortBy: "clicksDelta"`, `sortDir: "asc"`. Add `includeIndexing: true` or `includeTrajectory: true` when health context helps.
+2. Add `includeIndexing: true` or `includeTrajectory: true` when the Fleet question needs that context.
 3. Interactive dashboard: call `open-explorer`. Omit `siteUrl` for Fleet overview, or pass `siteUrl`, `tab` (`"overview"`, `"pages"`, `"queries"`, `"indexing"`), `period`, and `comparison`.
 
 ## 6. Guardrails and evidence honesty
