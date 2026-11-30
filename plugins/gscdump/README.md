@@ -14,7 +14,7 @@ For weekly SEO reporting, ask Claude for a weekly Site check. It compares the la
 
 ![Claude shows the top five Search Console queries for nuxtseo.com from 31 August to 27 September 2026.](./assets/claude-search-console-report.webp)
 
-This Claude capture shows a query report. The [Claude setup guide](https://gscdump.com/mcp/claude) also shows a weekly click comparison.
+[Open the full-size Claude report](https://gscdump.com/mcp-captures/claude-answer.webp) · [See the weekly example](https://gscdump.com/mcp/claude)
 
 ## Connect
 
