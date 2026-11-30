@@ -1,0 +1,13 @@
+{
+  "name": "gscdump",
+  "description": "Google Search Console data for agents.",
+  "owner": {
+    "name": "Harlan Wilton"
+  },
+  "plugins": [
+    {
+      "name": "gscdump",
+      "source": "./plugins/gscdump"
+    }
+  ]
+}

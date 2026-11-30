@@ -1,0 +1,16 @@
+{
+  "name": "gscdump",
+  "displayName": "gscdump",
+  "version": "0.1.0",
+  "description": "Google Search Console for your agents. Start free. Open-source engine (MIT).",
+  "author": {
+    "name": "Harlan Wilton",
+    "url": "https://harlanzw.com"
+  },
+  "homepage": "https://gscdump.com/mcp/claude",
+  "repository": "https://github.com/harlan-zw/gscdump",
+  "license": "MIT",
+  "privacyPolicyUrl": "https://gscdump.com/privacy",
+  "supportUrl": "https://gscdump.com/support",
+  "documentationUrl": "https://gscdump.com/mcp/claude"
+}
