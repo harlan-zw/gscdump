@@ -33,4 +33,6 @@ Open Claude Code and run `/mcp`. Select the gscdump server and follow the sign-i
 
 Open source: the engine, CLI, and SDK are MIT licensed on GitHub.
 
+gscdump is an unofficial tool by Harlan Wilton. It is not affiliated with or endorsed by Google.
+
 [Privacy](https://gscdump.com/privacy) · [Terms](https://gscdump.com/terms) · [Support](https://gscdump.com/support)
