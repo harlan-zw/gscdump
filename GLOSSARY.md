@@ -83,6 +83,7 @@ flowchart LR
 | Trust gate | `TrustGate`; `computeTrustGate` in `@gscdump/sdk/indexing` | `@gscdump/sdk` | Site 1—1 Trust gate per read | none; its `reason` sentence shows |
 | Index cohort | `IndexCohortCell`; `buildIndexCohortsFromIndexingUrls` in `@gscdump/sdk/indexing` | `@gscdump/sdk` | Site 1—N Index cohort | "route family", "pages under /path" |
 | Regression lead | `IndexingRegressionLead`; `selectIndexingRegressionLead` in `@gscdump/sdk/indexing` | `@gscdump/sdk` | Index cohort 1—0..1 Regression lead | "Google dropped N pages" headline |
+| Index change | `IndexChange`, `SiteIndexChanges`; `classifyIndexChange`, `foldIndexChanges`, and `summarizeSiteIndexChanges` in `@gscdump/sdk/indexing` | `@gscdump/sdk` | Site 1—N Index change per window | "Newly indexed", "Dropped from index" |
 | Team | `gscdumpTeamRowSchema` | `contracts/partner` | Team 1—N Site | "team" |
 | Engine | `packages/engine` + 3 adapters | `@gscdump/engine` | Engine 1—1 Driver | not surfaced |
 | Driver | (runtime handle) | `@gscdump/engine` | — | not surfaced |
@@ -329,6 +330,12 @@ Known URLs are the supplied denominator, not proof of every URL on the Site.
 **Use for:** `IndexCohortCell`, `buildIndexCohortDiagnosis`, `buildIndexCohortsFromIndexingUrls`, and `selectIndexCohortLead`.
 **Never:** cluster, segment, bucket.
 **Casing:** `Index cohort` in prose, `indexCohort` in identifiers.
+
+### Index change
+**Is:** one URL whose saved URL Inspection verdict crossed PASS between two inspections. Newly indexed crosses into PASS; Dropped from index leaves it. It counts on the UTC day of the inspection that found it; the change happened on or before that day. A URL entering or leaving the inspected set is not an Index change.
+**Use for:** `IndexChange`, `SiteIndexChanges`, `classifyIndexChange`, `foldIndexChanges`, and `summarizeSiteIndexChanges`.
+**Never:** deindexed, recovered, fixed, or a claim about why the verdict changed.
+**Casing:** `Index change` in prose.
 
 ### Regression lead
 **Is:** the previously indexed URLs under one Index cohort's path whose saved URL Inspection verdict changed away from PASS. Inspection dates bound the change window; they do not date the change.
