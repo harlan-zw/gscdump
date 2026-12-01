@@ -11,9 +11,10 @@
 
 import type { AnalysisResult } from '@gscdump/engine/analysis-types'
 import type { ReportFinding, ReportSection } from '@gscdump/engine/report'
+import type { CannibalizationReportRow } from '../sections'
 import { defineReport } from '@gscdump/engine/report'
 import { requireReportParam } from '../require'
-import { reportRows, sectionArtifact, sectionCoverage, truncation } from '../sections'
+import { cannibalizationRowSummary, reportRows, sectionArtifact, sectionCoverage, truncation } from '../sections'
 
 export interface PrePublishReportParams {
   /** The topic / keyword phrase or URL slug to check before publishing. Required. */
@@ -59,32 +60,24 @@ export const prePublishReport = defineReport<PrePublishReportParams>({
   },
 })
 
-interface CannibalizationRow {
-  keyword: string
-  variants?: string[]
-  totalClicks: number
-  totalImpressions: number
-  competitorCount: number
-  competitors: { url: string }[]
-}
-
 function buildCannibalizationSection(
   res: AnalysisResult | undefined,
   matches: (val: string | null | undefined) => boolean,
   max: number,
 ): ReportSection {
-  const rows = reportRows<CannibalizationRow>(res)
-    .filter(r =>
-      matches(r.keyword)
-      || (r.variants ?? []).some(v => matches(v))
-      || (r.competitors ?? []).some(p => matches(p.url)),
-    )
+  const rows = reportRows<CannibalizationReportRow>(res)
+    .filter((r) => {
+      const { keyword, urls } = cannibalizationRowSummary(r)
+      return matches(keyword)
+        || (r.variants ?? []).some(v => matches(v))
+        || urls.some(url => matches(url))
+    })
     .sort((a, b) => b.totalClicks - a.totalClicks)
   const kept = rows.slice(0, max)
   const findings: ReportFinding[] = kept.map((r) => {
-    const pageCount = r.competitorCount ?? r.competitors?.length ?? 0
+    const { keyword, pageCount } = cannibalizationRowSummary(r)
     return {
-      entity: { kind: 'query', value: r.keyword },
+      entity: { kind: 'query', value: keyword },
       metrics: {
         pages: pageCount,
         totalClicks: r.totalClicks,

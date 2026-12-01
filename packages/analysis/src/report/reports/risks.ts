@@ -8,9 +8,10 @@
 
 import type { AnalysisResult } from '@gscdump/engine/analysis-types'
 import type { ReportFinding, ReportSection, ReportSeverity } from '@gscdump/engine/report'
+import type { CannibalizationReportRow } from '../sections'
 import { defineReport } from '@gscdump/engine/report'
 import { requireComparisonWindow } from '../require'
-import { reportRows, resultTotal, sectionArtifact, sectionCoverage, truncation } from '../sections'
+import { cannibalizationRowSummary, reportRows, resultTotal, sectionArtifact, sectionCoverage, truncation } from '../sections'
 
 export interface RisksReportParams {
   maxFindings?: number
@@ -81,22 +82,14 @@ function buildDecaySection(res: AnalysisResult | undefined, max: number): Report
   }
 }
 
-interface CannibalizationRow {
-  keyword: string
-  totalClicks: number
-  totalImpressions: number
-  competitorCount: number
-  competitors: { url: string }[]
-}
-
 function buildCannibalizationSection(res: AnalysisResult | undefined, max: number): ReportSection {
-  const rows = reportRows<CannibalizationRow>(res)
+  const rows = reportRows<CannibalizationReportRow>(res)
     .sort((a, b) => b.totalClicks - a.totalClicks)
   const kept = rows.slice(0, max)
   const findings: ReportFinding[] = kept.map((r) => {
-    const pageCount = r.competitorCount ?? r.competitors?.length ?? 0
+    const { keyword, pageCount } = cannibalizationRowSummary(r)
     return {
-      entity: { kind: 'query', value: r.keyword },
+      entity: { kind: 'query', value: keyword },
       metrics: {
         pages: pageCount,
         totalClicks: r.totalClicks,
