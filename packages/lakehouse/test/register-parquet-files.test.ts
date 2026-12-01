@@ -8,6 +8,7 @@ import {
   defineIcebergDataset,
   encodeIcebergBoundValue,
   extractParquetColumnStats,
+  planMemberAppends,
   registerIcebergParquetFiles,
   toIcebergDayCount,
 } from '../src/index'
@@ -40,6 +41,10 @@ interface MockCatalogOptions {
   concurrentLoadGate?: boolean
   ambiguousFirstCommitStatus?: number
   commitFailures?: Array<{ status: number, message: string }>
+  /** Runs before each commit POST; a returned Response replaces the catalog's answer. */
+  interceptCommit?: (attempt: number) => Promise<Response | undefined>
+  /** Runs before each object PUT; a returned Response replaces the store's answer. */
+  interceptPut?: (path: string) => Promise<Response | undefined>
 }
 
 function createMockCatalog(options: MockCatalogOptions = {}) {
@@ -47,6 +52,7 @@ function createMockCatalog(options: MockCatalogOptions = {}) {
   const putPaths: string[] = []
   let loads = 0
   let commits = 0
+  let commitAttempts = 0
   let conflicts = 0
   const queuedFailures = [...(options.commitFailures ?? [])]
 
@@ -86,6 +92,9 @@ function createMockCatalog(options: MockCatalogOptions = {}) {
     const method = init.method ?? 'GET'
     if (url.hostname === 'objects.invalid') {
       if (method === 'PUT') {
+        const intercepted = await options.interceptPut?.(url.pathname)
+        if (intercepted)
+          return intercepted
         putPaths.push(url.pathname)
         objects.set(url.pathname, new Uint8Array(init.body as Uint8Array<ArrayBuffer>))
         return new Response(null)
@@ -117,6 +126,10 @@ function createMockCatalog(options: MockCatalogOptions = {}) {
       requirements: Array<{ 'type': string, 'snapshot-id'?: number | null, 'uuid'?: string }>
       updates: Array<{ action: string, snapshot?: NonNullable<TableMetadata['snapshots']>[number] }>
     }
+
+    const intercepted = await options.interceptCommit?.(++commitAttempts)
+    if (intercepted)
+      return intercepted
 
     if (queuedFailures.length > 0) {
       const failure = queuedFailures.shift()!
@@ -546,6 +559,236 @@ describe('registerIcebergParquetFiles & dataset.registerParquetFiles', () => {
     )
     expect(result._tag).toBe('Registered')
     expect(await storage.getItem(snapKey)).toBeNull()
+  })
+})
+
+function memberFile(name: string) {
+  return {
+    path: `s3://local/warehouse/page_queries/data/${name}.zstd.parquet`,
+    fileSizeBytes: 100,
+    recordCount: 10,
+    partition: { site_id: 1, date_month: 674 },
+  }
+}
+
+async function committedPaths(mock: ReturnType<typeof createMockCatalog>): Promise<string[]> {
+  const files = await dataset.resolveDataFiles(mock.conn, 1, { start: '2026-03-01', end: '2026-03-31' })
+  return files.map(f => f.filePath).sort()
+}
+
+function membersByTag(result: Awaited<ReturnType<typeof registerIcebergParquetFiles>>) {
+  if (result._tag === 'Err')
+    throw new Error(result.message)
+  return Object.fromEntries((result.members ?? []).map(m => [m.memberAppendId, `${m._tag}:${m.snapshotId}`]))
+}
+
+describe('member append ids (one commit, idempotent per member)', () => {
+  it('plans landed and pending members from single-id and batch snapshots', () => {
+    const snapshots = [
+      { 'snapshot-id': 1, 'summary': { 'operation': 'append', 'lakehouse.append-id': 'm1' } },
+      { 'snapshot-id': 2, 'summary': { 'operation': 'append', 'lakehouse.append-id': 'batch', 'lakehouse.member-append-ids': 'm2,m3' } },
+      { 'snapshot-id': 3, 'summary': { 'operation': 'append', 'lakehouse.member-append-ids': ',,' } },
+      { 'snapshot-id': 4 },
+    ]
+    expect(planMemberAppends(snapshots, ['m0', 'm1', 'm3', 'm4'])).toEqual({
+      landed: [
+        { index: 1, memberAppendId: 'm1', snapshotId: '1' },
+        { index: 2, memberAppendId: 'm3', snapshotId: '2' },
+      ],
+      pending: [0, 3],
+    })
+    expect(planMemberAppends(undefined, ['m0'])).toEqual({ landed: [], pending: [0] })
+  })
+
+  it('never commits a member twice when a retry sends a different member set', async () => {
+    const mock = createMockCatalog()
+    const first = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('a'), memberFile('b')], {
+      appendId: 'batch-ab',
+      memberAppendIds: ['m-a', 'm-b'],
+    })
+    expect(first._tag).toBe('Registered')
+    if (first._tag !== 'Registered')
+      throw new Error('expected Registered')
+    expect(mock.metadata().snapshots![0]!.summary['lakehouse.member-append-ids']).toBe('m-a,m-b')
+
+    const retry = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('b'), memberFile('c'), memberFile('a')], {
+      appendId: 'batch-abc',
+      memberAppendIds: ['m-b', 'm-c', 'm-a'],
+    })
+    expect(retry._tag).toBe('Registered')
+    if (retry._tag !== 'Registered')
+      throw new Error('expected Registered')
+    expect(retry.fileCount).toBe(1)
+    expect(membersByTag(retry)).toEqual({
+      'm-a': `AlreadyPresent:${first.snapshotId}`,
+      'm-b': `AlreadyPresent:${first.snapshotId}`,
+      'm-c': `Committed:${retry.snapshotId}`,
+    })
+    expect(mock.metadata().snapshots![1]!.summary['lakehouse.member-append-ids']).toBe('m-c')
+    expect(mock.metadata().snapshots![1]!.summary['lakehouse.append-id']).toBe('batch-abc')
+
+    const subset = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('c')], {
+      appendId: 'batch-c',
+      memberAppendIds: ['m-c'],
+    })
+    expect(subset._tag).toBe('AlreadyApplied')
+    expect(membersByTag(subset)).toEqual({ 'm-c': `AlreadyPresent:${retry.snapshotId}` })
+
+    expect(mock.commits()).toBe(2)
+    expect(await committedPaths(mock)).toEqual([memberFile('a').path, memberFile('b').path, memberFile('c').path])
+  })
+
+  it('treats a single-id snapshot as a landed member, and a batch member as a landed single id', async () => {
+    const mock = createMockCatalog()
+    const single = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('a')], { appendId: 'm-a' })
+    if (single._tag !== 'Registered')
+      throw new Error('expected Registered')
+
+    const batch = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('a'), memberFile('b')], {
+      appendId: 'batch-ab',
+      memberAppendIds: ['m-a', 'm-b'],
+    })
+    if (batch._tag !== 'Registered')
+      throw new Error('expected Registered')
+    expect(membersByTag(batch)).toEqual({
+      'm-a': `AlreadyPresent:${single.snapshotId}`,
+      'm-b': `Committed:${batch.snapshotId}`,
+    })
+
+    const legacy = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('b')], { appendId: 'm-b' })
+    expect(legacy).toEqual({ _tag: 'AlreadyApplied', snapshotId: batch.snapshotId })
+
+    expect(mock.commits()).toBe(2)
+    expect(await committedPaths(mock)).toEqual([memberFile('a').path, memberFile('b').path])
+  })
+
+  it.each([409, 412] as const)('drops the overlapping members of a concurrent writer after the HTTP %i reload', async (status) => {
+    const mock = createMockCatalog({ conflictStatus: status, concurrentLoadGate: true })
+    const [x, y] = await Promise.all([
+      registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('a'), memberFile('b')], {
+        appendId: 'writer-x',
+        memberAppendIds: ['m-a', 'm-b'],
+        commitRetry: FAST_RETRY,
+      }),
+      registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('b'), memberFile('c')], {
+        appendId: 'writer-y',
+        memberAppendIds: ['m-b', 'm-c'],
+        commitRetry: FAST_RETRY,
+      }),
+    ])
+    expect(x._tag).toBe('Registered')
+    expect(y._tag).toBe('Registered')
+    expect(mock.conflicts()).toBe(1)
+    expect(mock.commits()).toBe(2)
+
+    const outcomes = { ...membersByTag(x), ...membersByTag(y) }
+    const committedB = [membersByTag(x)['m-b'], membersByTag(y)['m-b']].filter(v => v?.startsWith('Committed:'))
+    expect(committedB).toHaveLength(1)
+    expect(Object.keys(outcomes).sort()).toEqual(['m-a', 'm-b', 'm-c'])
+
+    const snapshots = mock.metadata().snapshots!
+    expect(snapshots[1]!.summary['added-data-files']).toBe('1')
+    expect(snapshots[1]!.summary['total-data-files']).toBe('3')
+    expect(await committedPaths(mock)).toEqual([memberFile('a').path, memberFile('b').path, memberFile('c').path])
+  })
+
+  it('drops members another writer landed while a 429 commit failure was retried', async () => {
+    const holder: { mock?: ReturnType<typeof createMockCatalog> } = {}
+    const mock = createMockCatalog({
+      interceptCommit: async (attempt) => {
+        if (attempt !== 1)
+          return undefined
+        const other = await registerIcebergParquetFiles(holder.mock!.conn, 'page_queries', [memberFile('b')], { appendId: 'm-b' })
+        expect(other._tag).toBe('Registered')
+        return Response.json({ error: { message: '429 too many commits to this table', code: 429 } }, { status: 429 })
+      },
+    })
+    holder.mock = mock
+
+    const result = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('a'), memberFile('b'), memberFile('c')], {
+      appendId: 'batch-abc',
+      memberAppendIds: ['m-a', 'm-b', 'm-c'],
+      commitRetry: FAST_RETRY,
+    })
+    if (result._tag !== 'Registered')
+      throw new Error('expected Registered')
+    expect(result.fileCount).toBe(2)
+    const outcomes = membersByTag(result)
+    expect(outcomes['m-a']).toBe(`Committed:${result.snapshotId}`)
+    expect(outcomes['m-c']).toBe(`Committed:${result.snapshotId}`)
+    expect(outcomes['m-b']).toMatch(/^AlreadyPresent:/)
+    expect(mock.metadata().snapshots!.at(-1)!.summary['lakehouse.member-append-ids']).toBe('m-a,m-c')
+    expect(await committedPaths(mock)).toEqual([memberFile('a').path, memberFile('b').path, memberFile('c').path])
+  })
+
+  it('drops members another writer landed while a 503 manifest upload was retried', async () => {
+    const holder: { mock?: ReturnType<typeof createMockCatalog>, failed?: boolean } = {}
+    const mock = createMockCatalog({
+      interceptPut: async (path) => {
+        if (holder.failed || !path.endsWith('-m0.avro'))
+          return undefined
+        holder.failed = true
+        const other = await registerIcebergParquetFiles(holder.mock!.conn, 'page_queries', [memberFile('a')], { appendId: 'm-a' })
+        expect(other._tag).toBe('Registered')
+        return new Response('503 Service Unavailable', { status: 503 })
+      },
+    })
+    holder.mock = mock
+
+    const result = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('a'), memberFile('b')], {
+      appendId: 'batch-ab',
+      memberAppendIds: ['m-a', 'm-b'],
+      commitRetry: FAST_RETRY,
+    })
+    if (result._tag !== 'Registered')
+      throw new Error('expected Registered')
+    expect(result.fileCount).toBe(1)
+    expect(membersByTag(result)['m-b']).toBe(`Committed:${result.snapshotId}`)
+    expect(membersByTag(result)['m-a']).toMatch(/^AlreadyPresent:/)
+    expect(await committedPaths(mock)).toEqual([memberFile('a').path, memberFile('b').path])
+  })
+
+  it('reports every member as committed when an ambiguous 503 hid its own landed commit', async () => {
+    const mock = createMockCatalog({ ambiguousFirstCommitStatus: 503 })
+    const result = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('a'), memberFile('b')], {
+      appendId: 'batch-ab',
+      memberAppendIds: ['m-a', 'm-b'],
+      commitRetry: FAST_RETRY,
+    })
+    if (result._tag !== 'Registered')
+      throw new Error('expected Registered')
+    expect(membersByTag(result)).toEqual({
+      'm-a': `Committed:${result.snapshotId}`,
+      'm-b': `Committed:${result.snapshotId}`,
+    })
+    expect(mock.commits()).toBe(1)
+  })
+
+  it('rejects member ids that do not pair one-to-one with files', async () => {
+    const mock = createMockCatalog()
+    const cases: Array<readonly string[]> = [
+      ['m-a'],
+      ['m-a', 'm-a'],
+      ['m-a', ''],
+      ['m-a', 'm,b'],
+      ['m-a', 'x'.repeat(129)],
+    ]
+    for (const memberAppendIds of cases) {
+      const result = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('a'), memberFile('b')], {
+        appendId: 'batch',
+        memberAppendIds,
+      })
+      expect(result).toMatchObject({ _tag: 'Err', reason: 'invalid-append-id' })
+    }
+    expect(mock.loads()).toBe(0)
+  })
+
+  it('refuses a batch appendId that already landed for a different member set', async () => {
+    const mock = createMockCatalog()
+    await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('a')], { appendId: 'batch', memberAppendIds: ['m-a'] })
+    const reused = await registerIcebergParquetFiles(mock.conn, 'page_queries', [memberFile('b')], { appendId: 'batch', memberAppendIds: ['m-b'] })
+    expect(reused).toMatchObject({ _tag: 'Err', reason: 'invalid-append-id' })
+    expect(mock.commits()).toBe(1)
   })
 })
 
