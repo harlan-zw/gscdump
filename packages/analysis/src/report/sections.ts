@@ -33,3 +33,33 @@ export function sectionArtifact(
 export function truncation(total: number, kept: number): ReportSection['truncated'] {
   return total > kept ? { kept, total } : undefined
 }
+
+/**
+ * `cannibalizationAnalyzer` returns SQL-mode `CannibalizationEvent` rows
+ * (`keyword`, `competitorCount`, `competitors[].url`) or row-mode
+ * `CannibalizationResult` rows (`query`, `pages[].page`). Normalize both shapes
+ * once so reports never emit empty entities or zero page counts on row sources.
+ */
+export interface CannibalizationReportRow {
+  keyword?: string
+  query?: string
+  variants?: string[]
+  totalClicks: number
+  totalImpressions: number
+  competitorCount?: number
+  competitors?: { url: string }[]
+  pages?: { page: string }[]
+}
+
+export function cannibalizationRowSummary(row: CannibalizationReportRow): {
+  keyword: string
+  pageCount: number
+  urls: string[]
+} {
+  const urls = row.competitors?.map(c => c.url) ?? row.pages?.map(p => p.page) ?? []
+  return {
+    keyword: row.keyword ?? row.query ?? '',
+    pageCount: row.competitorCount ?? urls.length,
+    urls,
+  }
+}

@@ -133,6 +133,60 @@ describe('default report registry', () => {
   it('does not offer the retired priority report', () => {
     expect(defaultReportRegistry.getReport('priority')).toBeUndefined()
   })
+
+  it('reads row-mode cannibalization results (query + pages) in risks and pre-publish reports', async () => {
+    const rowModeCannibalization = {
+      results: [
+        {
+          query: 'schema validator',
+          pages: [
+            { page: 'https://example.com/tools/schema-validator', clicks: 12, impressions: 200, ctr: 0.06, position: 4 },
+            { page: 'https://example.com/blog/schema-guide', clicks: 4, impressions: 120, ctr: 4 / 120, position: 7 },
+          ],
+          totalClicks: 16,
+          totalImpressions: 320,
+          positionSpread: 3,
+        },
+      ],
+      meta: { total: 1, returned: 1 },
+    }
+    const analyzers = stubRegistry([
+      stubAnalyzer('decay', { results: [], meta: {} }),
+      stubAnalyzer('cannibalization', rowModeCannibalization),
+      stubAnalyzer('dark-traffic', { results: [], meta: {} }),
+      stubAnalyzer('device-gap', { results: [], meta: {} }),
+      stubAnalyzer('striking-distance', { results: [], meta: {} }),
+    ])
+
+    const risks = await runReport(defaultReportRegistry.getReport('risks')!, {
+      source,
+      analyzers,
+      ctx: {
+        ...ctx(),
+        window: { ...WINDOW, comparison: { start: '2024-12-04', end: '2024-12-31', days: 28 } },
+      },
+    })
+    expect(risks.sections.find(s => s.id === 'cannibalization')?.findings).toEqual([
+      {
+        entity: { kind: 'query', value: 'schema validator' },
+        metrics: { pages: 2, totalClicks: 16, totalImpressions: 320 },
+        why: '2 pages competing',
+      },
+    ])
+
+    const prePublish = await runReport(defaultReportRegistry.getReport('pre-publish')!, {
+      source,
+      analyzers,
+      ctx: { ...ctx(), params: { topic: 'schema-guide' } },
+    })
+    expect(prePublish.sections.find(s => s.id === 'cannibalization-risk')?.findings).toEqual([
+      {
+        entity: { kind: 'query', value: 'schema validator' },
+        metrics: { pages: 2, totalClicks: 16, totalImpressions: 320 },
+        why: '2 page(s) already targeting',
+      },
+    ])
+  })
 })
 
 describe('dryRunReport', () => {
