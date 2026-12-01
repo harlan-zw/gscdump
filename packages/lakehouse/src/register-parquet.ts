@@ -14,6 +14,11 @@ import { invalidateSnapshotRef, isCommitTransient } from './catalog'
 import { toIcebergDayCount } from './date'
 
 const APPEND_ID_SUMMARY_KEY = 'lakehouse.append-id'
+const MEMBER_APPEND_IDS_SUMMARY_KEY = 'lakehouse.member-append-ids'
+/** Caps the summary value at 256 x 129 bytes, because every retained snapshot keeps its summary. */
+const MAX_MEMBER_APPEND_IDS = 256
+const MAX_MEMBER_APPEND_ID_LENGTH = 128
+const MEMBER_APPEND_ID_RE = /^[^,\s]+$/
 const INT32_MIN = -2_147_483_648
 const INT32_MAX = 2_147_483_647
 const INT64_MIN = -9_223_372_036_854_775_808n
@@ -37,6 +42,7 @@ const RESERVED_SUMMARY_KEYS = new Set([
   'total-position-deletes',
   'total-equality-deletes',
   APPEND_ID_SUMMARY_KEY,
+  MEMBER_APPEND_IDS_SUMMARY_KEY,
 ])
 
 const UTF8_ENCODER = new TextEncoder()
@@ -114,6 +120,20 @@ export interface RegisterParquetFilesOptions {
    */
   appendId: string
   /**
+   * Optional idempotency token per file, in `files` order. When set, the call
+   * checks each member against every retained snapshot before the first commit
+   * and after every reload (conflict, 429, 5xx). A member counts as landed when
+   * a snapshot carries it as `lakehouse.append-id` or lists it in
+   * `lakehouse.member-append-ids`. Landed members are dropped, and only the rest
+   * are committed, in one snapshot that lists them. When every member landed,
+   * the call returns `AlreadyApplied`. `appendId` is still stamped on the batch,
+   * but it no longer decides on its own whether the batch landed.
+   *
+   * Each id must be unique in the call, non-empty, at most 128 characters, and
+   * free of commas and whitespace. At most 256 members per call.
+   */
+  memberAppendIds?: readonly string[]
+  /**
    * Read Parquet footer metadata (`hyparquet` `parquetMetadataAsync`) for files
    * that omit `columnStats`. Reads only footer bytes; works with ZSTD Parquets.
    * Defaults to `false`.
@@ -141,18 +161,33 @@ export type RegisterParquetFilesErrorReason
     | 'invalid-column-stats'
     | 'unsupported-format'
 
+/** Where one member of a `memberAppendIds` call landed. */
+export interface MemberAppendOutcome {
+  /** `Committed`: in this call's snapshot. `AlreadyPresent`: in an earlier snapshot. */
+  _tag: 'Committed' | 'AlreadyPresent'
+  memberAppendId: string
+  /** Index of the member's file in the `files` argument. */
+  index: number
+  snapshotId: string
+}
+
 export type RegisterParquetFilesResult
   = | {
     _tag: 'Registered'
     snapshotId: string
     manifestPath: string
+    /** Files in this call's snapshot; excludes members that had already landed. */
     fileCount: number
     recordCount: number
     totalBytes: number
+    /** One entry per file, in `files` order. Present only when `memberAppendIds` was passed. */
+    members?: readonly MemberAppendOutcome[]
   }
   | {
     _tag: 'AlreadyApplied'
     snapshotId: string
+    /** One entry per file, in `files` order. Present only when `memberAppendIds` was passed. */
+    members?: readonly MemberAppendOutcome[]
   }
   | {
     _tag: 'Err'
@@ -746,6 +781,22 @@ function validateBasicInputs(
     return err('invalid-append-id', 'appendId must be a non-empty string.')
   if (!Array.isArray(files) || files.length === 0)
     return err('empty-files', 'files must contain at least one Parquet file descriptor.')
+  if (opts.memberAppendIds !== undefined) {
+    const members = opts.memberAppendIds
+    if (!Array.isArray(members) || members.length !== files.length)
+      return err('invalid-append-id', 'memberAppendIds must hold exactly one id per file.')
+    if (members.length > MAX_MEMBER_APPEND_IDS)
+      return err('invalid-append-id', `memberAppendIds holds more than ${MAX_MEMBER_APPEND_IDS} ids.`)
+    const seen = new Set<string>()
+    for (let i = 0; i < members.length; i++) {
+      const id = members[i]
+      if (typeof id !== 'string' || id.length > MAX_MEMBER_APPEND_ID_LENGTH || !MEMBER_APPEND_ID_RE.test(id))
+        return err('invalid-append-id', `memberAppendIds[${i}] must be 1 to ${MAX_MEMBER_APPEND_ID_LENGTH} characters without commas or whitespace.`, i)
+      if (seen.has(id))
+        return err('invalid-append-id', `memberAppendIds[${i}] repeats '${id}'.`, i)
+      seen.add(id)
+    }
+  }
   if (opts.sortOrderId !== undefined && (!Number.isSafeInteger(opts.sortOrderId) || opts.sortOrderId < 0))
     return err('invalid-descriptor', 'Default sortOrderId must be a non-negative safe integer.')
 
@@ -875,13 +926,30 @@ interface BuiltDataFiles {
   changedPartitionCount: number
 }
 
+interface BuiltDataFileSet extends BuiltDataFiles {
+  /** Partition signature per data file, in `dataFiles` order. */
+  partitionSignatures: string[]
+}
+
+function selectBuiltDataFiles(built: BuiltDataFileSet, indexes: readonly number[]): BuiltDataFiles {
+  if (indexes.length === built.dataFiles.length)
+    return built
+  const dataFiles = indexes.map(i => built.dataFiles[i]!)
+  return {
+    dataFiles,
+    totalRecords: dataFiles.reduce((sum, df) => sum + Number(df.record_count), 0),
+    totalBytes: dataFiles.reduce((sum, df) => sum + Number(df.file_size_in_bytes), 0),
+    changedPartitionCount: new Set(indexes.map(i => built.partitionSignatures[i]!)).size,
+  }
+}
+
 function validateAndBuildDataFiles(
   files: readonly ParquetFileDescriptor[],
   schema: Schema,
   partitionSpec: PartitionSpec,
   sortOrders: readonly SortOrder[],
   defaultSortOrderId: number,
-): { _tag: 'Ok', value: BuiltDataFiles } | Extract<RegisterParquetFilesResult, { _tag: 'Err' }> {
+): { _tag: 'Ok', value: BuiltDataFileSet } | Extract<RegisterParquetFilesResult, { _tag: 'Err' }> {
   const fieldsById = new Map<number, Schema['fields'][number]>()
   const fieldsByName = new Map<string, Schema['fields'][number]>()
   for (const field of schema.fields) {
@@ -981,7 +1049,7 @@ function validateAndBuildDataFiles(
   }
 
   const dataFiles: DataFile[] = []
-  const distinctPartitions = new Set<string>()
+  const partitionSignatures: string[] = []
   let totalRecords = 0
   let totalBytes = 0
 
@@ -1069,7 +1137,7 @@ function validateAndBuildDataFiles(
       splitOffsets = parsed
     }
 
-    distinctPartitions.add(partitionSignature(normalizedPartition, partitionSpec))
+    partitionSignatures.push(partitionSignature(normalizedPartition, partitionSpec))
     totalRecords += file.recordCount
     totalBytes += file.fileSizeBytes
 
@@ -1098,7 +1166,8 @@ function validateAndBuildDataFiles(
       dataFiles,
       totalRecords,
       totalBytes,
-      changedPartitionCount: distinctPartitions.size,
+      changedPartitionCount: new Set(partitionSignatures).size,
+      partitionSignatures,
     },
   }
 }
@@ -1129,9 +1198,73 @@ function compareNormalizedBounds(
   return compare(a, b, icebergType)
 }
 
+/** Minimal snapshot shape read by {@link planMemberAppends}. */
+export interface MemberAppendSnapshotLike {
+  readonly 'snapshot-id': number | bigint | string
+  readonly 'summary'?: Readonly<Record<string, unknown>>
+}
+
+/** Which members already landed, and which are still to commit. */
+export interface MemberAppendPlan {
+  landed: { index: number, memberAppendId: string, snapshotId: string }[]
+  /** Indexes into `memberAppendIds` that no retained snapshot holds, ascending. */
+  pending: number[]
+}
+
+function summaryMemberIds(summary: Readonly<Record<string, unknown>> | undefined): string[] {
+  const ids: string[] = []
+  const single = summary?.[APPEND_ID_SUMMARY_KEY]
+  if (typeof single === 'string' && single.length > 0)
+    ids.push(single)
+  // A foreign or malformed value yields no members; it never throws.
+  const list = summary?.[MEMBER_APPEND_IDS_SUMMARY_KEY]
+  if (typeof list === 'string') {
+    for (const id of list.split(',')) {
+      if (id.length > 0)
+        ids.push(id)
+    }
+  }
+  return ids
+}
+
+/**
+ * Pure: split `memberAppendIds` into members that a retained snapshot already
+ * holds and members still to commit. A snapshot holds a member when its
+ * `lakehouse.append-id` equals it or its `lakehouse.member-append-ids` lists it.
+ * The oldest holding snapshot wins.
+ */
+export function planMemberAppends(
+  snapshots: readonly MemberAppendSnapshotLike[] | undefined,
+  memberAppendIds: readonly string[],
+): MemberAppendPlan {
+  const wanted = new Map<string, number>()
+  memberAppendIds.forEach((id, index) => wanted.set(id, index))
+  const landedAt = new Map<number, string>()
+  for (const snapshot of snapshots ?? []) {
+    if (landedAt.size === wanted.size)
+      break
+    for (const id of summaryMemberIds(snapshot.summary)) {
+      const index = wanted.get(id)
+      if (index !== undefined && !landedAt.has(index))
+        landedAt.set(index, String(snapshot['snapshot-id']))
+    }
+  }
+  const landed: MemberAppendPlan['landed'] = []
+  const pending: number[] = []
+  memberAppendIds.forEach((memberAppendId, index) => {
+    const snapshotId = landedAt.get(index)
+    if (snapshotId === undefined)
+      pending.push(index)
+    else
+      landed.push({ index, memberAppendId, snapshotId })
+  })
+  return { landed, pending }
+}
+
 function findSnapshotByAppendId(metadata: TableMetadata, appendId: string): NonNullable<TableMetadata['snapshots']>[number] | undefined {
+  // A batch that listed this id as a member also holds it.
   return metadata.snapshots?.find(
-    snapshot => (snapshot.summary as Record<string, string> | undefined)?.[APPEND_ID_SUMMARY_KEY] === appendId,
+    snapshot => summaryMemberIds(snapshot.summary as Record<string, unknown> | undefined).includes(appendId),
   )
 }
 
@@ -1158,6 +1291,7 @@ function buildAppendSummary(
   built: BuiltDataFiles,
   appendId: string,
   extraProperties: Readonly<Record<string, string>> | undefined,
+  memberAppendIds: readonly string[] | undefined,
 ): NonNullable<TableMetadata['snapshots']>[number]['summary'] {
   const prevSummary = currentSnapshot(metadata)?.summary
   const prevTotals = {
@@ -1190,7 +1324,45 @@ function buildAppendSummary(
     'total-equality-deletes': String(prevTotals.equalityDeletes),
     [APPEND_ID_SUMMARY_KEY]: appendId,
   }
+  if (memberAppendIds)
+    summary[MEMBER_APPEND_IDS_SUMMARY_KEY] = memberAppendIds.join(',')
   return summary as NonNullable<TableMetadata['snapshots']>[number]['summary']
+}
+
+interface StagedManifest {
+  /** `pending` joined, to tell whether the pending set changed since staging. */
+  key: string
+  pending: readonly number[]
+  manifestPath: string
+  manifestLength: bigint
+  built: BuiltDataFiles
+  partitions: ReturnType<typeof buildPartitionSummaries>
+}
+
+type AppendDecision
+  = | { _tag: 'Done', result: RegisterParquetFilesResult }
+    | { _tag: 'Pending', pending: readonly number[], plan?: MemberAppendPlan }
+
+function memberOutcomes(
+  memberIds: readonly string[],
+  plan: MemberAppendPlan,
+  committedSnapshotId: string | undefined,
+): MemberAppendOutcome[] {
+  const outcomes: MemberAppendOutcome[] = []
+  for (const landed of plan.landed) {
+    outcomes[landed.index] = {
+      _tag: landed.snapshotId === committedSnapshotId ? 'Committed' : 'AlreadyPresent',
+      memberAppendId: landed.memberAppendId,
+      index: landed.index,
+      snapshotId: landed.snapshotId,
+    }
+  }
+  // Pending members are in this call's snapshot only when it committed.
+  if (committedSnapshotId !== undefined) {
+    for (const index of plan.pending)
+      outcomes[index] = { _tag: 'Committed', memberAppendId: memberIds[index]!, index, snapshotId: committedSnapshotId }
+  }
+  return outcomes
 }
 
 /**
@@ -1226,21 +1398,70 @@ export async function registerIcebergParquetFiles(
   const writerFn = conn.resolver.writer
 
   const appendId = opts.appendId
+  const memberIds = opts.memberAppendIds
   const maxTransientAttempts = opts.commitRetry?.maxAttempts ?? 6
   const baseDelayMs = opts.commitRetry?.baseDelayMs ?? 1000
   const maxDelayMs = opts.commitRetry?.maxDelayMs ?? 20_000
   const sleep = opts.commitRetry?.sleep ?? defaultSleep
   const random = opts.commitRetry?.random ?? Math.random
   const clock = opts.clock ?? Date.now
+  const loadMetadata = async (): Promise<TableMetadata> => (await restCatalogLoadTable(conn.catalog, { namespace: conn.namespace, table })).metadata
 
-  let workingMetadata = (await restCatalogLoadTable(conn.catalog, {
-    namespace: conn.namespace,
-    table,
-  })).metadata
+  let workingMetadata = await loadMetadata()
+  const snapshotId = newSnapshotId(workingMetadata)
+  const ownSnapshotId = String(snapshotId)
+  const allIndexes = files.map((_, i) => i)
+  let staged: StagedManifest | undefined
 
-  const preExisting = findSnapshotByAppendId(workingMetadata, appendId)
-  if (preExisting)
-    return { _tag: 'AlreadyApplied', snapshotId: String(preExisting['snapshot-id']) }
+  const registeredResult = (stagedNow: StagedManifest, plan: MemberAppendPlan | undefined): RegisterParquetFilesResult => ({
+    _tag: 'Registered',
+    snapshotId: ownSnapshotId,
+    manifestPath: stagedNow.manifestPath,
+    fileCount: stagedNow.built.dataFiles.length,
+    recordCount: stagedNow.built.totalRecords,
+    totalBytes: stagedNow.built.totalBytes,
+    ...(memberIds && plan ? { members: memberOutcomes(memberIds, plan, ownSnapshotId) } : {}),
+  })
+
+  /**
+   * Decide from fresh metadata whether anything is left to commit. Runs before
+   * staging and after every reload, so a member landed by a lost attempt or a
+   * concurrent writer is never committed twice.
+   */
+  const decide = (metadata: TableMetadata): AppendDecision => {
+    if (!memberIds) {
+      const found = findSnapshotByAppendId(metadata, appendId)
+      if (!found)
+        return { _tag: 'Pending', pending: allIndexes }
+      const foundId = String(found['snapshot-id'])
+      return {
+        _tag: 'Done',
+        result: foundId === ownSnapshotId && staged
+          ? registeredResult(staged, undefined)
+          : { _tag: 'AlreadyApplied', snapshotId: foundId },
+      }
+    }
+    const plan = planMemberAppends(metadata.snapshots, memberIds)
+    if (plan.pending.length === 0) {
+      const ownLanded = plan.landed.some(l => l.snapshotId === ownSnapshotId)
+      return {
+        _tag: 'Done',
+        result: ownLanded && staged
+          ? registeredResult(staged, plan)
+          : { _tag: 'AlreadyApplied', snapshotId: plan.landed[0]!.snapshotId, members: memberOutcomes(memberIds, plan, undefined) },
+      }
+    }
+    const batchLanded = metadata.snapshots?.some(
+      snapshot => (snapshot.summary as Record<string, unknown> | undefined)?.[APPEND_ID_SUMMARY_KEY] === appendId,
+    )
+    if (batchLanded)
+      return { _tag: 'Done', result: err('invalid-append-id', `appendId '${appendId}' already landed with a different member set.`) }
+    return { _tag: 'Pending', pending: plan.pending, plan }
+  }
+
+  const initial = decide(workingMetadata)
+  if (initial._tag === 'Done')
+    return initial.result
 
   const rawFormatVersion = workingMetadata['format-version']
   if (rawFormatVersion !== 2 && rawFormatVersion !== 3)
@@ -1297,48 +1518,54 @@ export async function registerIcebergParquetFiles(
   )
   if (builtResult._tag === 'Err')
     return builtResult
-  const built = builtResult.value
-
-  // Phase 1 (once, outside retry loop): write ONE Avro data manifest covering all files.
-  // Manifest Inheritance (Iceberg v2) leaves sequence_number = null on ADDED entries,
-  // so 409/412 conflict rebases reuse this exact manifest without rewriting it.
+  const builtAll = builtResult.value
   const tableUrl = workingMetadata.location
-  const snapshotId = newSnapshotId(workingMetadata)
-  const manifestUuid = uuid4()
-  const manifestPath = `${tableUrl}/metadata/${manifestUuid}-m0.avro`
 
-  let manifestLength = 0n
-  for (let attempt = 0; attempt < maxTransientAttempts; attempt++) {
-    const manifestWriter = writerFn(manifestPath)
-    const writeErr = await Promise.resolve()
-      .then(() => writeDataManifest({
-        writer: manifestWriter,
-        schema,
-        partitionSpec,
-        snapshotId,
-        dataFiles: built.dataFiles,
-        formatVersion,
-      }))
-      .then(() => undefined, (e: unknown) => e)
-    if (writeErr === undefined) {
-      manifestLength = BigInt(manifestWriter.offset)
-      break
+  /**
+   * Write ONE Avro data manifest for the pending files. Manifest Inheritance
+   * (Iceberg v2) leaves sequence_number = null on ADDED entries, so 409/412
+   * rebases reuse it. A new manifest is written only when the pending set shrinks.
+   */
+  const writeManifest = async (pending: readonly number[]): Promise<{ _tag: 'Written', staged: StagedManifest } | { _tag: 'Reloaded' }> => {
+    const built = selectBuiltDataFiles(builtAll, pending)
+    const manifestPath = `${tableUrl}/metadata/${uuid4()}-m0.avro`
+    const key = pending.join(',')
+    for (let attempt = 0; attempt < maxTransientAttempts; attempt++) {
+      const manifestWriter = writerFn(manifestPath)
+      const writeErr = await Promise.resolve()
+        .then(() => writeDataManifest({
+          writer: manifestWriter,
+          schema,
+          partitionSpec,
+          snapshotId,
+          dataFiles: built.dataFiles,
+          formatVersion,
+        }))
+        .then(() => undefined, (e: unknown) => e)
+      if (writeErr === undefined) {
+        return {
+          _tag: 'Written',
+          staged: {
+            key,
+            pending,
+            manifestPath,
+            manifestLength: BigInt(manifestWriter.offset),
+            built,
+            partitions: buildPartitionSummaries(built.dataFiles.map(df => df.partition), schema, partitionSpec),
+          },
+        }
+      }
+      if (!isCommitTransient(writeErr) || attempt === maxTransientAttempts - 1)
+        throw writeErr
+      workingMetadata = await loadMetadata()
+      const after = decide(workingMetadata)
+      if (after._tag === 'Done' || after.pending.join(',') !== key)
+        return { _tag: 'Reloaded' }
+      const ceiling = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt)
+      await sleep(Math.floor(random() * ceiling))
     }
-    if (!isCommitTransient(writeErr) || attempt === maxTransientAttempts - 1)
-      throw writeErr
-    workingMetadata = (await restCatalogLoadTable(conn.catalog, { namespace: conn.namespace, table })).metadata
-    const landed = findSnapshotByAppendId(workingMetadata, appendId)
-    if (landed)
-      return { _tag: 'AlreadyApplied', snapshotId: String(landed['snapshot-id']) }
-    const ceiling = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt)
-    await sleep(Math.floor(random() * ceiling))
+    throw new Error('unreachable: manifest write retry loop exited without a result')
   }
-
-  const partitions = buildPartitionSummaries(
-    built.dataFiles.map(df => df.partition),
-    schema,
-    partitionSpec,
-  )
 
   const props = workingMetadata.properties ?? {}
   const maxConflictRetries = opts.maxConflictRetries
@@ -1347,33 +1574,47 @@ export async function registerIcebergParquetFiles(
   const conflictMinWaitMs = parseTablePropNumber(props['commit.retry.min-wait-ms']) ?? DEFAULT_CONFLICT_MIN_WAIT_MS
   const conflictMaxWaitMs = parseTablePropNumber(props['commit.retry.max-wait-ms']) ?? DEFAULT_CONFLICT_MAX_WAIT_MS
 
-  // Phase 2: stage manifest-list + atomic REST commit with 409/412 rebase and 429/5xx retry.
+  // Stage manifest-list + atomic REST commit with 409/412 rebase and 429/5xx retry.
   let conflictAttempts = 0
   let transientAttempts = 0
 
   for (;;) {
-    const already = findSnapshotByAppendId(workingMetadata, appendId)
-    if (already)
-      return { _tag: 'AlreadyApplied', snapshotId: String(already['snapshot-id']) }
+    const decision = decide(workingMetadata)
+    if (decision._tag === 'Done')
+      return decision.result
+
+    if (!staged || staged.key !== decision.pending.join(',')) {
+      const written = await writeManifest(decision.pending)
+      if (written._tag === 'Reloaded')
+        continue
+      staged = written.staged
+    }
+    const current = staged
 
     const sequenceNumber = BigInt(workingMetadata['last-sequence-number'] ?? 0) + 1n
     const newManifest: Manifest = {
-      manifest_path: manifestPath,
-      manifest_length: manifestLength,
+      manifest_path: current.manifestPath,
+      manifest_length: current.manifestLength,
       partition_spec_id: partitionSpec['spec-id'],
       content: 0,
       sequence_number: sequenceNumber,
       min_sequence_number: sequenceNumber,
       added_snapshot_id: snapshotId,
-      added_files_count: built.dataFiles.length,
+      added_files_count: current.built.dataFiles.length,
       existing_files_count: 0,
       deleted_files_count: 0,
-      added_rows_count: BigInt(built.totalRecords),
+      added_rows_count: BigInt(current.built.totalRecords),
       existing_rows_count: 0n,
       deleted_rows_count: 0n,
-      partitions,
+      partitions: current.partitions,
     }
-    const summary = buildAppendSummary(workingMetadata, built, appendId, opts.snapshotProperties)
+    const summary = buildAppendSummary(
+      workingMetadata,
+      current.built,
+      appendId,
+      opts.snapshotProperties,
+      memberIds ? current.pending.map(i => memberIds[i]!) : undefined,
+    )
 
     const commitOutcome = await buildSnapshotUpdate({
       tableUrl,
@@ -1386,13 +1627,13 @@ export async function registerIcebergParquetFiles(
       formatVersion,
       newManifests: [newManifest],
       summary,
-      writtenFiles: [manifestPath],
+      writtenFiles: [current.manifestPath],
     })
-      .then(staged => restCatalogUpdateTable(conn.catalog, {
+      .then(stagedUpdate => restCatalogUpdateTable(conn.catalog, {
         namespace: conn.namespace,
         table,
-        requirements: staged.requirements,
-        updates: staged.updates,
+        requirements: stagedUpdate.requirements,
+        updates: stagedUpdate.updates,
       }))
       .then(
         () => ({ _tag: 'Committed' as const }),
@@ -1402,14 +1643,7 @@ export async function registerIcebergParquetFiles(
     if (commitOutcome._tag === 'Committed') {
       if (opts.cache)
         await invalidateSnapshotRef(opts.cache, conn.namespace, table, conn.cacheScope)
-      return {
-        _tag: 'Registered',
-        snapshotId: String(snapshotId),
-        manifestPath,
-        fileCount: built.dataFiles.length,
-        recordCount: built.totalRecords,
-        totalBytes: built.totalBytes,
-      }
+      return registeredResult(current, decision.plan)
     }
 
     const { error } = commitOutcome
@@ -1425,27 +1659,17 @@ export async function registerIcebergParquetFiles(
         ? 0
         : Math.min(conflictMaxWaitMs, conflictMinWaitMs * 2 ** (conflictAttempts - 1))
       await sleep(Math.floor(random() * ceiling))
-      workingMetadata = (await restCatalogLoadTable(conn.catalog, { namespace: conn.namespace, table })).metadata
+      workingMetadata = await loadMetadata()
       continue
     }
 
     if (isCommitTransient(error)) {
-      workingMetadata = (await restCatalogLoadTable(conn.catalog, { namespace: conn.namespace, table })).metadata
-      const landed = findSnapshotByAppendId(workingMetadata, appendId)
-      if (landed) {
-        if (opts.cache)
+      workingMetadata = await loadMetadata()
+      const after = decide(workingMetadata)
+      if (after._tag === 'Done') {
+        if (opts.cache && after.result._tag !== 'Err')
           await invalidateSnapshotRef(opts.cache, conn.namespace, table, conn.cacheScope)
-        if (String(landed['snapshot-id']) === String(snapshotId)) {
-          return {
-            _tag: 'Registered',
-            snapshotId: String(snapshotId),
-            manifestPath,
-            fileCount: built.dataFiles.length,
-            recordCount: built.totalRecords,
-            totalBytes: built.totalBytes,
-          }
-        }
-        return { _tag: 'AlreadyApplied', snapshotId: String(landed['snapshot-id']) }
+        return after.result
       }
       transientAttempts++
       if (transientAttempts >= maxTransientAttempts)

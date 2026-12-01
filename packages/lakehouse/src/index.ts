@@ -78,6 +78,7 @@ export type { IcebergFieldSummary, ManifestPartitionFilter, PartitionValueMatch 
 export {
   encodeIcebergBoundValue,
   extractParquetColumnStats,
+  planMemberAppends,
   registerIcebergParquetFiles,
 } from './register-parquet'
 
@@ -85,6 +86,9 @@ export type {
   IcebergBoundScalar,
   IcebergBoundType,
   IcebergSchemaLike,
+  MemberAppendOutcome,
+  MemberAppendPlan,
+  MemberAppendSnapshotLike,
   ParquetFileColumnStats,
   ParquetFileDescriptor,
   ParquetFileMetadataLike,

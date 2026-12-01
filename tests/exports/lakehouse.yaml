@@ -18,6 +18,7 @@
   ICEBERG_TYPE_MAP: object
   invalidateSnapshotRef: function
   listIcebergTables: function
+  planMemberAppends: function
   registerIcebergParquetFiles: function
   resolveIcebergDataFiles: function
   stringifyBigintSafe: function
