@@ -57,9 +57,73 @@ describe('indexNow client', () => {
         return new Response(null, { status, headers: { location: 'https://other.example.com/key.txt' } })
       return new Response(key)
     })
-    expect(await indexNow({ fetch }).verify(input)).toEqual({ ok: true, value: { _tag: 'verification-required', reason: 'key-file-unavailable' } })
+    expect(await indexNow({ fetch }).verify(input)).toEqual({
+      ok: true,
+      value: {
+        _tag: 'verification-required',
+        reason: 'key-file-redirected',
+        diagnostic: { httpStatus: status, redirectTo: 'https://other.example.com/key.txt', contentType: null },
+      },
+    })
     expect(await indexNow({ fetch }).submit(input)).toEqual({ ok: true, value: { _tag: 'failed', httpStatus: status, reason: 'unexpected-response', retryAfterMs: null } })
     expect(fetch).toHaveBeenCalledTimes(2)
+  })
+  it('classifies apex-to-www and www-to-apex redirects separately', async () => {
+    const wwwFetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 308, headers: { location: `https://www.example.com/${key}.txt` } }))
+    expect(await indexNow({ fetch: wwwFetch }).verify(input)).toEqual({
+      ok: true,
+      value: {
+        _tag: 'verification-required',
+        reason: 'key-file-redirected-www',
+        diagnostic: { httpStatus: 308, redirectTo: `https://www.example.com/${key}.txt`, contentType: null },
+      },
+    })
+
+    const apexFetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 301, headers: { location: `https://example.com/${key}.txt` } }))
+    expect(await indexNow({ fetch: apexFetch }).verify({ host: 'www.example.com', key, keyLocation: `https://www.example.com/${key}.txt` })).toEqual({
+      ok: true,
+      value: {
+        _tag: 'verification-required',
+        reason: 'key-file-redirected-apex',
+        diagnostic: { httpStatus: 301, redirectTo: `https://example.com/${key}.txt`, contentType: null },
+      },
+    })
+  })
+  it.each([
+    [404, 'key-file-not-found'],
+    [403, 'key-file-blocked'],
+    [502, 'key-file-server-error'],
+  ] as const)('classifies HTTP %s key file failures with diagnostic status', async (status, reason) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('nope', { status, headers: { 'content-type': 'text/html; charset=utf-8' } }))
+    expect(await indexNow({ fetch }).verify(input)).toEqual({
+      ok: true,
+      value: {
+        _tag: 'verification-required',
+        reason,
+        diagnostic: { httpStatus: status, redirectTo: null, contentType: 'text/html' },
+      },
+    })
+  })
+  it('classifies HTML 200 fallbacks as key-file-html instead of too-large or mismatch', async () => {
+    const htmlHeaderFetch = vi.fn<typeof globalThis.fetch>(async () => new Response(`<!DOCTYPE html><html>${'x'.repeat(2000)}</html>`, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }))
+    expect(await indexNow({ fetch: htmlHeaderFetch }).verify(input)).toEqual({
+      ok: true,
+      value: {
+        _tag: 'verification-required',
+        reason: 'key-file-html',
+        diagnostic: { httpStatus: 200, redirectTo: null, contentType: 'text/html' },
+      },
+    })
+
+    const htmlBodyFetch = vi.fn<typeof globalThis.fetch>(async () => new Response('<!DOCTYPE html><html><body>SPA</body></html>', { status: 200, headers: { 'content-type': 'text/plain' } }))
+    expect(await indexNow({ fetch: htmlBodyFetch }).verify(input)).toEqual({
+      ok: true,
+      value: {
+        _tag: 'verification-required',
+        reason: 'key-file-html',
+        diagnostic: { httpStatus: 200, redirectTo: null, contentType: 'text/plain' },
+      },
+    })
   })
   it('bounds a hanging key body with the request signal', async () => {
     const fetch: typeof globalThis.fetch = async (_url, init) => new Response(new ReadableStream({
