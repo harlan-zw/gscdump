@@ -45,17 +45,28 @@ export const indexNowAutomaticSendingV1Schemas = {
   client: automaticSendingClientSchema.default({ _tag: 'off' }),
 }
 
+const verificationDiagnosticShape = {
+  httpStatus: z.number().int().min(100).max(599).nullable(),
+  redirectTo: z.string().nullable(),
+  contentType: z.string().nullable(),
+}
+export const indexNowVerificationDiagnosticV1Schema = z.strictObject(verificationDiagnosticShape)
+export const indexNowVerificationDiagnosticV1Schemas = {
+  producer: indexNowVerificationDiagnosticV1Schema,
+  client: z.looseObject(verificationDiagnosticShape).nullable().default(null),
+}
+
 const connectionShape = { host: z.string().min(1), keyLocation: httpsUrl }
 export const indexNowConnectionV1Schema = z.discriminatedUnion('_tag', [
   z.strictObject({ _tag: z.literal('disconnected'), host: z.string().min(1) }),
-  z.strictObject({ _tag: z.literal('verification-required'), ...connectionShape, reason: z.string().nullable(), automaticSending: indexNowAutomaticSendingV1Schema }),
+  z.strictObject({ _tag: z.literal('verification-required'), ...connectionShape, reason: z.string().nullable(), diagnostic: indexNowVerificationDiagnosticV1Schema.nullable().optional(), automaticSending: indexNowAutomaticSendingV1Schema }),
   z.strictObject({ _tag: z.literal('connected'), ...connectionShape, verifiedAt: z.iso.datetime(), automaticSending: indexNowAutomaticSendingV1Schema }),
 ])
 export const indexNowConnectionV1Schemas = {
   producer: indexNowConnectionV1Schema,
   client: z.discriminatedUnion('_tag', [
     z.looseObject({ _tag: z.literal('disconnected'), host: z.string().min(1) }),
-    z.looseObject({ _tag: z.literal('verification-required'), ...connectionShape, reason: z.string().nullable(), automaticSending: indexNowAutomaticSendingV1Schemas.client }),
+    z.looseObject({ _tag: z.literal('verification-required'), ...connectionShape, reason: z.string().nullable(), diagnostic: indexNowVerificationDiagnosticV1Schemas.client, automaticSending: indexNowAutomaticSendingV1Schemas.client }),
     z.looseObject({ _tag: z.literal('connected'), ...connectionShape, verifiedAt: z.iso.datetime(), automaticSending: indexNowAutomaticSendingV1Schemas.client }),
   ]),
 }
@@ -103,6 +114,7 @@ export const indexNowSubmissionReceiptV1Schemas = {
   ]),
 }
 export type IndexNowAutomaticSendingV1 = z.infer<typeof indexNowAutomaticSendingV1Schema>
+export type IndexNowVerificationDiagnosticV1 = z.infer<typeof indexNowVerificationDiagnosticV1Schema>
 export type IndexNowConnectionV1 = z.infer<typeof indexNowConnectionV1Schema>
 export type IndexNowSubmissionTriggerV1 = z.infer<typeof indexNowSubmissionTriggerV1Schema>
 export type IndexNowSubmissionReceiptV1 = z.infer<typeof indexNowSubmissionReceiptV1Schema>

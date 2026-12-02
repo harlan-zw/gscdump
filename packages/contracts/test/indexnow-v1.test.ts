@@ -56,4 +56,11 @@ describe('indexNow automatic sending wire boundary', () => {
     expect(indexNowAutomaticSendingUpdateV1Schema.safeParse({ automaticSending: true }).success).toBe(false)
     expect(indexNowAutomaticSendingUpdateV1Schema.safeParse({ automaticSending: 'on', urls: [] }).success).toBe(false)
   })
+
+  it('carries optional verification diagnostics and defaults missing client diagnostic to null', () => {
+    const base = { _tag: 'verification-required' as const, host: 'example.com', keyLocation: 'https://example.com/abc12345.txt', reason: 'key-file-redirected-www', automaticSending: { _tag: 'off' as const } }
+    const diagnostic = { httpStatus: 308, redirectTo: 'https://www.example.com/abc12345.txt', contentType: 'text/plain' }
+    expect(indexNowConnectionV1Schema.parse({ ...base, diagnostic })).toEqual({ ...base, diagnostic })
+    expect(indexNowConnectionV1Schemas.client.parse(base)).toEqual({ ...base, diagnostic: null })
+  })
 })

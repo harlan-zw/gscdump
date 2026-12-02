@@ -385,6 +385,8 @@
   indexNowSubmissionReceiptV1Schemas: object
   indexNowSubmissionTriggerV1Schema: object
   indexNowSubmitV1Schema: object
+  indexNowVerificationDiagnosticV1Schema: object
+  indexNowVerificationDiagnosticV1Schemas: object
   indexNowWeekSummaryV1Schemas: object
   isUnknownHttpV1OperationError: function
   listHttpOperations: function
@@ -517,6 +519,8 @@
   indexNowSubmissionReceiptV1Schemas: object
   indexNowSubmissionTriggerV1Schema: object
   indexNowSubmitV1Schema: object
+  indexNowVerificationDiagnosticV1Schema: object
+  indexNowVerificationDiagnosticV1Schemas: object
   indexNowWeekSummaryV1Schemas: object
   isUnknownHttpV1OperationError: function
   listHttpOperations: function

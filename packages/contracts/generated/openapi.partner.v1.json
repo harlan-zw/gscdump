@@ -20870,6 +20870,48 @@
                                 }
                               ]
                             },
+                            "diagnostic": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "contentType": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "httpStatus": {
+                                      "anyOf": [
+                                        {
+                                          "maximum": 599,
+                                          "minimum": 100,
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "redirectTo": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "httpStatus",
+                                    "redirectTo",
+                                    "contentType"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "host": {
                               "minLength": 1,
                               "type": "string"
@@ -21361,6 +21403,48 @@
                                     "lastCheck"
                                   ],
                                   "type": "object"
+                                }
+                              ]
+                            },
+                            "diagnostic": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "contentType": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "httpStatus": {
+                                      "anyOf": [
+                                        {
+                                          "maximum": 599,
+                                          "minimum": 100,
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "redirectTo": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "httpStatus",
+                                    "redirectTo",
+                                    "contentType"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
                                 }
                               ]
                             },
@@ -21867,6 +21951,48 @@
                                 }
                               ]
                             },
+                            "diagnostic": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "contentType": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "httpStatus": {
+                                      "anyOf": [
+                                        {
+                                          "maximum": 599,
+                                          "minimum": 100,
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "redirectTo": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "httpStatus",
+                                    "redirectTo",
+                                    "contentType"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "host": {
                               "minLength": 1,
                               "type": "string"
@@ -22356,6 +22482,48 @@
                                     "lastCheck"
                                   ],
                                   "type": "object"
+                                }
+                              ]
+                            },
+                            "diagnostic": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "contentType": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "httpStatus": {
+                                      "anyOf": [
+                                        {
+                                          "maximum": 599,
+                                          "minimum": 100,
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "redirectTo": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "httpStatus",
+                                    "redirectTo",
+                                    "contentType"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
                                 }
                               ]
                             },
@@ -44303,6 +44471,48 @@
                                               "lastCheck"
                                             ],
                                             "type": "object"
+                                          }
+                                        ]
+                                      },
+                                      "diagnostic": {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "contentType": {
+                                                "type": [
+                                                  "string",
+                                                  "null"
+                                                ]
+                                              },
+                                              "httpStatus": {
+                                                "anyOf": [
+                                                  {
+                                                    "maximum": 599,
+                                                    "minimum": 100,
+                                                    "type": "integer"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "redirectTo": {
+                                                "type": [
+                                                  "string",
+                                                  "null"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "httpStatus",
+                                              "redirectTo",
+                                              "contentType"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "type": "null"
                                           }
                                         ]
                                       },
