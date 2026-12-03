@@ -7,7 +7,6 @@
 // `./indexing-issues` (noindex, redirect, alternate canonical) is absent on
 // purpose: a row that offers to fix an intentional redirect is noise.
 
-import type { CoverageStateCounts } from '@gscdump/contracts'
 import type { IndexingTrendReading } from './readings'
 
 export type SiteIndexingIssuePoint = Pick<IndexingTrendReading, 'issues' | 'coverage' | 'signals' | 'coverageStates'>
@@ -21,29 +20,24 @@ export interface SiteIndexingIssue {
   filter: { key: 'issue' | 'facet', value: string }
 }
 
-interface IssueSpec extends Omit<SiteIndexingIssue, 'count'> {
-  /** Sort rank: 0 is an actionable failure, 1 needs attention. Ties break on count. */
-  rank: number
-  pick: (point: SiteIndexingIssuePoint) => number | undefined
-}
+// Tuple: [id, label, rank, bucket (0=issues, 1=coverage, 2=signals), field, hasCoverageCount, isFacet?]
+type IssueSpec = readonly [string, string, 0 | 1, 0 | 1 | 2, string, 0 | 1, 1?]
 
-function counted(point: SiteIndexingIssuePoint): CoverageStateCounts | undefined {
-  return point.coverageStates?._tag === 'counted' ? point.coverageStates.counts : undefined
-}
+const BUCKETS = ['issues', 'coverage', 'signals'] as const
 
 const ISSUE_SPECS: readonly IssueSpec[] = [
-  { id: 'server-error', label: 'Server error', rank: 0, pick: p => p.issues?.serverError ?? counted(p)?.server_error, filter: { key: 'issue', value: 'server_error' } },
-  { id: 'access-forbidden', label: 'Blocked: forbidden (403)', rank: 0, pick: p => p.issues?.accessForbidden ?? counted(p)?.access_forbidden, filter: { key: 'issue', value: 'access_forbidden' } },
-  { id: 'access-denied', label: 'Blocked: unauthorized (401)', rank: 0, pick: p => p.issues?.accessDenied ?? counted(p)?.access_denied, filter: { key: 'issue', value: 'access_denied' } },
-  { id: 'blocked-4xx', label: 'Blocked: other 4xx', rank: 0, pick: p => p.issues?.blocked4xx ?? counted(p)?.blocked_4xx, filter: { key: 'issue', value: 'blocked_4xx' } },
-  { id: 'redirect-error', label: 'Redirect error', rank: 0, pick: p => p.issues?.redirectError ?? counted(p)?.redirect_error, filter: { key: 'issue', value: 'redirect_error' } },
-  { id: 'crawl-error', label: 'Crawl error', rank: 0, pick: p => p.issues?.crawlError, filter: { key: 'issue', value: 'crawl_error' } },
-  { id: 'not-found', label: 'Not found', rank: 0, pick: p => p.issues?.notFound ?? counted(p)?.not_found, filter: { key: 'issue', value: 'not_found' } },
-  { id: 'soft-404', label: 'Soft 404', rank: 0, pick: p => p.issues?.soft404 ?? counted(p)?.soft_404, filter: { key: 'issue', value: 'soft_404' } },
-  { id: 'crawled-not-indexed', label: 'Crawled, not indexed', rank: 0, pick: p => p.coverage?.crawledNotIndexed ?? counted(p)?.crawled_not_indexed, filter: { key: 'issue', value: 'crawled_not_indexed' } },
-  { id: 'discovered-not-indexed', label: 'Discovered, not crawled', rank: 1, pick: p => p.coverage?.discoveredNotCrawled ?? counted(p)?.discovered_not_indexed, filter: { key: 'issue', value: 'discovered_not_indexed' } },
-  { id: 'blocked-robots', label: 'Blocked by robots.txt', rank: 1, pick: p => p.issues?.blockedByRobots ?? counted(p)?.blocked_robots, filter: { key: 'issue', value: 'blocked_robots' } },
-  { id: 'rich-results', label: 'Rich result errors', rank: 1, pick: p => p.signals?.richResultsFail, filter: { key: 'facet', value: 'rich_results' } },
+  ['server-error', 'Server error', 0, 0, 'serverError', 1],
+  ['access-forbidden', 'Blocked: forbidden (403)', 0, 0, 'accessForbidden', 1],
+  ['access-denied', 'Blocked: unauthorized (401)', 0, 0, 'accessDenied', 1],
+  ['blocked-4xx', 'Blocked: other 4xx', 0, 0, 'blocked4xx', 1],
+  ['redirect-error', 'Redirect error', 0, 0, 'redirectError', 1],
+  ['crawl-error', 'Crawl error', 0, 0, 'crawlError', 0],
+  ['not-found', 'Not found', 0, 0, 'notFound', 1],
+  ['soft-404', 'Soft 404', 0, 0, 'soft404', 1],
+  ['crawled-not-indexed', 'Crawled, not indexed', 0, 1, 'crawledNotIndexed', 1],
+  ['discovered-not-indexed', 'Discovered, not crawled', 1, 1, 'discoveredNotCrawled', 1],
+  ['blocked-robots', 'Blocked by robots.txt', 1, 0, 'blockedByRobots', 1],
+  ['rich-results', 'Rich result errors', 1, 2, 'richResultsFail', 0, 1],
 ]
 
 /** The positive-count issue rows of one reading: failures first, then larger counts. */
@@ -51,9 +45,16 @@ export function getSiteIndexingIssues(point: SiteIndexingIssuePoint | null | und
   if (!point)
     return []
 
-  return ISSUE_SPECS
-    .map(spec => ({ ...spec, count: spec.pick(point) ?? 0 }))
-    .filter(issue => issue.count > 0)
+  const counts = point.coverageStates?._tag === 'counted' ? point.coverageStates.counts as Record<string, number | undefined> : undefined
+  const out: Array<SiteIndexingIssue & { rank: number }> = []
+  for (const [id, label, rank, bucketIdx, field, hasCoverage, isFacet] of ISSUE_SPECS) {
+    const value = id.replaceAll('-', '_')
+    const group = point[BUCKETS[bucketIdx]] as Record<string, number | undefined> | undefined
+    const n = group?.[field] ?? (hasCoverage ? counts?.[value] : undefined) ?? 0
+    if (n > 0)
+      out.push({ id, label, count: n, rank, filter: { key: isFacet ? 'facet' : 'issue', value } })
+  }
+  return out
     .sort((a, b) => a.rank - b.rank || b.count - a.count)
     .map(({ id, label, count, filter }) => ({ id, label, count, filter }))
 }
