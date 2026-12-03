@@ -91,4 +91,17 @@ Errors: n/a
     expect(buildIndexingPortfolioMarkdown({ title: 'none', periodLabel: 'Last 28 days', range: null, sites: [markdownSite('a', [])] }, '28d'))
       .toContain('_No indexing data available for the selected period._')
   })
+
+  it('includes 403 and blocked-4xx crawl errors in the Site error summary', () => {
+    const output = buildIndexingPortfolioMarkdown({
+      title: 'shop-example.com',
+      periodLabel: 'Last 7 days',
+      range: null,
+      sites: [markdownSite('shop', trend, {
+        hostname: 'shop-example.com',
+        latestIssues: { notFound: 0, soft404: 0, serverError: 0, accessForbidden: 1, blocked4xx: 2 },
+      })],
+    }, '7d')
+    expect(output).toContain('Errors: 3 (forbidden-403 1, blocked-4xx 2)')
+  })
 })

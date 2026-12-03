@@ -9,7 +9,7 @@
 // `quality_rejection` is a preserved public tag for crawled-not-indexed and
 // soft-404 observations. Neither state establishes a quality violation.
 
-import type { SearchConsoleStageIssue } from './search-console-stage'
+import type { SearchConsoleStageIssue, SearchConsoleStageSitemap } from './search-console-stage'
 import { countSearchConsoleIssues, formatSearchConsoleCount } from './search-console-signals'
 import { normalizeSiteType } from './site-baseline'
 
@@ -105,6 +105,8 @@ export interface SiteTriageInput {
   totalUrls?: number | null
   indexed?: number | null
   issues?: SearchConsoleStageIssue[] | null
+  /** Submitted sitemaps when available, used to detect broken or empty sitemaps. */
+  sitemaps?: SearchConsoleStageSitemap[] | null
   /** Real on-page faults from the crawl audit: 5xx, broken internal links/images. Excludes intentional noindex/404. */
   crawlAuditBlockerCount?: number | null
   /** AI profile type — drives purpose-expected subtraction. */
@@ -239,19 +241,32 @@ export function classifyHealthStage(input: SiteTriageInput): HealthVerdict {
   const noindex = countSearchConsoleIssues(issues, 'noindex')
   const notFound = countSearchConsoleIssues(issues, 'not_found')
   const softFound = countSearchConsoleIssues(issues, 'soft_404')
-  const serverError = countSearchConsoleIssues(issues, 'server_error', 'blocked_robots', 'access_denied', 'forbidden')
+  const accessFaults = countSearchConsoleIssues(
+    issues,
+    'server_error',
+    'blocked_robots',
+    'access_denied',
+    'access_forbidden',
+    'forbidden',
+    'blocked_4xx',
+    'redirect_error',
+    'crawl_error',
+  )
   const crawledNotIndexed = countSearchConsoleIssues(issues, 'crawled_not_indexed')
   const discoveredNotIndexed = countSearchConsoleIssues(issues, 'discovered_not_indexed')
 
-  const intentionalDead = isIntentionalRetirementSite(input, notFound, serverError) ? notFound : 0
+  const intentionalDead = isIntentionalRetirementSite(input, notFound, accessFaults) ? notFound : 0
   const indexableUrls = Math.max(1, totalUrls - noindex - intentionalDead)
 
-  // Real faults: 5xx / access / broken — NOT not_found or soft_404 (a 404 is a
-  // missing page, a 5xx is a broken one; only the latter is a hard fault).
-  const hardBlocks = serverError + (input.crawlAuditBlockerCount ?? 0)
+  // Real faults: 5xx, 403/4xx access blocks, redirect/crawl errors, and audit blockers.
+  // Excludes not_found and soft_404 because missing pages differ from broken access.
+  const hardBlocks = accessFaults + (input.crawlAuditBlockerCount ?? 0)
   const faultTarget = Math.max(HARD_BLOCK_FLOOR, indexableUrls * HARD_BLOCK_SHARE)
-  if (hardBlocks > faultTarget) {
-    const toFix = Math.ceil(hardBlocks - faultTarget)
+  const effectiveFaultTarget = totalUrls > 0 && indexableUrls * 0.5 < faultTarget
+    ? Math.max(0, Math.floor(indexableUrls * 0.5 - 1e-9))
+    : faultTarget
+  if (hardBlocks > effectiveFaultTarget) {
+    const toFix = Math.ceil(hardBlocks - effectiveFaultTarget)
     return {
       stage: 'crawl_faults',
       ...HEALTH_COPY.crawl_faults,
@@ -260,8 +275,26 @@ export function classifyHealthStage(input: SiteTriageInput): HealthVerdict {
         'healthy',
         'access faults',
         hardBlocks,
-        faultTarget,
+        effectiveFaultTarget,
         `${formatSearchConsoleCount(hardBlocks)} faults. About ${formatSearchConsoleCount(toFix)} fewer would meet the warning threshold.`,
+      ),
+    }
+  }
+
+  const sitemaps = input.sitemaps ?? null
+  if (sitemaps && sitemaps.length > 0 && sitemaps.every(sitemap => (sitemap.errors ?? 0) > 0 || Boolean(sitemap.lastError))) {
+    const sitemapErrors = sitemaps.reduce((sum, sitemap) => sum + (sitemap.errors ?? 0) + (sitemap.lastError ? 1 : 0), 0)
+    return {
+      stage: 'crawl_faults',
+      summary: 'Submitted sitemaps returned errors, so Google cannot reliably read the URL inventory.',
+      primaryAction: 'Fix the sitemap errors and resubmit a valid sitemap in Search Console.',
+      evidence: [{ label: 'Sitemap errors', value: formatSearchConsoleCount(sitemapErrors) }],
+      progression: escapeReduce(
+        'healthy',
+        'sitemap errors',
+        sitemapErrors,
+        0,
+        `${formatSearchConsoleCount(sitemapErrors)} sitemap errors. Fix all sitemap errors to restore indexing health.`,
       ),
     }
   }
@@ -417,19 +450,97 @@ function completeDates(daily: Array<{ date: string }>): boolean {
   })
 }
 
+function hasEmptyOrBrokenIndexingScope(input: SiteTriageInput): boolean {
+  if (input.totalUrls === 0)
+    return true
+  const sitemaps = input.sitemaps
+  if (!sitemaps)
+    return false
+  if (sitemaps.length === 0)
+    return true
+  const allBroken = sitemaps.every(sitemap => (sitemap.errors ?? 0) > 0 || Boolean(sitemap.lastError))
+  const allEmpty = sitemaps.every(sitemap => sitemap.urlCount === 0)
+  return allBroken || allEmpty
+}
+
+function weeklySums(values: readonly number[]): number[] {
+  return Array.from({ length: 8 }, (_, index) =>
+    values.slice(index * 7, (index + 1) * 7).reduce((sum, value) => sum + value, 0))
+}
+
+function medianOfFour(values: readonly number[]): number {
+  const sorted = values.slice(0, 4).sort((a, b) => a - b)
+  return (sorted[1]! + sorted[2]!) / 2
+}
+
+interface SteepCollapse {
+  metric: '28d clicks' | '28d impressions'
+  current: number
+  prior: number
+  summary: string
+}
+
+function detectSteepCollapse(
+  daily: ReadonlyArray<{ clicks: number, impressions: number }>,
+  clicks: Comparison,
+  visibility: Comparison,
+): SteepCollapse | null {
+  const impWeeks = weeklySums(daily.map(row => row.impressions))
+  const clickWeeks = weeklySums(daily.map(row => row.clicks))
+  const priorImpMedian = medianOfFour(impWeeks)
+  const priorClickMedian = medianOfFour(clickWeeks)
+
+  if (visibility.current === 0 && clicks.current === 0 && visibility.prior >= 50) {
+    return {
+      metric: '28d impressions',
+      current: 0,
+      prior: visibility.prior,
+      summary: 'Search impressions and clicks dropped to zero across the last 28 days.',
+    }
+  }
+  if (priorImpMedian >= 25 && Math.max(...impWeeks.slice(5)) <= priorImpMedian * 0.25 && visibility.current <= visibility.prior * 0.3) {
+    return {
+      metric: '28d impressions',
+      current: visibility.current,
+      prior: visibility.prior,
+      summary: 'Search impressions fell steeply across the recent complete reporting weeks.',
+    }
+  }
+  if (visibility.prior >= 1000 && priorImpMedian >= 250 && Math.max(...impWeeks.slice(6)) <= priorImpMedian * 0.2 && visibility.current <= visibility.prior * 0.6) {
+    return {
+      metric: '28d impressions',
+      current: visibility.current,
+      prior: visibility.prior,
+      summary: 'Search impressions dropped sharply over the last two weeks.',
+    }
+  }
+  if (clicks.prior >= 50 && priorClickMedian >= 10 && Math.max(...clickWeeks.slice(6)) <= priorClickMedian * 0.2 && clicks.current <= clicks.prior * 0.6) {
+    return {
+      metric: '28d clicks',
+      current: clicks.current,
+      prior: clicks.prior,
+      summary: 'Search clicks dropped sharply over the last two weeks.',
+    }
+  }
+  return null
+}
+
 export function classifyReachStage(input: SiteTriageInput): ReachVerdict {
   const impressions = input.impressions28d
   const evidence: TriageEvidence[] = impressions != null && Number.isFinite(impressions) && impressions >= 0
     ? [{ label: 'Impressions (28d)', value: formatSearchConsoleCount(impressions) }]
     : []
-  const unavailable = (): ReachVerdict => reach('insufficient_data', evidence, {
-    nextStage: null,
-    metric: 'search data',
-    value: 0,
-    target: 56,
-    pct: 0,
-    gapLabel: 'Two complete 28-day periods are required.',
-    direction: 'advance',
+  const unavailable = (summary?: string, gapLabel = 'Two complete 28-day periods are required.'): ReachVerdict => ({
+    ...reach('insufficient_data', evidence, {
+      nextStage: null,
+      metric: 'search data',
+      value: 0,
+      target: 56,
+      pct: 0,
+      gapLabel,
+      direction: 'advance',
+    }),
+    ...(summary ? { summary } : {}),
   })
   if (impressions == null || !Number.isFinite(impressions) || impressions < 0)
     return unavailable()
@@ -440,6 +551,44 @@ export function classifyReachStage(input: SiteTriageInput): ReachVerdict {
     return unavailable()
   }
   if (!daily || daily.length < 56) {
+    if (input.livenessRatio != null && Number.isFinite(input.livenessRatio) && input.livenessRatio < 0.2) {
+      return {
+        ...reach('declining', evidence, escapeToward('plateaued', 'recent weekly impressions', input.livenessRatio, 0.2, 'Raise recent weekly impressions to at least 20% of the prior baseline.')),
+        summary: 'Impressions stayed below 20% of the prior weekly baseline.',
+      }
+    }
+    if (input.clicksPrior28d != null && input.clicksPrior28d >= 50 && input.clicksPct28d != null && input.clicksPct28d <= -50) {
+      const currentClicks = input.clicks28d ?? Math.max(0, Math.round(input.clicksPrior28d * (1 + input.clicksPct28d / 100)))
+      const recoveryTarget = Math.ceil(input.clicksPrior28d * 0.9)
+      return reach('declining', [
+        ...evidence,
+        { label: 'Clicks 28d', value: pctStr(input.clicksPct28d) },
+      ], escapeToward(
+        'plateaued',
+        '28d clicks',
+        currentClicks,
+        recoveryTarget,
+        `About ${formatSearchConsoleCount(Math.max(0, recoveryTarget - currentClicks))} more clicks would bring the last 28 days within 10% of the 28 days before.`,
+      ))
+    }
+    if (input.impressionsPct90d != null && input.impressionsPct90d <= -50 && (input.clicksPct90d == null || input.clicksPct90d <= -50)) {
+      return reach('declining', [
+        ...evidence,
+        { label: 'Impressions 90d', value: pctStr(input.impressionsPct90d) },
+      ], escapeToward('plateaued', '28d impressions', impressions, MIN_GROWTH_IMPRESSIONS_28D, 'Recover search impressions after the recent traffic drop.'))
+    }
+    if (impressions === 0 && (input.clicks28d == null || input.clicks28d === 0)) {
+      return unavailable(
+        'No search clicks or impressions were recorded in the last 28 days.',
+        'Record search impressions before assessing reach.',
+      )
+    }
+    if (hasEmptyOrBrokenIndexingScope(input)) {
+      return unavailable(
+        'Known URLs or a working sitemap are required before classifying search reach as emerging.',
+        'Submit a working sitemap and collect URL inspections before assessing reach.',
+      )
+    }
     if (impressions < MIN_GROWTH_IMPRESSIONS_28D) {
       return reach('emerging', evidence, advance('growing', '28d impressions', impressions, MIN_GROWTH_IMPRESSIONS_28D, 'Build enough search visibility to measure a trend.'))
     }
@@ -497,6 +646,21 @@ export function classifyReachStage(input: SiteTriageInput): ReachVerdict {
     }
     return reach('plateaued', comparisonEvidence, growthProgression)
   }
+  const steepCollapse = detectSteepCollapse(daily, clicks, visibility)
+  if (steepCollapse) {
+    const recoveryTarget = Math.ceil(steepCollapse.prior * 0.9)
+    const unit = steepCollapse.metric === '28d clicks' ? 'clicks' : 'impressions'
+    return {
+      ...reach('declining', comparisonEvidence, escapeToward(
+        'plateaued',
+        steepCollapse.metric,
+        steepCollapse.current,
+        recoveryTarget,
+        `About ${formatSearchConsoleCount(Math.max(0, recoveryTarget - steepCollapse.current))} more ${unit} would bring the last 28 days within 10% of the 28 days before.`,
+      )),
+      summary: steepCollapse.summary,
+    }
+  }
   if (clicks.prior < 50 || clicks.current < 50) {
     if (visibility.prior >= 1000 && impressionsDirection === 'down') {
       const recoveryTarget = Math.ceil(visibility.prior * 0.9)
@@ -510,6 +674,37 @@ export function classifyReachStage(input: SiteTriageInput): ReachVerdict {
     }
     if (visibility.prior >= 1000 && visibility.current >= 1000 && impressionsDirection === 'up') {
       return reach('growing', comparisonEvidence, sustain('28d impressions growth', visibility.pct!, 'Impressions rose by at least 20% and 200 impressions in three or more paired weeks.'))
+    }
+    if (clicks.prior >= 50) {
+      return reach('mixed', comparisonEvidence, null)
+    }
+    if (visibility.current === 0 && clicks.current === 0) {
+      return {
+        ...reach('insufficient_data', comparisonEvidence, {
+          nextStage: null,
+          metric: 'search data',
+          value: 0,
+          target: 56,
+          pct: 0,
+          gapLabel: 'Record search impressions before assessing reach.',
+          direction: 'advance',
+        }),
+        summary: 'No search clicks or impressions were recorded in the last 28 days.',
+      }
+    }
+    if (hasEmptyOrBrokenIndexingScope(input)) {
+      return {
+        ...reach('insufficient_data', comparisonEvidence, {
+          nextStage: null,
+          metric: 'search data',
+          value: 0,
+          target: 56,
+          pct: 0,
+          gapLabel: 'Submit a working sitemap and collect URL inspections before assessing reach.',
+          direction: 'advance',
+        }),
+        summary: 'Known URLs or a working sitemap are required before classifying search reach as emerging.',
+      }
     }
     return reach('emerging', comparisonEvidence, advance('growing', '28d clicks', Math.min(clicks.prior, clicks.current), 50, 'At least 50 clicks in each period are required to compare click trends.'))
   }

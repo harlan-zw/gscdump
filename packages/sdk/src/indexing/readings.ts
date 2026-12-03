@@ -10,11 +10,32 @@
 // means unknown. Reading it as zero would report every URL as not indexed, so
 // the parse derives it from the clamped rate instead.
 
-import type { GscdumpIndexingResponse, GscdumpIndexingTrendPoint } from '@gscdump/contracts'
+import type { CoverageStatesPoint, GscdumpIndexingResponse, GscdumpIndexingTrendPoint } from '@gscdump/contracts'
 
-type IssueKey = 'notFound' | 'soft404' | 'serverError' | 'blockedByRobots'
+type IssueKey
+  = | 'notFound'
+    | 'soft404'
+    | 'serverError'
+    | 'blockedByRobots'
+    | 'accessForbidden'
+    | 'accessDenied'
+    | 'blocked4xx'
+    | 'redirectError'
+    | 'crawlError'
 type CoverageKey = 'crawledNotIndexed' | 'discoveredNotCrawled'
 type SignalKey = 'richResultsPass' | 'richResultsFail'
+
+interface LooseTrendIssues {
+  notFound?: number | null
+  soft404?: number | null
+  serverError?: number | null
+  blockedByRobots?: number | null
+  accessForbidden?: number | null
+  accessDenied?: number | null
+  blocked4xx?: number | null
+  redirectError?: number | null
+  crawlError?: number | null
+}
 
 /**
  * One day of a Site's indexing trend, with no null counts and a rate within
@@ -30,6 +51,8 @@ export interface IndexingTrendReading {
   issues?: { [Key in IssueKey]?: number }
   /** Google's "knows about it and chose not to index it" counts. */
   coverage?: { [Key in CoverageKey]?: number }
+  /** Coverage-state counts per day when the host supplies them. */
+  coverageStates?: CoverageStatesPoint
   signals?: { [Key in SignalKey]?: number }
 }
 
@@ -70,21 +93,29 @@ export function readSiteIndexing(response: Pick<GscdumpIndexingResponse, 'summar
     },
     trend: response.trend.map((point) => {
       const indexedPercent = clampIndexedPercent(point.indexedPercent)
+      const counted = point.coverageStates?._tag === 'counted' ? point.coverageStates.counts : undefined
+      const rawIssues = point.issues as LooseTrendIssues
       return {
         date: point.date,
         indexedPercent,
         indexedCount: point.indexedCount ?? Math.round(point.totalUrls * indexedPercent / 100),
         totalUrls: point.totalUrls,
         issues: {
-          notFound: count(point.issues.notFound),
-          soft404: count(point.issues.soft404),
-          serverError: count(point.issues.serverError),
-          blockedByRobots: count(point.issues.blockedByRobots),
+          notFound: count(rawIssues.notFound ?? counted?.not_found),
+          soft404: count(rawIssues.soft404 ?? counted?.soft_404),
+          serverError: count(rawIssues.serverError ?? counted?.server_error),
+          blockedByRobots: count(rawIssues.blockedByRobots ?? counted?.blocked_robots),
+          accessForbidden: count(rawIssues.accessForbidden ?? counted?.access_forbidden),
+          accessDenied: count(rawIssues.accessDenied ?? counted?.access_denied),
+          blocked4xx: count(rawIssues.blocked4xx ?? counted?.blocked_4xx),
+          redirectError: count(rawIssues.redirectError ?? counted?.redirect_error),
+          crawlError: count(rawIssues.crawlError),
         },
         coverage: {
-          crawledNotIndexed: count(point.coverage?.crawledNotIndexed),
-          discoveredNotCrawled: count(point.coverage?.discoveredNotCrawled),
+          crawledNotIndexed: count(point.coverage?.crawledNotIndexed ?? counted?.crawled_not_indexed),
+          discoveredNotCrawled: count(point.coverage?.discoveredNotCrawled ?? counted?.discovered_not_indexed),
         },
+        ...(point.coverageStates ? { coverageStates: point.coverageStates } : {}),
         signals: {
           richResultsPass: count(point.signals.richResultsPass),
           richResultsFail: count(point.signals.richResultsFail),
@@ -99,7 +130,23 @@ export function notIndexedCount(point: Pick<IndexingTrendReading, 'indexedCount'
   return Math.max(0, point.totalUrls - (point.indexedCount ?? 0))
 }
 
-/** Crawl errors on one reading: not found, soft 404, and server errors. */
-export function crawlErrorCount(point: Pick<IndexingTrendReading, 'issues'>): number {
-  return (point.issues?.notFound ?? 0) + (point.issues?.soft404 ?? 0) + (point.issues?.serverError ?? 0)
+export interface CrawlErrorPoint {
+  issues?: LooseTrendIssues
+  coverageStates?: CoverageStatesPoint
+}
+
+/**
+ * Crawl errors on one reading: 404, soft 404, 5xx, 403 forbidden, 401
+ * unauthorized, other 4xx blocks, redirect errors, and internal crawl errors.
+ */
+export function crawlErrorCount(point: CrawlErrorPoint): number {
+  const counted = point.coverageStates?._tag === 'counted' ? point.coverageStates.counts : undefined
+  return (point.issues?.notFound ?? counted?.not_found ?? 0)
+    + (point.issues?.soft404 ?? counted?.soft_404 ?? 0)
+    + (point.issues?.serverError ?? counted?.server_error ?? 0)
+    + (point.issues?.accessForbidden ?? counted?.access_forbidden ?? 0)
+    + (point.issues?.accessDenied ?? counted?.access_denied ?? 0)
+    + (point.issues?.blocked4xx ?? counted?.blocked_4xx ?? 0)
+    + (point.issues?.redirectError ?? counted?.redirect_error ?? 0)
+    + (point.issues?.crawlError ?? 0)
 }
