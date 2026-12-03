@@ -385,6 +385,7 @@
   indexNowSubmissionReceiptV1Schemas: object
   indexNowSubmissionTriggerV1Schema: object
   indexNowSubmitV1Schema: object
+  indexNowSwitchHostV1Schema: object
   indexNowVerificationDiagnosticV1Schema: object
   indexNowVerificationDiagnosticV1Schemas: object
   indexNowWeekSummaryV1Schemas: object
@@ -519,6 +520,7 @@
   indexNowSubmissionReceiptV1Schemas: object
   indexNowSubmissionTriggerV1Schema: object
   indexNowSubmitV1Schema: object
+  indexNowSwitchHostV1Schema: object
   indexNowVerificationDiagnosticV1Schema: object
   indexNowVerificationDiagnosticV1Schemas: object
   indexNowWeekSummaryV1Schemas: object
