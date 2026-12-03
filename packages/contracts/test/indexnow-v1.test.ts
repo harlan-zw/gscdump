@@ -1,4 +1,4 @@
-import { indexNowAutomaticSendingUpdateV1Schema, indexNowConnectionV1Schema, indexNowConnectionV1Schemas, indexNowSubmissionReceiptV1Schema, indexNowSubmissionReceiptV1Schemas, indexNowSubmitV1Schema } from '@gscdump/contracts/v1'
+import { indexNowAutomaticSendingUpdateV1Schema, indexNowConnectionV1Schema, indexNowConnectionV1Schemas, indexNowSubmissionReceiptV1Schema, indexNowSubmissionReceiptV1Schemas, indexNowSubmitV1Schema, indexNowSwitchHostV1Schema } from '@gscdump/contracts/v1'
 import { describe, expect, it } from 'vitest'
 
 const receipt = { id: 'in_1', trigger: 'manual', urls: ['https://example.com/page'], createdAt: '2026-09-30T00:00:00.000Z', updatedAt: '2026-09-30T00:00:00.000Z', attempts: 1 }
@@ -62,5 +62,11 @@ describe('indexNow automatic sending wire boundary', () => {
     const diagnostic = { httpStatus: 308, redirectTo: 'https://www.example.com/abc12345.txt', contentType: 'text/plain' }
     expect(indexNowConnectionV1Schema.parse({ ...base, diagnostic })).toEqual({ ...base, diagnostic })
     expect(indexNowConnectionV1Schemas.client.parse(base)).toEqual({ ...base, diagnostic: null })
+  })
+
+  it('validates switch-host request payloads strictly', () => {
+    expect(indexNowSwitchHostV1Schema.parse({ host: '  www.example.com  ' })).toEqual({ host: 'www.example.com' })
+    expect(indexNowSwitchHostV1Schema.safeParse({ host: '   ' }).success).toBe(false)
+    expect(indexNowSwitchHostV1Schema.safeParse({ host: 'www.example.com', key: 'abc12345' }).success).toBe(false)
   })
 })

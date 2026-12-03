@@ -2637,6 +2637,91 @@
           }
         ]
       },
+      "partner.sites.indexing.indexnow.connection.switch_host.error": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "enum": [
+                  "invalid_request",
+                  "unauthorized",
+                  "forbidden",
+                  "site_not_found",
+                  "rate_limited",
+                  "internal_error",
+                  "contract_violation"
+                ],
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/partner.sites.indexing.indexnow.connection.switch_host.error.__schema0"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "message": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "requestId": {
+                "pattern": "^req_[\\w-]+$",
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "requestId",
+              "retryable",
+              "details"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "partner.sites.indexing.indexnow.connection.switch_host.error.__schema0": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          },
+          {
+            "items": {
+              "$ref": "#/components/schemas/partner.sites.indexing.indexnow.connection.switch_host.error.__schema0"
+            },
+            "type": "array"
+          },
+          {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/partner.sites.indexing.indexnow.connection.switch_host.error.__schema0"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        ]
+      },
       "partner.sites.indexing.indexnow.connection.verify.error": {
         "additionalProperties": false,
         "properties": {
@@ -20910,7 +20995,8 @@
                                 {
                                   "type": "null"
                                 }
-                              ]
+                              ],
+                              "default": null
                             },
                             "host": {
                               "minLength": 1,
@@ -20932,6 +21018,7 @@
                             "host",
                             "keyLocation",
                             "reason",
+                            "diagnostic",
                             "automaticSending"
                           ],
                           "type": "object"
@@ -21446,7 +21533,8 @@
                                 {
                                   "type": "null"
                                 }
-                              ]
+                              ],
+                              "default": null
                             },
                             "host": {
                               "minLength": 1,
@@ -21468,6 +21556,7 @@
                             "host",
                             "keyLocation",
                             "reason",
+                            "diagnostic",
                             "automaticSending"
                           ],
                           "type": "object"
@@ -21991,7 +22080,8 @@
                                 {
                                   "type": "null"
                                 }
-                              ]
+                              ],
+                              "default": null
                             },
                             "host": {
                               "minLength": 1,
@@ -22013,6 +22103,7 @@
                             "host",
                             "keyLocation",
                             "reason",
+                            "diagnostic",
                             "automaticSending"
                           ],
                           "type": "object"
@@ -22314,6 +22405,563 @@
         "x-gscdump-visibility": "public"
       }
     },
+    "/api/partner/v1/sites/{siteId}/indexing/indexnow/connection/switch-host": {
+      "post": {
+        "description": "Moves the stored IndexNow connection to an allowed sibling host (apex or www.) on domain properties without rotating the stored key, then runs verification immediately.",
+        "operationId": "partner.sites.indexing.indexnow.connection.switch_host",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "siteId",
+            "required": true,
+            "schema": {
+              "pattern": "^s_[\\w-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-request-id",
+            "required": false,
+            "schema": {
+              "pattern": "^req_[\\w-]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "host": {
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "host"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "_tag": {
+                              "const": "disconnected",
+                              "type": "string"
+                            },
+                            "host": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "host"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "_tag": {
+                              "const": "verification-required",
+                              "type": "string"
+                            },
+                            "automaticSending": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "_tag": {
+                                      "const": "off",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "_tag"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "_tag": {
+                                      "const": "on",
+                                      "type": "string"
+                                    },
+                                    "lastCheck": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "changedUrls": {
+                                              "maximum": 9007199254740991,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "checkedAt": {
+                                              "format": "date-time",
+                                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                              "type": "string"
+                                            },
+                                            "completeness": {
+                                              "oneOf": [
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "_tag": {
+                                                      "const": "complete",
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "_tag"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "_tag": {
+                                                      "const": "truncated",
+                                                      "type": "string"
+                                                    },
+                                                    "reasons": {
+                                                      "items": {
+                                                        "enum": [
+                                                          "daily-limit",
+                                                          "scan-limit"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      "minItems": 1,
+                                                      "type": "array"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "_tag",
+                                                    "reasons"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              ]
+                                            },
+                                            "sentUrls": {
+                                              "maximum": 9007199254740991,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": [
+                                            "checkedAt",
+                                            "changedUrls",
+                                            "sentUrls",
+                                            "completeness"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "since": {
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "_tag",
+                                    "since",
+                                    "lastCheck"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "diagnostic": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "contentType": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "httpStatus": {
+                                      "anyOf": [
+                                        {
+                                          "maximum": 599,
+                                          "minimum": 100,
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "redirectTo": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "httpStatus",
+                                    "redirectTo",
+                                    "contentType"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "host": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "keyLocation": {
+                              "format": "uri",
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "host",
+                            "keyLocation",
+                            "reason",
+                            "diagnostic",
+                            "automaticSending"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "_tag": {
+                              "const": "connected",
+                              "type": "string"
+                            },
+                            "automaticSending": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "_tag": {
+                                      "const": "off",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "_tag"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "_tag": {
+                                      "const": "on",
+                                      "type": "string"
+                                    },
+                                    "lastCheck": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "changedUrls": {
+                                              "maximum": 9007199254740991,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "checkedAt": {
+                                              "format": "date-time",
+                                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                              "type": "string"
+                                            },
+                                            "completeness": {
+                                              "oneOf": [
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "_tag": {
+                                                      "const": "complete",
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "_tag"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "_tag": {
+                                                      "const": "truncated",
+                                                      "type": "string"
+                                                    },
+                                                    "reasons": {
+                                                      "items": {
+                                                        "enum": [
+                                                          "daily-limit",
+                                                          "scan-limit"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      "minItems": 1,
+                                                      "type": "array"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "_tag",
+                                                    "reasons"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              ]
+                                            },
+                                            "sentUrls": {
+                                              "maximum": 9007199254740991,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": [
+                                            "checkedAt",
+                                            "changedUrls",
+                                            "sentUrls",
+                                            "completeness"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "since": {
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "_tag",
+                                    "since",
+                                    "lastCheck"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "host": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "keyLocation": {
+                              "format": "uri",
+                              "type": "string"
+                            },
+                            "verifiedAt": {
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "host",
+                            "keyLocation",
+                            "verifiedAt",
+                            "automaticSending"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "requestId": {
+                          "pattern": "^req_[\\w-]+$",
+                          "type": "string"
+                        },
+                        "surface": {
+                          "const": "partner",
+                          "type": "string"
+                        },
+                        "version": {
+                          "const": "1.0",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "requestId",
+                        "surface",
+                        "version"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/partner.sites.indexing.indexnow.connection.switch_host.error"
+                }
+              }
+            },
+            "description": "Declared client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/partner.sites.indexing.indexnow.connection.switch_host.error"
+                }
+              }
+            },
+            "description": "Safe internal or contract error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/partner.sites.indexing.indexnow.connection.switch_host.error"
+                }
+              }
+            },
+            "description": "Stable error envelope"
+          }
+        },
+        "security": [
+          {
+            "user_key": []
+          },
+          {
+            "partner_key": []
+          }
+        ],
+        "summary": "Switch IndexNow host",
+        "tags": [
+          "Indexing"
+        ],
+        "x-gscdump-errors": [
+          "invalid_request",
+          "unauthorized",
+          "forbidden",
+          "site_not_found",
+          "rate_limited",
+          "internal_error",
+          "contract_violation"
+        ],
+        "x-gscdump-examples": {
+          "request": {
+            "body": {
+              "host": "www.example.com"
+            },
+            "params": {
+              "siteId": "s_01"
+            }
+          },
+          "response": {
+            "data": {
+              "_tag": "connected",
+              "automaticSending": {
+                "_tag": "off"
+              },
+              "host": "www.example.com",
+              "keyLocation": "https://www.example.com/abc12345.txt",
+              "verifiedAt": "2026-09-30T00:00:00.000Z"
+            },
+            "meta": {
+              "requestId": "req_01",
+              "surface": "partner",
+              "version": "1.0"
+            }
+          }
+        },
+        "x-gscdump-lifecycle": {
+          "introduced": "1.8.0"
+        },
+        "x-gscdump-ownership": [
+          {
+            "credential": "user_key",
+            "rule": "authorized_site"
+          },
+          {
+            "credential": "partner_key",
+            "rule": "authorized_site"
+          }
+        ],
+        "x-gscdump-resources": {
+          "changes": [
+            {
+              "idFrom": "params.siteId",
+              "type": "site.indexing"
+            }
+          ],
+          "reads": [
+            {
+              "idFrom": "params.siteId",
+              "type": "site.indexing"
+            }
+          ]
+        },
+        "x-gscdump-scopes": [
+          "indexing:write"
+        ],
+        "x-gscdump-semantics": {
+          "idempotent": true,
+          "kind": "mutation",
+          "readConsistency": null,
+          "retry": "idempotent",
+          "sideEffects": "state"
+        },
+        "x-gscdump-visibility": "public"
+      }
+    },
     "/api/partner/v1/sites/{siteId}/indexing/indexnow/connection/verify": {
       "post": {
         "description": "Checks the key file on the exact Site host.",
@@ -22525,7 +23173,8 @@
                                 {
                                   "type": "null"
                                 }
-                              ]
+                              ],
+                              "default": null
                             },
                             "host": {
                               "minLength": 1,
@@ -22547,6 +23196,7 @@
                             "host",
                             "keyLocation",
                             "reason",
+                            "diagnostic",
                             "automaticSending"
                           ],
                           "type": "object"
@@ -44514,7 +45164,8 @@
                                           {
                                             "type": "null"
                                           }
-                                        ]
+                                        ],
+                                        "default": null
                                       },
                                       "host": {
                                         "minLength": 1,
@@ -44536,6 +45187,7 @@
                                       "host",
                                       "keyLocation",
                                       "reason",
+                                      "diagnostic",
                                       "automaticSending"
                                     ],
                                     "type": "object"

@@ -92,15 +92,15 @@ const cases: readonly TreeShakeCase[] = [
   {
     entry: 'packages/contracts/dist/v1/http.mjs',
     exportName: 'createGscdumpV1Protocol',
-    // Include the optional agent journey and skill response schemas, IndexNow automatic sending, Submission summaries and outcomes, Bing keyword and Page totals, Fleet summary, and chart annotations.
+    // Include the optional agent journey and skill response schemas, IndexNow automatic sending and host switch, Submission summaries and outcomes, Bing keyword and Page totals, Fleet summary, and chart annotations.
     // The two Site record export operations include a column manifest and Parquet response.
-    maxBytes: 243_500,
+    maxBytes: 245_000,
     allowedImports: ['zod'],
   },
   {
     entry: 'packages/contracts/dist/v1/paths.mjs',
     exportName: 'createGscdumpV1Paths',
-    maxBytes: 13_650,
+    maxBytes: 14_000,
   },
   {
     entry: 'packages/sdk/dist/v1/http.mjs',

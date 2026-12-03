@@ -811,6 +811,7 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
     getSiteIndexNowConnection: (input, executeOptions) => execute('partner.sites.indexing.indexnow.connection.get' satisfies MethodId<'getSiteIndexNowConnection'>, input, executeOptions),
     configureSiteIndexNowConnection: (input, executeOptions) => execute('partner.sites.indexing.indexnow.connection.configure' satisfies MethodId<'configureSiteIndexNowConnection'>, input, executeOptions),
     verifySiteIndexNowConnection: (input, executeOptions) => execute('partner.sites.indexing.indexnow.connection.verify' satisfies MethodId<'verifySiteIndexNowConnection'>, input, executeOptions),
+    switchSiteIndexNowHost: (input, executeOptions) => execute('partner.sites.indexing.indexnow.connection.switch_host' satisfies MethodId<'switchSiteIndexNowHost'>, input, executeOptions),
     submitSiteIndexNow: (input, executeOptions) => execute('partner.sites.indexing.indexnow.submissions.create' satisfies MethodId<'submitSiteIndexNow'>, input, executeOptions),
     listSiteIndexNowSubmissionReceipts: (input, executeOptions) => execute('partner.sites.indexing.indexnow.submissions.list' satisfies MethodId<'listSiteIndexNowSubmissionReceipts'>, input, executeOptions),
     updateSiteIndexNowAutomaticSending: (input, executeOptions) => execute('partner.sites.indexing.indexnow.automatic_sending.update' satisfies MethodId<'updateSiteIndexNowAutomaticSending'>, input, executeOptions),

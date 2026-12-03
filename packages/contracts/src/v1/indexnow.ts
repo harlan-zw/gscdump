@@ -6,6 +6,7 @@ const httpsUrl = z.url().refine((value) => {
 })
 export const indexNowKeyV1Schema = z.string().min(8).max(128).regex(/^[a-z0-9-]+$/i)
 export const indexNowConfigureV1Schema = z.strictObject({ key: indexNowKeyV1Schema, keyLocation: httpsUrl.optional() })
+export const indexNowSwitchHostV1Schema = z.strictObject({ host: z.string().trim().min(1).max(255) })
 export const indexNowSubmitV1Schema = z.strictObject({ urls: z.array(z.url()).min(1).max(1000), idempotencyKey: z.string().min(1).max(128) })
 
 /**
@@ -59,7 +60,7 @@ export const indexNowVerificationDiagnosticV1Schemas = {
 const connectionShape = { host: z.string().min(1), keyLocation: httpsUrl }
 export const indexNowConnectionV1Schema = z.discriminatedUnion('_tag', [
   z.strictObject({ _tag: z.literal('disconnected'), host: z.string().min(1) }),
-  z.strictObject({ _tag: z.literal('verification-required'), ...connectionShape, reason: z.string().nullable(), diagnostic: indexNowVerificationDiagnosticV1Schema.nullable().optional(), automaticSending: indexNowAutomaticSendingV1Schema }),
+  z.strictObject({ _tag: z.literal('verification-required'), ...connectionShape, reason: z.string().nullable(), diagnostic: indexNowVerificationDiagnosticV1Schema.nullable().default(null), automaticSending: indexNowAutomaticSendingV1Schema }),
   z.strictObject({ _tag: z.literal('connected'), ...connectionShape, verifiedAt: z.iso.datetime(), automaticSending: indexNowAutomaticSendingV1Schema }),
 ])
 export const indexNowConnectionV1Schemas = {
@@ -113,6 +114,7 @@ export const indexNowSubmissionReceiptV1Schemas = {
     z.looseObject({ ...failedShape, ...clientTrigger }),
   ]),
 }
+export type IndexNowSwitchHostV1 = z.infer<typeof indexNowSwitchHostV1Schema>
 export type IndexNowAutomaticSendingV1 = z.infer<typeof indexNowAutomaticSendingV1Schema>
 export type IndexNowVerificationDiagnosticV1 = z.infer<typeof indexNowVerificationDiagnosticV1Schema>
 export type IndexNowConnectionV1 = z.infer<typeof indexNowConnectionV1Schema>
