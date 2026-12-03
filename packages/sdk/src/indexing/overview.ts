@@ -51,7 +51,7 @@ export interface IndexingDiagnoseInput<Row> {
 }
 
 /** One inspected URL, as far as the Inspection stages are concerned. */
-export type InspectionStageRow = Partial<Pick<GscdumpIndexingUrl, 'verdict' | 'indexingState' | 'robotsTxtState' | 'pageFetchState' | 'lastCrawlTime'>>
+export type InspectionStageRow = Partial<Pick<GscdumpIndexingUrl, 'verdict' | 'coverageState' | 'indexingState' | 'robotsTxtState' | 'pageFetchState' | 'lastCrawlTime' | 'canonicalMismatchKind'>>
 
 export interface InspectionStageSource {
   urls: ReadonlyArray<InspectionStageRow>
@@ -222,9 +222,55 @@ const issueGroupByType: Readonly<Record<string, IndexingReasonGroupId>> = {
   canonical_cross_domain: 'indexability',
   noindex: 'indexability',
   duplicate_no_canonical: 'indexability',
+  duplicate_google_canonical: 'indexability',
+  alternate_canonical: 'indexability',
   crawled_not_indexed: 'selection',
   unknown_to_google: 'unknown',
+  redirect: 'other',
+  sitemap_redirect: 'other',
+  page_removed: 'other',
+  fragment_url: 'other',
 }
+
+/** Issue types that describe indexed pages or metadata rather than non-indexed exclusions. */
+const nonExclusionIssueTypes: ReadonlySet<string> = new Set([
+  'stale_crawl',
+  'very_stale_crawl',
+  'canonical_formatting',
+  'indexed_consider_canonical',
+  'mobile_fail',
+  'rich_results_fail',
+  'rich_results_warning',
+  'rich_results_pass',
+])
+
+const nonFaultFetchStates: ReadonlySet<string> = new Set([
+  'SUCCESSFUL',
+  'PAGE_FETCH_STATE_UNSPECIFIED',
+])
+
+const nonBlockingIndexingStates: ReadonlySet<string> = new Set([
+  'INDEXING_ALLOWED',
+  'INDEXING_STATE_UNSPECIFIED',
+])
+
+const nonIndexableCoverageStates: ReadonlySet<string> = new Set([
+  'Excluded by ‘noindex’ tag',
+  'Excluded by \'noindex\' tag',
+  'Blocked by robots.txt',
+  'Soft 404',
+  'Not found (404)',
+  'Server error (5xx)',
+  'Blocked due to unauthorized request (401)',
+  'Blocked due to access forbidden (403)',
+  'Blocked due to other 4xx issue',
+  'Page with redirect',
+  'Redirect error',
+  'Alternate page with proper canonical tag',
+  'Duplicate without user-selected canonical',
+  'Duplicate, Google chose different canonical than user',
+  'Blocked by page removal tool',
+])
 
 const reasonGroupLabels = {
   crawl_fetch: 'Crawl or fetch faults',
@@ -259,16 +305,27 @@ export function countInspectionStages(input: InspectionStageSource): InspectionS
   let indexable = 0
   let indexed = 0
   for (const row of input.urls) {
+    const coverageState = row.coverageState?.trim() ?? ''
+    const fetchState = row.pageFetchState?.trim() ?? ''
+    const indexingState = row.indexingState?.trim() ?? ''
     const isIndexed = row.verdict === 'PASS'
     const isCrawled = isIndexed
       || Boolean(row.lastCrawlTime)
-      || row.pageFetchState === 'SUCCESSFUL'
+      || fetchState === 'SUCCESSFUL'
+      || coverageState === 'Crawled - currently not indexed'
+    const hasFetchFault = Boolean(fetchState && !nonFaultFetchStates.has(fetchState))
+    const hasIndexingBlock = Boolean(indexingState && !nonBlockingIndexingStates.has(indexingState))
+    const hasRobotsBlock = row.robotsTxtState === 'DISALLOWED'
+    const hasNonIndexableCoverage = Boolean(coverageState && nonIndexableCoverageStates.has(coverageState))
+    const hasCanonicalConflict = row.canonicalMismatchKind === 'path' || row.canonicalMismatchKind === 'cross_domain'
     const isIndexable = isIndexed
       || (
         isCrawled
-        && row.pageFetchState === 'SUCCESSFUL'
-        && row.indexingState === 'INDEXING_ALLOWED'
-        && row.robotsTxtState !== 'DISALLOWED'
+        && !hasFetchFault
+        && !hasIndexingBlock
+        && !hasRobotsBlock
+        && !hasNonIndexableCoverage
+        && !hasCanonicalConflict
       )
 
     if (isCrawled)
@@ -427,15 +484,18 @@ const actionCopy = {
 function groupReasons(
   issues: readonly SearchConsoleStageIssue[],
   inspected: number,
+  notIndexed: number,
   primaryIssueType: string | null,
 ): IndexingOverviewReasonGroup[] {
   const groups = new Map<IndexingReasonGroupId, IndexingOverviewReason[]>()
+  const hasRedirect = issues.some(issue => issue.type === 'redirect' && issue.count > 0)
+  const notIndexedIssue = issues.find(issue => issue.type === 'not_indexed' && issue.count > 0)
+  let accounted = 0
+
   for (const issue of issues) {
-    if (issue.count <= 0 || issue.type === 'not_indexed')
+    if (issue.count <= 0 || issue.type === 'not_indexed' || nonExclusionIssueTypes.has(issue.type))
       continue
-    const groupId = issueGroupByType[issue.type]
-    if (!groupId)
-      continue
+    const groupId = issueGroupByType[issue.type] ?? 'other'
     const group = groups.get(groupId) ?? []
     group.push({
       issueType: issue.type,
@@ -445,6 +505,23 @@ function groupReasons(
       severity: issue.severity ?? 'info',
     })
     groups.set(groupId, group)
+    // `sitemap_redirect` is a subset of `redirect`; avoid double-counting when both appear.
+    if (!(issue.type === 'sitemap_redirect' && hasRedirect))
+      accounted += issue.count
+  }
+
+  const totalNotIndexed = Math.max(notIndexed, notIndexedIssue?.count ?? 0)
+  const remainder = Math.max(0, totalNotIndexed - accounted)
+  if (remainder > 0) {
+    const otherGroup = groups.get('other') ?? []
+    otherGroup.push({
+      issueType: 'not_indexed',
+      label: accounted === 0 ? (notIndexedIssue?.label ?? 'Not indexed') : 'Other not indexed',
+      count: remainder,
+      countLabel: denominatorLabel(remainder, inspected),
+      severity: notIndexedIssue?.severity ?? 'info',
+    })
+    groups.set('other', otherGroup)
   }
 
   const primaryGroup = primaryIssueType
@@ -458,14 +535,12 @@ function groupReasons(
       .sort((left, right) =>
         Number(right.issueType === primaryIssueType) - Number(left.issueType === primaryIssueType)
         || right.count - left.count,
-      )
-      .slice(0, 3),
+      ),
   }))
     .sort((left, right) =>
       Number(right.id === primaryGroup) - Number(left.id === primaryGroup)
       || Math.max(...right.reasons.map(reason => reason.count)) - Math.max(...left.reasons.map(reason => reason.count)),
     )
-    .slice(0, 3)
 }
 
 /**
@@ -529,8 +604,8 @@ export function buildIndexingOverviewModel<Row, Diagnosis extends IndexingOvervi
   const primaryAction: IndexingOverviewAction | null = action
     ? { engineActionId: action.id, issueType: issueTypeForAction(action.id, input.issues), ...actionCopy[action.id] }
     : null
-  const reasonGroups = groupReasons(input.issues, inspected, primaryAction?.issueType ?? null)
   const notIndexed = Math.max(0, input.totalUrls - input.indexed)
+  const reasonGroups = groupReasons(input.issues, inspected, notIndexed, primaryAction?.issueType ?? null)
 
   return {
     _tag: 'diagnosis',

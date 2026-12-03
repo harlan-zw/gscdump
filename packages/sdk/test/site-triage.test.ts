@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyHealthStage, classifyReachStage, reachLivenessRatio } from '../src/site-triage'
+import { classifyHealthStage, classifyReachStage, classifySiteTriage, reachLivenessRatio } from '../src/site-triage'
 
 function observations(priorClicks: number, currentClicks: number, priorImpressions = 28000, currentImpressions = 28000) {
   const distribute = (total: number, index: number) => Math.floor(total / 28) + (index % 28 < total % 28 ? 1 : 0)
@@ -163,11 +163,42 @@ describe('classifyReachStage', () => {
     expect(classifyReachStage({ daily: observations(100, 150), impressions28d: 28000, periodEnd: '2026-10-09' }).stage).toBe('insufficient_data')
   })
 
-  it('keeps observed low-volume traffic distinct from missing data', () => {
+  it('keeps observed low-volume traffic distinct from missing or zero traffic', () => {
     expect(classifyReachStage({ impressions28d: 14 }).stage).toBe('emerging')
-    expect(classifyReachStage({ impressions28d: 0 }).stage).toBe('emerging')
+    expect(classifyReachStage({ impressions28d: 0 }).stage).toBe('insufficient_data')
+    expect(classifyReachStage({ impressions28d: 0, clicks28d: 0 }).stage).toBe('insufficient_data')
+    expect(classify(0, 0, 0, 0).stage).toBe('insufficient_data')
     expect(classifyReachStage({}).stage).toBe('insufficient_data')
     expect(classifyReachStage({ impressions28d: 28000 }).stage).toBe('insufficient_data')
+  })
+
+  it('never labels Sites with zero URLs or empty/broken sitemaps as emerging', () => {
+    expect(classifyReachStage({ impressions28d: 40, totalUrls: 0 }).stage).toBe('insufficient_data')
+    expect(classifyReachStage({ impressions28d: 40, sitemaps: [] }).stage).toBe('insufficient_data')
+    expect(classifyReachStage({ impressions28d: 40, sitemaps: [{ urlCount: 0 }] }).stage).toBe('insufficient_data')
+    expect(classifyReachStage({ impressions28d: 40, sitemaps: [{ errors: 2, lastError: 'HTTP 500' }] }).stage).toBe('insufficient_data')
+    expect(classifySiteTriage({ impressions28d: 40, totalUrls: 0, sitemaps: [{ errors: 2, lastError: 'HTTP 500' }] })).toMatchObject({
+      headline: 'health',
+      health: { stage: 'crawl_faults' },
+      reach: { stage: 'insufficient_data' },
+    })
+  })
+
+  it('classifies steep traffic collapses as declining instead of emerging', () => {
+    // Small-site sustained collapse below the 1,000-impression floor
+    expect(classify(20, 0, 500, 0).stage).toBe('declining')
+    expect(classify(20, 1, 800, 80).stage).toBe('declining')
+
+    // Recent two-week cliff on an established click baseline that drops current clicks below 50
+    const recentCliff = weeklyObservations([25, 25, 25, 25], [25, 20, 1, 1])
+    expect(classifyReachStage({ impressions28d: 28000, clicks28d: 47, daily: recentCliff }).stage).toBe('declining')
+
+    // Established click baseline that dips modestly below 50 is mixed, not emerging
+    expect(classify(60, 48).stage).toBe('mixed')
+
+    // Sparse history carrying collapse signals
+    expect(classifyReachStage({ impressions28d: 100, livenessRatio: 0.05 }).stage).toBe('declining')
+    expect(classifyReachStage({ impressions28d: 100, clicks28d: 5, clicksPrior28d: 120, clicksPct28d: -95 }).stage).toBe('declining')
   })
 
   it.each(['date', 'negative', 'periodEnd'])('refuses %s defects in supplied sparse early history', (defect) => {
@@ -265,5 +296,16 @@ describe('classifyHealthStage', () => {
   it('ignores a Discovered count on a Site too small to judge', () => {
     const health = classifyHealthStage({ totalUrls: 60, issues: [issue('discovered_not_indexed', 50)] })
     expect(health.stage).toBe('healthy')
+  })
+
+  it('flags 403 and blocked-4xx access faults and majority breakage on small Sites', () => {
+    const smallBroken = classifySiteTriage({
+      impressions28d: 40,
+      totalUrls: 5,
+      issues: [issue('access_forbidden', 3), issue('blocked_4xx', 1)],
+    })
+    expect(smallBroken.health.stage).toBe('crawl_faults')
+    expect(smallBroken.headline).toBe('health')
+    expect(smallBroken.health.progression.pct).toBeLessThan(1)
   })
 })

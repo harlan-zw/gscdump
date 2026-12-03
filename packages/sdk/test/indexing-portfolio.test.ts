@@ -1,7 +1,9 @@
-import type { GscdumpIndexingResponse } from '@gscdump/contracts'
+import type { CoverageStateCounts, GscdumpIndexingResponse } from '@gscdump/contracts'
 import type { IndexingPortfolioSite, IndexingTrendReading } from '../src/indexing'
+import { COVERAGE_STATE_TAGS } from '@gscdump/contracts'
 import { describe, expect, it } from 'vitest'
 import {
+  crawlErrorCount,
   getSiteIndexingIssues,
   indexedRateChange,
   indexingWindow,
@@ -91,6 +93,53 @@ describe('readSiteIndexing', () => {
   it('derives an unknown indexed count from the rate, never 0', () => {
     const data = readSiteIndexing(response({ indexedPercent: 80, trendPercent: 70, indexedCount: null }))
     expect(data.trend[0]!.indexedCount).toBe(7)
+  })
+
+  it('extracts 403, 401, other 4xx, and redirect errors from counted coverage states', () => {
+    const counts = Object.fromEntries(COVERAGE_STATE_TAGS.map(tag => [tag, 0])) as CoverageStateCounts
+    const res = response({ indexedPercent: 60, trendPercent: 60, indexedCount: 6 })
+    res.trend[0]!.issues = { blockedByRobots: 2, noindexDetected: 0, soft404: 0, redirect: 0, notFound: 0, serverError: 0 }
+    res.trend[0]!.coverageStates = {
+      _tag: 'counted',
+      capturedAt: '2026-09-01T02:00:00.000Z',
+      counts: { ...counts, access_forbidden: 1, access_denied: 1, blocked_4xx: 2, redirect_error: 1 },
+      freshness: { _tag: 'unmeasured' },
+    }
+    const data = readSiteIndexing(res)
+    const point = data.trend[0]!
+    expect(crawlErrorCount(point)).toBe(5)
+    expect(getSiteIndexingIssues(point).map(issue => `${issue.id}:${issue.count}`)).toContain('access-forbidden:1')
+    expect(getSiteIndexingIssues(point).map(issue => `${issue.id}:${issue.count}`)).toContain('blocked-4xx:2')
+  })
+})
+
+describe('crawlErrorCount', () => {
+  it('counts 403, 401, other 4xx, redirect, and crawl errors alongside 404, soft 404, and 5xx', () => {
+    expect(crawlErrorCount({
+      issues: {
+        notFound: 1,
+        soft404: 1,
+        serverError: 1,
+        accessForbidden: 2,
+        accessDenied: 1,
+        blocked4xx: 3,
+        redirectError: 1,
+        crawlError: 1,
+        blockedByRobots: 9,
+      },
+    })).toBe(11)
+  })
+
+  it('reads 403 and blocked 4xx counts from coverageStates without double counting issues', () => {
+    const counts = Object.fromEntries(COVERAGE_STATE_TAGS.map(tag => [tag, 0])) as CoverageStateCounts
+    const coverageStates = {
+      _tag: 'counted' as const,
+      capturedAt: '2026-09-01T02:00:00.000Z',
+      counts: { ...counts, access_forbidden: 1, blocked_4xx: 2, server_error: 1 },
+      freshness: { _tag: 'unmeasured' as const },
+    }
+    expect(crawlErrorCount({ issues: { notFound: 0, soft404: 0, serverError: 1 }, coverageStates })).toBe(4)
+    expect(crawlErrorCount({ issues: { accessForbidden: 1, blocked4xx: 2, serverError: 1 }, coverageStates })).toBe(4)
   })
 })
 

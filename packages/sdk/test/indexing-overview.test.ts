@@ -104,13 +104,27 @@ describe('countInspectionStages', () => {
     { verdict: 'PASS' },
     { verdict: 'NEUTRAL', pageFetchState: 'SUCCESSFUL', indexingState: 'INDEXING_ALLOWED', robotsTxtState: 'ALLOWED' },
     { verdict: 'NEUTRAL', pageFetchState: 'SUCCESSFUL', indexingState: 'INDEXING_ALLOWED', robotsTxtState: 'DISALLOWED' },
-    { verdict: 'NEUTRAL', lastCrawlTime: '2026-09-01T00:00:00Z' },
+    { verdict: 'NEUTRAL', lastCrawlTime: '2026-09-01T00:00:00Z', pageFetchState: 'SERVER_ERROR' },
     { verdict: 'NEUTRAL' },
   ]
 
   it('counts each stage from complete rows', () => {
     expect(countInspectionStages({ urls: rows, pagination: { total: 5, hasMore: false }, inspectedCount: 5 }))
       .toEqual({ _tag: 'available', inspected: 5, crawled: 4, indexable: 2, indexed: 1 })
+  })
+
+  it('keeps crawled-not-indexed URLs with missing or unspecified indexability signals in Indexable', () => {
+    const crawledNotIndexedRows = [
+      { verdict: 'PASS', lastCrawlTime: '2026-09-01T00:00:00Z' },
+      { verdict: 'NEUTRAL', lastCrawlTime: '2026-09-01T00:00:00Z', pageFetchState: 'SUCCESSFUL', indexingState: 'INDEXING_STATE_UNSPECIFIED', coverageState: 'Crawled - currently not indexed' },
+      { verdict: 'NEUTRAL', lastCrawlTime: '2026-09-01T00:00:00Z', pageFetchState: null, indexingState: null, coverageState: 'Crawled - currently not indexed' },
+      { verdict: 'NEUTRAL', lastCrawlTime: '2026-09-01T00:00:00Z', pageFetchState: 'PAGE_FETCH_STATE_UNSPECIFIED', indexingState: null },
+      { verdict: 'NEUTRAL', lastCrawlTime: '2026-09-01T00:00:00Z', pageFetchState: 'SUCCESSFUL', indexingState: 'BLOCKED_BY_META_TAG' },
+      { verdict: 'NEUTRAL', lastCrawlTime: '2026-09-01T00:00:00Z', pageFetchState: 'SUCCESSFUL', indexingState: 'INDEXING_ALLOWED', coverageState: 'Soft 404' },
+      { verdict: 'NEUTRAL', lastCrawlTime: '2026-09-01T00:00:00Z', pageFetchState: 'ACCESS_FORBIDDEN', coverageState: 'Blocked due to access forbidden (403)' },
+    ]
+    expect(countInspectionStages({ urls: crawledNotIndexedRows, pagination: { total: 7, hasMore: false }, inspectedCount: 7 }))
+      .toEqual({ _tag: 'available', inspected: 7, crawled: 7, indexable: 4, indexed: 1 })
   })
 
   // Ported from gscdump.com `tests/indexing-snapshot-counts.test.ts`.
@@ -193,6 +207,80 @@ describe('buildIndexingOverviewModel', () => {
   it('carries a blip as a note on the diagnosis', () => {
     const model = buildIndexingOverviewModel({ ...overviewInput, trust: { state: 'blip', reason: 'Could not reach the sitemap just now, retrying.' } }, () => diagnosis('crawl_blocked'))
     expect(model).toMatchObject({ _tag: 'diagnosis', trustNote: 'Could not reach the sitemap just now, retrying.' })
+  })
+
+  it('accounts for unexplained not_indexed URLs instead of hiding them', () => {
+    const onlyGeneric = buildIndexingOverviewModel({
+      ...overviewInput,
+      totalUrls: 100,
+      indexed: 88,
+      inspectedCount: 100,
+      sitemapTotal: 100,
+      issues: [{ type: 'not_indexed', label: 'Not indexed', count: 12, severity: 'error' }],
+      stages: { _tag: 'available', inspected: 100, crawled: 100, indexable: 100, indexed: 88 },
+    }, () => diagnosis('not_indexed_unspecified', 'run-url-level-triage'))
+    if (onlyGeneric._tag !== 'diagnosis')
+      throw new Error(`expected a diagnosis, got ${onlyGeneric._tag}`)
+    expect(onlyGeneric.reasonGroups).toEqual([{
+      id: 'other',
+      label: 'Other indexing reasons',
+      countLabel: '12 of 100 inspected',
+      reasons: [{
+        issueType: 'not_indexed',
+        label: 'Not indexed',
+        count: 12,
+        countLabel: '12 of 100 inspected',
+        severity: 'error',
+      }],
+    }])
+
+    const partialBreakdown = buildIndexingOverviewModel({
+      ...overviewInput,
+      totalUrls: 200,
+      indexed: 180,
+      issues: [
+        { type: 'crawled_not_indexed', label: 'Crawled, not indexed', count: 8, severity: 'error' },
+        { type: 'discovered_not_indexed', label: 'Discovered, not indexed', count: 5, severity: 'warning' },
+        { type: 'not_indexed', label: 'Not indexed', count: 20, severity: 'error' },
+      ],
+    }, () => diagnosis('crawled_not_indexed_quality_selection', 'improve-or-consolidate-content'))
+    if (partialBreakdown._tag !== 'diagnosis')
+      throw new Error(`expected a diagnosis, got ${partialBreakdown._tag}`)
+    const accountedTotal = partialBreakdown.reasonGroups
+      .flatMap(group => group.reasons)
+      .reduce((sum, reason) => sum + reason.count, 0)
+    expect(accountedTotal).toBe(20)
+    expect(partialBreakdown.reasonGroups.find(group => group.id === 'other')?.reasons)
+      .toEqual([expect.objectContaining({ issueType: 'not_indexed', count: 7 })])
+  })
+
+  it('keeps all non-indexed reason groups and reasons without truncating past three', () => {
+    const model = buildIndexingOverviewModel({
+      ...overviewInput,
+      totalUrls: 200,
+      indexed: 170,
+      issues: [
+        { type: 'not_found', label: '404 Not Found', count: 4, severity: 'error' },
+        { type: 'server_error', label: 'Server error', count: 3, severity: 'error' },
+        { type: 'access_forbidden', label: 'Blocked: forbidden (403)', count: 2, severity: 'error' },
+        { type: 'blocked_4xx', label: 'Blocked: other 4xx', count: 1, severity: 'error' },
+        { type: 'discovered_not_indexed', label: 'Discovered, not indexed', count: 6, severity: 'warning' },
+        { type: 'alternate_canonical', label: 'Alternate page with canonical', count: 5, severity: 'info' },
+        { type: 'crawled_not_indexed', label: 'Crawled, not indexed', count: 4, severity: 'error' },
+        { type: 'unknown_to_google', label: 'Unknown to Google', count: 3, severity: 'warning' },
+        { type: 'redirect', label: 'Redirect', count: 2, severity: 'info' },
+        { type: 'stale_crawl', label: 'Not crawled in 30+ days', count: 40, severity: 'info' },
+        { type: 'not_indexed', label: 'Not indexed', count: 30, severity: 'error' },
+      ],
+    }, () => diagnosis('crawl_blocked', 'fix-crawl-access'))
+    if (model._tag !== 'diagnosis')
+      throw new Error(`expected a diagnosis, got ${model._tag}`)
+    expect(model.reasonGroups).toHaveLength(6)
+    expect(model.reasonGroups.find(group => group.id === 'crawl_fetch')?.reasons).toHaveLength(4)
+    const reasonTotal = model.reasonGroups
+      .flatMap(group => group.reasons)
+      .reduce((sum, reason) => sum + reason.count, 0)
+    expect(reasonTotal).toBe(30)
   })
 })
 

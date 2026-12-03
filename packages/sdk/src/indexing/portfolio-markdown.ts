@@ -19,6 +19,11 @@ export interface IndexingMarkdownIssues {
   notFound: number
   soft404: number
   serverError: number
+  accessForbidden?: number
+  accessDenied?: number
+  blocked4xx?: number
+  redirectError?: number
+  crawlError?: number
 }
 
 export interface IndexingMarkdownSite {
@@ -132,7 +137,13 @@ function signed(value: number, digits: number, suffix = ''): string {
 function issuesLabel(issues: IndexingMarkdownIssues | null): string {
   if (!issues)
     return 'n/a'
+  const accessForbidden = issues.accessForbidden ?? 0
+  const accessDenied = issues.accessDenied ?? 0
+  const blocked4xx = issues.blocked4xx ?? 0
+  const redirectError = issues.redirectError ?? 0
+  const crawlError = issues.crawlError ?? 0
   const total = issues.notFound + issues.soft404 + issues.serverError
+    + accessForbidden + accessDenied + blocked4xx + redirectError + crawlError
   if (total === 0)
     return '0'
   const parts: string[] = []
@@ -142,6 +153,16 @@ function issuesLabel(issues: IndexingMarkdownIssues | null): string {
     parts.push(`soft-404 ${formatCount(issues.soft404)}`)
   if (issues.serverError)
     parts.push(`server-error ${formatCount(issues.serverError)}`)
+  if (accessForbidden)
+    parts.push(`forbidden-403 ${formatCount(accessForbidden)}`)
+  if (accessDenied)
+    parts.push(`unauthorized-401 ${formatCount(accessDenied)}`)
+  if (blocked4xx)
+    parts.push(`blocked-4xx ${formatCount(blocked4xx)}`)
+  if (redirectError)
+    parts.push(`redirect-error ${formatCount(redirectError)}`)
+  if (crawlError)
+    parts.push(`crawl-error ${formatCount(crawlError)}`)
   return `${formatCount(total)} (${parts.join(', ')})`
 }
 
