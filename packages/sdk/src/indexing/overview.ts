@@ -244,6 +244,26 @@ const nonExclusionIssueTypes: ReadonlySet<string> = new Set([
   'rich_results_pass',
 ])
 
+/** Coverage-state issue types whose counts are mutually disjoint on current snapshots. */
+const disjointCoverageIssueTypes: ReadonlySet<string> = new Set([
+  'unknown_to_google',
+  'discovered_not_indexed',
+  'crawled_not_indexed',
+  'not_found',
+  'soft_404',
+  'server_error',
+  'access_denied',
+  'access_forbidden',
+  'blocked_4xx',
+  'redirect_error',
+  'alternate_canonical',
+  'duplicate_no_canonical',
+  'duplicate_google_canonical',
+  'page_removed',
+  'redirect',
+  'sitemap_redirect',
+])
+
 const nonFaultFetchStates: ReadonlySet<string> = new Set([
   'SUCCESSFUL',
   'PAGE_FETCH_STATE_UNSPECIFIED',
@@ -488,29 +508,58 @@ function groupReasons(
   primaryIssueType: string | null,
 ): IndexingOverviewReasonGroup[] {
   const groups = new Map<IndexingReasonGroupId, IndexingOverviewReason[]>()
-  const hasRedirect = issues.some(issue => issue.type === 'redirect' && issue.count > 0)
   const notIndexedIssue = issues.find(issue => issue.type === 'not_indexed' && issue.count > 0)
+  const totalNotIndexed = Math.max(notIndexed, notIndexedIssue?.count ?? 0)
+
+  let disjointSum = 0
+  let redirectCount = 0
+  let sitemapRedirectCount = 0
+  for (const issue of issues) {
+    if (issue.count <= 0)
+      continue
+    if (disjointCoverageIssueTypes.has(issue.type))
+      disjointSum += issue.count
+    if (issue.type === 'redirect')
+      redirectCount += issue.count
+    else if (issue.type === 'sitemap_redirect')
+      sitemapRedirectCount += issue.count
+  }
+
+  // Legacy snapshots counted sitemap redirects inside both `redirect` and
+  // `sitemap_redirect`. Reconcile only when mutually-disjoint coverage counts
+  // exceed `totalNotIndexed` and `redirect` can absorb `sitemap_redirect`.
+  let remainingRedirectOverlap = redirectCount > 0
+    && sitemapRedirectCount > 0
+    && disjointSum > totalNotIndexed
+    && redirectCount >= sitemapRedirectCount
+    ? sitemapRedirectCount
+    : 0
   let accounted = 0
 
   for (const issue of issues) {
     if (issue.count <= 0 || issue.type === 'not_indexed' || nonExclusionIssueTypes.has(issue.type))
       continue
+    let count = issue.count
+    if (issue.type === 'redirect' && remainingRedirectOverlap > 0) {
+      const overlap = Math.min(count, remainingRedirectOverlap)
+      count -= overlap
+      remainingRedirectOverlap -= overlap
+      if (count <= 0)
+        continue
+    }
     const groupId = issueGroupByType[issue.type] ?? 'other'
     const group = groups.get(groupId) ?? []
     group.push({
       issueType: issue.type,
       label: issue.label,
-      count: issue.count,
-      countLabel: denominatorLabel(issue.count, inspected),
+      count,
+      countLabel: denominatorLabel(count, inspected),
       severity: issue.severity ?? 'info',
     })
     groups.set(groupId, group)
-    // `sitemap_redirect` is a subset of `redirect`; avoid double-counting when both appear.
-    if (!(issue.type === 'sitemap_redirect' && hasRedirect))
-      accounted += issue.count
+    accounted += count
   }
 
-  const totalNotIndexed = Math.max(notIndexed, notIndexedIssue?.count ?? 0)
   const remainder = Math.max(0, totalNotIndexed - accounted)
   if (remainder > 0) {
     const otherGroup = groups.get('other') ?? []

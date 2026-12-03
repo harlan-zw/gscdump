@@ -282,6 +282,177 @@ describe('buildIndexingOverviewModel', () => {
       .reduce((sum, reason) => sum + reason.count, 0)
     expect(reasonTotal).toBe(30)
   })
+
+  it('counts disjoint redirect and sitemap_redirect without synthesizing a phantom remainder', () => {
+    const exact = buildIndexingOverviewModel({
+      ...overviewInput,
+      totalUrls: 200,
+      indexed: 180,
+      issues: [
+        { type: 'crawled_not_indexed', label: 'Crawled, not indexed', count: 10, severity: 'warning' },
+        { type: 'redirect', label: 'Redirect', count: 6, severity: 'info' },
+        { type: 'sitemap_redirect', label: 'Sitemap redirect', count: 4, severity: 'warning' },
+        { type: 'not_indexed', label: 'Not indexed', count: 20, severity: 'error' },
+      ],
+    }, () => diagnosis('crawled_not_indexed_quality_selection', 'improve-or-consolidate-content'))
+    if (exact._tag !== 'diagnosis')
+      throw new Error(`expected a diagnosis, got ${exact._tag}`)
+
+    const otherGroup = exact.reasonGroups.find(group => group.id === 'other')
+    expect(otherGroup).toEqual({
+      id: 'other',
+      label: 'Other indexing reasons',
+      countLabel: '10 of 200 inspected',
+      reasons: [
+        { issueType: 'redirect', label: 'Redirect', count: 6, countLabel: '6 of 200 inspected', severity: 'info' },
+        { issueType: 'sitemap_redirect', label: 'Sitemap redirect', count: 4, countLabel: '4 of 200 inspected', severity: 'warning' },
+      ],
+    })
+    const exactTotal = exact.reasonGroups
+      .flatMap(group => group.reasons)
+      .reduce((sum, reason) => sum + reason.count, 0)
+    expect(exactTotal).toBe(20)
+    expect(exact.counts.find(count => count.id === 'not_indexed')).toBeUndefined()
+
+    const withRemainder = buildIndexingOverviewModel({
+      ...overviewInput,
+      totalUrls: 200,
+      indexed: 175,
+      issues: [
+        { type: 'crawled_not_indexed', label: 'Crawled, not indexed', count: 10, severity: 'warning' },
+        { type: 'redirect', label: 'Redirect', count: 6, severity: 'info' },
+        { type: 'sitemap_redirect', label: 'Sitemap redirect', count: 4, severity: 'warning' },
+        { type: 'not_indexed', label: 'Not indexed', count: 25, severity: 'error' },
+      ],
+    }, () => diagnosis('crawled_not_indexed_quality_selection', 'improve-or-consolidate-content'))
+    if (withRemainder._tag !== 'diagnosis')
+      throw new Error(`expected a diagnosis, got ${withRemainder._tag}`)
+
+    expect(withRemainder.reasonGroups.find(group => group.id === 'other')).toEqual({
+      id: 'other',
+      label: 'Other indexing reasons',
+      countLabel: '15 of 200 inspected',
+      reasons: [
+        { issueType: 'redirect', label: 'Redirect', count: 6, countLabel: '6 of 200 inspected', severity: 'info' },
+        { issueType: 'not_indexed', label: 'Other not indexed', count: 5, countLabel: '5 of 200 inspected', severity: 'error' },
+        { issueType: 'sitemap_redirect', label: 'Sitemap redirect', count: 4, countLabel: '4 of 200 inspected', severity: 'warning' },
+      ],
+    })
+  })
+
+  it('keeps disjoint redirect intact when overlapping signal issues push total issues above not indexed', () => {
+    const model = buildIndexingOverviewModel({
+      ...overviewInput,
+      totalUrls: 200,
+      indexed: 180,
+      issues: [
+        { type: 'crawled_not_indexed', label: 'Crawled, not indexed', count: 12, severity: 'warning' },
+        { type: 'redirect', label: 'Redirect', count: 4, severity: 'info' },
+        { type: 'sitemap_redirect', label: 'Sitemap redirect', count: 4, severity: 'warning' },
+        { type: 'canonical_mismatch', label: 'Canonical mismatch', count: 15, severity: 'warning' },
+        { type: 'noindex', label: 'Excluded by noindex', count: 5, severity: 'info' },
+        { type: 'not_indexed', label: 'Not indexed', count: 20, severity: 'error' },
+      ],
+    }, () => diagnosis('canonical_or_indexability_blocked', 'align-indexability-signals'))
+    if (model._tag !== 'diagnosis')
+      throw new Error(`expected a diagnosis, got ${model._tag}`)
+
+    expect(model.reasonGroups.find(group => group.id === 'other')).toEqual({
+      id: 'other',
+      label: 'Other indexing reasons',
+      countLabel: '8 of 200 inspected',
+      reasons: [
+        { issueType: 'redirect', label: 'Redirect', count: 4, countLabel: '4 of 200 inspected', severity: 'info' },
+        { issueType: 'sitemap_redirect', label: 'Sitemap redirect', count: 4, countLabel: '4 of 200 inspected', severity: 'warning' },
+      ],
+    })
+  })
+
+  it('reconciles legacy overlapping redirect and sitemap_redirect without double-counting or phantom remainder', () => {
+    const partialOverlap = buildIndexingOverviewModel({
+      ...overviewInput,
+      totalUrls: 200,
+      indexed: 180,
+      issues: [
+        { type: 'crawled_not_indexed', label: 'Crawled, not indexed', count: 10, severity: 'warning' },
+        { type: 'redirect', label: 'Redirect', count: 10, severity: 'info' },
+        { type: 'sitemap_redirect', label: 'Sitemap redirect', count: 4, severity: 'warning' },
+        { type: 'not_indexed', label: 'Not indexed', count: 20, severity: 'error' },
+      ],
+    }, () => diagnosis('crawled_not_indexed_quality_selection', 'improve-or-consolidate-content'))
+    if (partialOverlap._tag !== 'diagnosis')
+      throw new Error(`expected a diagnosis, got ${partialOverlap._tag}`)
+
+    expect(partialOverlap.reasonGroups.find(group => group.id === 'other')).toEqual({
+      id: 'other',
+      label: 'Other indexing reasons',
+      countLabel: '10 of 200 inspected',
+      reasons: [
+        { issueType: 'redirect', label: 'Redirect', count: 6, countLabel: '6 of 200 inspected', severity: 'info' },
+        { issueType: 'sitemap_redirect', label: 'Sitemap redirect', count: 4, countLabel: '4 of 200 inspected', severity: 'warning' },
+      ],
+    })
+    const partialTotal = partialOverlap.reasonGroups
+      .flatMap(group => group.reasons)
+      .reduce((sum, reason) => sum + reason.count, 0)
+    expect(partialTotal).toBe(20)
+    expect(partialOverlap.counts).toEqual(expect.arrayContaining([
+      { id: 'redirect', value: 6, label: '6 of 200 inspected' },
+      { id: 'sitemap_redirect', value: 4, label: '4 of 200 inspected' },
+    ]))
+
+    const fullOverlap = buildIndexingOverviewModel({
+      ...overviewInput,
+      totalUrls: 50,
+      indexed: 0,
+      inspectedCount: 50,
+      sitemapTotal: 50,
+      stages: { _tag: 'available', inspected: 50, crawled: 50, indexable: 0, indexed: 0 },
+      issues: [
+        { type: 'redirect', label: 'Redirect', count: 50, severity: 'info' },
+        { type: 'sitemap_redirect', label: 'Sitemap redirect', count: 50, severity: 'warning' },
+        { type: 'not_indexed', label: 'Not indexed', count: 50, severity: 'error' },
+      ],
+    }, () => diagnosis('mixed_indexing_failure', 'run-url-level-triage'))
+    if (fullOverlap._tag !== 'diagnosis')
+      throw new Error(`expected a diagnosis, got ${fullOverlap._tag}`)
+
+    expect(fullOverlap.reasonGroups).toEqual([{
+      id: 'other',
+      label: 'Other indexing reasons',
+      countLabel: '50 of 50 inspected',
+      reasons: [
+        { issueType: 'sitemap_redirect', label: 'Sitemap redirect', count: 50, countLabel: '50 of 50 inspected', severity: 'warning' },
+      ],
+    }])
+
+    const smallerRedirect = buildIndexingOverviewModel({
+      ...overviewInput,
+      totalUrls: 100,
+      indexed: 85,
+      inspectedCount: 100,
+      sitemapTotal: 100,
+      stages: { _tag: 'available', inspected: 100, crawled: 100, indexable: 85, indexed: 85 },
+      issues: [
+        { type: 'crawled_not_indexed', label: 'Crawled, not indexed', count: 10, severity: 'warning' },
+        { type: 'redirect', label: 'Redirect', count: 3, severity: 'info' },
+        { type: 'sitemap_redirect', label: 'Sitemap redirect', count: 5, severity: 'warning' },
+        { type: 'not_indexed', label: 'Not indexed', count: 15, severity: 'error' },
+      ],
+    }, () => diagnosis('crawled_not_indexed_quality_selection', 'improve-or-consolidate-content'))
+    if (smallerRedirect._tag !== 'diagnosis')
+      throw new Error(`expected a diagnosis, got ${smallerRedirect._tag}`)
+
+    expect(smallerRedirect.reasonGroups.find(group => group.id === 'other')).toEqual({
+      id: 'other',
+      label: 'Other indexing reasons',
+      countLabel: '8 of 100 inspected',
+      reasons: [
+        { issueType: 'sitemap_redirect', label: 'Sitemap redirect', count: 5, countLabel: '5 of 100 inspected', severity: 'warning' },
+        { issueType: 'redirect', label: 'Redirect', count: 3, countLabel: '3 of 100 inspected', severity: 'info' },
+      ],
+    })
+  })
 })
 
 describe('indexingActionForIssue', () => {
