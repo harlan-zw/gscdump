@@ -188,15 +188,42 @@ describe('windowReadings', () => {
 })
 
 describe('notIndexedStack', () => {
-  it('carries a Site across the days it did not report', () => {
+  it('carries a Site forward across gap days without back-projecting before its first reading', () => {
     const stack = notIndexedStack([
       site('a', [reading('2026-11-03', 10, 6), reading('2026-11-05', 10, 8)]),
       site('b', [reading('2026-11-04', 20, 10)]),
     ], window)
     expect(stack.buckets.map(bucket => bucket.end)).toEqual(['2026-11-03', '2026-11-04', '2026-11-05'])
     expect(stack.series.find(series => series.key === 'a')!.values).toEqual([4, 4, 2])
-    // b joins on the 4th and holds its first reading back to the 3rd, so joining is no rise.
-    expect(stack.series.find(series => series.key === 'b')!.values).toEqual([10, 10, 10])
+    expect(stack.series.find(series => series.key === 'b')!.values).toEqual([0, 10, 10])
+  })
+
+  it('excludes a single-reading Site on dates before its first reading in a multi-week window', () => {
+    const multiWeek = { start: '2026-11-10', end: '2026-12-03' }
+    const stack = notIndexedStack([
+      site('alpha.example.com', [
+        reading('2026-11-10', 100, 80),
+        reading('2026-11-20', 100, 75),
+        reading('2026-12-02', 100, 70),
+        reading('2026-12-03', 100, 70),
+      ]),
+      site('beta.example.com', [
+        reading('2026-12-03', 50, 10),
+      ]),
+    ], multiWeek)
+    expect(stack.buckets.map(bucket => bucket.end)).toEqual(['2026-11-10', '2026-11-20', '2026-12-02', '2026-12-03'])
+    expect(stack.series.find(series => series.key === 'alpha.example.com')!.values).toEqual([20, 25, 30, 30])
+    expect(stack.series.find(series => series.key === 'beta.example.com')!.values).toEqual([0, 0, 0, 40])
+  })
+
+  it('keeps a single-site single-reading stack accurate', () => {
+    const stack = notIndexedStack([
+      site('solo.example.com', [reading('2026-12-03', 40, 28)]),
+    ], { start: '2026-11-10', end: '2026-12-03' })
+    expect(stack.buckets).toEqual([{ start: '2026-12-03', end: '2026-12-03' }])
+    expect(stack.series.map(series => ({ key: series.key, values: series.values }))).toEqual([
+      { key: 'solo.example.com', values: [12] },
+    ])
   })
 
   it('folds the rest into All Others, but names a single extra series', () => {
@@ -223,10 +250,10 @@ describe('issueStack and portfolioIssueCounts', () => {
     site('b', [reading('2026-11-05', 10, 5, { issues: { notFound: 4 } })]),
   ]
 
-  it('sums each issue across Sites per day, holding each Site level', () => {
+  it('sums each issue across Sites per day without back-projecting before a Site first reading', () => {
     const stack = issueStack(sites, window)
     expect(stack.buckets.map(bucket => bucket.end)).toEqual(['2026-11-04', '2026-11-05'])
-    expect(stack.series.find(series => series.key === 'not-found')!.values).toEqual([5, 5])
+    expect(stack.series.find(series => series.key === 'not-found')!.values).toEqual([1, 5])
     expect(stack.series.find(series => series.key === 'crawled-not-indexed')!.values).toEqual([2, 2])
   })
 
@@ -268,6 +295,58 @@ describe('portfolioIndexingTrend', () => {
     ])
     expect(portfolioRateChangeOver(trend, 1)).toBe(-90)
     expect(portfolioRateChangeOver(trend, 7)).toBeNull()
+  })
+
+  it('excludes a single-reading Site from earlier dates before its first reading', () => {
+    const multiWeek = { start: '2026-11-10', end: '2026-12-03' }
+    const trend = portfolioIndexingTrend([
+      [
+        reading('2026-11-10', 100, 80, { issues: { notFound: 2 } }),
+        reading('2026-11-20', 100, 90, { issues: { notFound: 1 } }),
+        reading('2026-12-02', 100, 70, { issues: { notFound: 3 } }),
+        reading('2026-12-03', 100, 70, { issues: { notFound: 3 } }),
+      ],
+      [
+        reading('2026-12-03', 100, 10, { issues: { serverError: 5 } }),
+      ],
+    ], multiWeek)
+    expect(trend).toEqual([
+      { date: '2026-11-10', indexedPercent: 80, indexedCount: 80, errors: 2 },
+      { date: '2026-11-20', indexedPercent: 90, indexedCount: 90, errors: 1 },
+      { date: '2026-12-02', indexedPercent: 70, indexedCount: 70, errors: 3 },
+      { date: '2026-12-03', indexedPercent: 40, indexedCount: 80, errors: 8 },
+    ])
+  })
+
+  it('carries a Site forward across gap days after its first reading', () => {
+    const multiWeek = { start: '2026-11-10', end: '2026-12-03' }
+    const trend = portfolioIndexingTrend([
+      [
+        reading('2026-11-10', 100, 80),
+        reading('2026-11-15', 100, 80),
+        reading('2026-11-20', 100, 80),
+        reading('2026-11-25', 100, 80),
+      ],
+      [
+        reading('2026-11-15', 100, 40, { issues: { notFound: 4 } }),
+        reading('2026-11-25', 100, 60, { issues: { notFound: 2 } }),
+      ],
+    ], multiWeek)
+    expect(trend).toEqual([
+      { date: '2026-11-10', indexedPercent: 80, indexedCount: 80, errors: 0 },
+      { date: '2026-11-15', indexedPercent: 60, indexedCount: 120, errors: 4 },
+      { date: '2026-11-20', indexedPercent: 60, indexedCount: 120, errors: 4 },
+      { date: '2026-11-25', indexedPercent: 70, indexedCount: 140, errors: 2 },
+    ])
+  })
+
+  it('keeps a single-site single-reading trend accurate', () => {
+    const trend = portfolioIndexingTrend([
+      [reading('2026-12-03', 50, 35, { issues: { soft404: 2 } })],
+    ], { start: '2026-11-10', end: '2026-12-03' })
+    expect(trend).toEqual([
+      { date: '2026-12-03', indexedPercent: 70, indexedCount: 35, errors: 2 },
+    ])
   })
 
   // request-indexing returns a relative percent with a 1% floor. nuxtseo.com
