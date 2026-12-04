@@ -8,10 +8,11 @@
 // suits clicks and would double a not-indexed count, so these stacks keep the
 // last day of each bucket instead. Sites report on different days, so a Site
 // carries its last known value forward: a Site that skipped a day must not read
-// as if its URLs were indexed that day. It starts from its held reading, the
-// last reading before the window. Without one it holds its first value, or a
-// Site joining the window reads as a rise. A day with no inspected URLs is no
-// reading at all, and a reading after the window never reaches it.
+// as if its URLs were indexed that day. It starts from its Held reading, the
+// last reading before the window. Without one it contributes only on or after
+// its first reading, never projected backward onto earlier dates. A day with no
+// inspected URLs is no reading at all, and a reading after the window never
+// reaches it.
 
 import type { IndexingSummaryReading, IndexingTrendReading } from './readings'
 import type { SiteIndexingIssue } from './site-issues'
@@ -222,10 +223,10 @@ function stackLevels(dates: readonly string[], levels: readonly LevelSeries[], o
   return { buckets: axis.map(({ bucket }) => bucket), series }
 }
 
-/** A level per axis day, carrying the last reported value across a Site's gaps. */
+/** A level per axis day, carrying the last reported value forward across gaps after a Site's first reading. */
 function carryForward(points: readonly IndexingTrendReading[], dates: readonly string[], read: (point: IndexingTrendReading) => number): number[] {
   let next = 0
-  let level = points[0] ? read(points[0]) : 0
+  let level = 0
   return dates.map((date) => {
     while (next < points.length && points[next]!.date <= date) {
       level = read(points[next]!)
@@ -286,9 +287,9 @@ export function portfolioIssueCounts(sites: readonly IndexingPortfolioSite[], wi
 /**
  * The Portfolio trend, one point per reported day in the window. Each Site
  * carries its last reading forward, or skipping a day would read as its URLs
- * leaving the total. It starts from its held reading, or else holds its first
- * reading, so joining the window does not read as a rate change. The rate is
- * weighted by inspected URLs.
+ * leaving the total. It starts from its Held reading when one exists; without
+ * one it contributes only on or after its first reading, never projected
+ * backward onto earlier dates. The rate is weighted by inspected URLs.
  */
 export function portfolioIndexingTrend(series: readonly (readonly IndexingTrendReading[])[], window: IndexingWindowDays): PortfolioIndexingTrendPoint[] {
   const inWindow = series.map(trend => windowReadings(trend, window))
@@ -296,7 +297,7 @@ export function portfolioIndexingTrend(series: readonly (readonly IndexingTrendR
   const days = new Map(dates.map(date => [date, { totalUrls: 0, indexedCount: 0, errors: 0 }]))
   for (const trend of inWindow) {
     let next = 0
-    let latest = trend[0]
+    let latest: IndexingTrendReading | undefined
     for (const date of dates) {
       while (next < trend.length && trend[next]!.date <= date)
         latest = trend[next++]
