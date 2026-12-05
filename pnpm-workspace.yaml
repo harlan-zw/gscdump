@@ -42,7 +42,7 @@ packages:
 overrides:
   '@eslint/plugin-kit': ^0.7.3
   '@nuxt/kit': 4.5.2
-  '@nuxt/schema': 4.5.2
+  '@nuxt/schema': 4.6.4
   '@types/node>undici-types': ^7.29.1
   changelogithub>changelogen: 0.6.2
   hono: ^4.13.9
@@ -78,7 +78,7 @@ catalog:
   '@duckdb/node-api': 1.5.5-r.5
   '@modelcontextprotocol/sdk': ^1.32.0
   '@nuxt/kit': 4.5.2
-  '@nuxt/schema': 4.5.2
+  '@nuxt/schema': 4.6.4
   '@nuxt/ui': ^4.11.2
   '@types/node': ^26.6.2
   '@types/proper-lockfile': ^4.1.4
