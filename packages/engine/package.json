@@ -191,7 +191,7 @@
     "prepack": "pnpm run build"
   },
   "peerDependencies": {
-    "@duckdb/node-api": "^1.5.5-r.4"
+    "@duckdb/node-api": "*"
   },
   "peerDependenciesMeta": {
     "@duckdb/node-api": {
