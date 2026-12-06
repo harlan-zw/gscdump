@@ -1,4 +1,4 @@
-# Octorun pull request review configuration for harlan-zw/gscdump.
+# Pulld pull request review configuration for harlan-zw/gscdump.
 # Enables Stage 0 PR Gate, shadow Stage 1 Direction scoring, live Stage 2
 # bundle-size / CPU-time review, and D1 / SQLite query-cost checks.
 version: 1
