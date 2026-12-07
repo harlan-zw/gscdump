@@ -227,6 +227,13 @@ export interface IndexingIssue {
   fix: string
 }
 
+export interface IndexingDiagnosticsStages {
+  inspected: number
+  crawled: number
+  indexable: number
+  indexed: number
+}
+
 export interface IndexingDiagnostics {
   summary: {
     totalUrls: number
@@ -235,6 +242,8 @@ export interface IndexingDiagnostics {
   }
   issues: IndexingIssue[]
   samples?: Record<string, IndexingUrlRow[]>
+  /** Optional so a client can still read a host deployed before this field. */
+  stages?: IndexingDiagnosticsStages
   meta: {
     siteUrl: string
     indexingStatus?: 'pending' | 'partial' | 'complete'
@@ -908,6 +917,8 @@ export interface GscdumpIndexingDiagnosticsResponse {
     fix: string
   }>
   samples?: Record<string, GscdumpIndexingUrl[]>
+  /** Optional so a client can still read a host deployed before this field. */
+  stages?: IndexingDiagnosticsStages
   /** Optional only so a client can still read a host deployed before this field. */
   capture?: IndexingCapture
   meta: {
