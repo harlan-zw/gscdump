@@ -260,6 +260,15 @@ export const indexingIssueSchema = z.object({
   fix: z.string(),
 }).loose()
 
+const indexingStageCountSchema = z.number().int().nonnegative()
+
+const indexingDiagnosticsStagesSchema = z.looseObject({
+  inspected: indexingStageCountSchema,
+  crawled: indexingStageCountSchema,
+  indexable: indexingStageCountSchema,
+  indexed: indexingStageCountSchema,
+})
+
 export const indexingDiagnosticsSchema = z.object({
   summary: z.object({
     totalUrls: z.number(),
@@ -268,6 +277,8 @@ export const indexingDiagnosticsSchema = z.object({
   }).loose(),
   issues: z.array(indexingIssueSchema),
   samples: z.record(z.string(), z.array(indexingUrlRowSchema)).optional(),
+  // Optional so a client can still read a host deployed before this field.
+  stages: indexingDiagnosticsStagesSchema.optional(),
   // Optional only so a client can still read a host deployed before this field.
   capture: indexingCaptureSchema.optional(),
   meta: z.object({ siteUrl: z.string() }).loose(),
@@ -1039,6 +1050,8 @@ export const gscdumpIndexingDiagnosticsResponseSchema = z.object({
   }).loose(),
   issues: z.array(indexingIssueSchema),
   samples: z.record(z.string(), z.array(indexingUrlRowSchema)).optional(),
+  // Optional so a client can still read a host deployed before this field.
+  stages: indexingDiagnosticsStagesSchema.optional(),
   // Optional only so a client can still read a host deployed before this field.
   capture: indexingCaptureSchema.optional(),
   meta: z.object({ siteUrl: z.string() }).loose(),

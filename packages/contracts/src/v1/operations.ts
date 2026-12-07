@@ -497,7 +497,14 @@ export function createGscdumpV1Protocol() {
     pagination: indexingTransitionsPagination.client,
     meta: indexingTransitionsMeta.client,
   }), partnerResponseMeta)
-  const indexingDiagnosticsResponse = defineSuccessResponse(defineResponseObject(gscdumpIndexingDiagnosticsResponseSchema.shape), partnerResponseMeta)
+  const indexingDiagnosticsStages = defineResponseObject(gscdumpIndexingDiagnosticsResponseSchema.shape.stages.unwrap().shape)
+  const indexingDiagnosticsResponse = defineSuccessResponse(defineResponseObject({
+    ...gscdumpIndexingDiagnosticsResponseSchema.shape,
+    stages: indexingDiagnosticsStages.producer.optional(),
+  }, {
+    ...gscdumpIndexingDiagnosticsResponseSchema.shape,
+    stages: indexingDiagnosticsStages.client.optional(),
+  }), partnerResponseMeta)
   const sitemapsResponse = defineSuccessResponse(defineResponseObject(gscdumpSitemapsResponseSchema.shape), partnerResponseMeta)
   const completeSitemapChangesShape = {
     _tag: z.literal('complete'),

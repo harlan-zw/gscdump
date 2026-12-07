@@ -19518,6 +19518,38 @@
                           },
                           "type": "object"
                         },
+                        "stages": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "crawled": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "indexable": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "indexed": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "inspected": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "inspected",
+                            "crawled",
+                            "indexable",
+                            "indexed"
+                          ],
+                          "type": "object"
+                        },
                         "summary": {
                           "additionalProperties": {},
                           "properties": {
