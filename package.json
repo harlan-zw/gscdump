@@ -34,7 +34,6 @@
     "@gscdump/engine-gsc-api": "workspace:*",
     "@nuxt/test-utils": "catalog:dev-test",
     "@types/node": "catalog:",
-    "@typescript/native": "catalog:dev-build",
     "bumpp": "catalog:dev-build",
     "changelogithub": "catalog:",
     "eslint": "catalog:dev-lint",

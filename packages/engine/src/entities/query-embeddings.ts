@@ -121,7 +121,7 @@ export function quantizeEmbeddingInt8(vec: readonly number[] | Float32Array): Qu
   for (let i = 0; i < dims; i++) {
     const v = vec[i]!
     if (!Number.isFinite(v))
-      throw new Error(`Embedding vector contains non-finite value at index ${i}.`)
+      throw new TypeError(`Embedding vector contains non-finite value at index ${i}.`)
     normSq += v * v
   }
 

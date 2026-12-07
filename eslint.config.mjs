@@ -84,6 +84,10 @@ const preferGranularCoreSubpaths = {
 
 export default antfu({
   type: 'lib',
+  rules: {
+    // Keep the existing layout when upgrading the config's formatting defaults.
+    'antfu/reasonable-newline': 'off',
+  },
   ignores: [
     'AGENTS.md',
     'docs/gsc-api-reference/**',

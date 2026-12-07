@@ -17,7 +17,7 @@ import type { ScopedRunnerOptions, TableScope } from '@gscdump/engine/scope'
 
 import type { SQL } from 'drizzle-orm'
 import type { Schema as DrizzleSchema, ExtractTablesWithRelations } from 'drizzle-orm/relations'
-import type { AsyncRemoteCallback, SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy'
+import type { SqliteProxyExecutors, SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy'
 import type { Schema as AnalyticsSchema } from './schema'
 
 import { createScopedHelpers } from '@gscdump/engine/scope'
@@ -63,7 +63,7 @@ export interface SqliteInsightRunnerOptions<TSchema extends DrizzleSchema = Anal
 }
 
 export interface SqliteInsightRunner<TSchema extends DrizzleSchema = AnalyticsSchema> {
-  db: SqliteRemoteDatabase<SchemaRelations<TSchema>>
+  db: SqliteRemoteDatabase<unknown, SchemaRelations<TSchema>>
 }
 
 export function createSqliteInsightRunner<TSchema extends DrizzleSchema = AnalyticsSchema>(
@@ -71,10 +71,10 @@ export function createSqliteInsightRunner<TSchema extends DrizzleSchema = Analyt
 ): SqliteInsightRunner<TSchema> {
   const { executor, logger, rowsAsArrays, schema: schemaOverride } = opts
 
-  const callback: AsyncRemoteCallback = async (sql, params, method) => {
+  const readRows = async (sql: string, params: unknown[], method: 'all' | 'get', rowMode: 'array' | 'object' = 'array'): Promise<any[]> => {
     const result = await executor(sql, params, method)
-    if (!rowsAsArrays)
-      return { rows: result.rows as any[] }
+    if (!rowsAsArrays || rowMode === 'object')
+      return result.rows
     const rows = result.rows as unknown[]
     const mapped = rows.map((r) => {
       if (Array.isArray(r))
@@ -83,12 +83,17 @@ export function createSqliteInsightRunner<TSchema extends DrizzleSchema = Analyt
         return Object.values(r as Record<string, unknown>)
       return r
     })
-    return { rows: mapped as any[] }
+    return mapped
+  }
+  const executors: SqliteProxyExecutors = {
+    all: (sql, params, rowMode) => readRows(sql, params, 'all', rowMode),
+    get: async (sql, params, rowMode) => (await readRows(sql, params, 'get', rowMode))[0],
+    run: (sql, params) => executor(sql, params, 'run'),
   }
 
   const finalSchema = (schemaOverride ?? schema) as TSchema
   const relations = buildRelations(finalSchema, {})
-  const db = drizzle<SchemaRelations<TSchema>>(callback, { relations, logger })
+  const db = drizzle<SchemaRelations<TSchema>>(executors, { relations, logger })
   return { db }
 }
 

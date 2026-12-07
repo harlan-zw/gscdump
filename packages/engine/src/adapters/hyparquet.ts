@@ -144,7 +144,7 @@ function coerceValue(value: unknown, type: BasicType): unknown {
   if (type === 'INT32') {
     const n = typeof value === 'number' ? value : Number(value)
     if (!Number.isFinite(n))
-      throw new Error(`non-finite number for INT32: ${String(value)}`)
+      throw new TypeError(`non-finite number for INT32: ${String(value)}`)
     return Math.trunc(n)
   }
   if (type === 'INT64') {
@@ -152,13 +152,13 @@ function coerceValue(value: unknown, type: BasicType): unknown {
       return value
     const n = typeof value === 'number' ? value : Number(value)
     if (!Number.isFinite(n))
-      throw new Error(`non-finite number for INT64: ${String(value)}`)
+      throw new TypeError(`non-finite number for INT64: ${String(value)}`)
     return BigInt(Math.trunc(n))
   }
   if (type === 'DOUBLE') {
     const n = typeof value === 'number' ? value : Number(value)
     if (!Number.isFinite(n))
-      throw new Error(`non-finite number for DOUBLE: ${String(value)}`)
+      throw new TypeError(`non-finite number for DOUBLE: ${String(value)}`)
     return n
   }
   return value

@@ -8,8 +8,6 @@
  */
 
 import type { Assume, Logger, Query } from 'drizzle-orm'
-import type { Cache } from 'drizzle-orm/cache/core'
-import type { WithCacheConfig } from 'drizzle-orm/cache/core/types'
 import type { PgDialect, PgQueryResultHKT, PreparedQueryConfig } from 'drizzle-orm/pg-core'
 
 import type { DuckDBWasmClient } from './client'
@@ -19,18 +17,14 @@ import { PgAsyncPreparedQuery, PgAsyncSession } from 'drizzle-orm/pg-core'
 
 export type Row = Record<string, unknown>
 
-interface QueryMetadata { type: 'select' | 'update' | 'delete' | 'insert', tables: string[] }
-
 export interface DuckDBWasmSessionOptions {
   logger?: Logger
-  cache?: Cache
 }
 
 export class DuckDBWasmSession extends PgAsyncSession<DuckDBWasmQueryResultHKT> {
   static override readonly [entityKind]: string = 'DuckDBWasmSession'
 
   private logger: Logger
-  private cache?: Cache
 
   constructor(
     public client: Promise<DuckDBWasmClient>,
@@ -39,16 +33,13 @@ export class DuckDBWasmSession extends PgAsyncSession<DuckDBWasmQueryResultHKT> 
   ) {
     super(dialect)
     this.logger = options.logger ?? new NoopLogger()
-    this.cache = options.cache
   }
 
   override prepareQuery<T extends PreparedQueryConfig = PreparedQueryConfig>(
     query: Query,
-    mode: 'arrays' | 'objects' | 'raw',
+    mode: 'arrays' | 'objects' | 'raw' | 'call',
     _name: string | boolean,
     mapper?: (rows: any[]) => any,
-    queryMetadata?: QueryMetadata,
-    cacheConfig?: WithCacheConfig,
   ): PgAsyncPreparedQuery<T> {
     const client = this.client
     const executor = async (params: unknown[] = []): Promise<unknown[]> => {
@@ -63,9 +54,7 @@ export class DuckDBWasmSession extends PgAsyncSession<DuckDBWasmQueryResultHKT> 
       mapper,
       mode,
       this.logger,
-      this.cache,
-      queryMetadata,
-      cacheConfig,
+      undefined,
     )
   }
 

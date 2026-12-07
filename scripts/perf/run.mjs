@@ -62,7 +62,7 @@ function sample(caseFile, command, root, fixtures) {
   const line = result.stdout.trim().split('\n').at(-1)
   const parsed = JSON.parse(line)
   if (typeof parsed.value !== 'number' || !Number.isFinite(parsed.value))
-    throw new Error(`${caseFile} reported no numeric value`)
+    throw new TypeError(`${caseFile} reported no numeric value`)
   return parsed
 }
 
