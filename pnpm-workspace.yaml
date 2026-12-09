@@ -81,13 +81,13 @@ catalog:
   '@modelcontextprotocol/sdk': ^1.32.0
   '@nuxt/kit': 4.5.2
   '@nuxt/schema': 4.6.4
-  '@nuxt/ui': ^4.11.2
-  '@types/node': ^26.6.2
+  '@nuxt/ui': ^4.13.1
+  '@types/node': ^26.6.11
   '@types/proper-lockfile': ^4.1.4
-  '@unovis/ts': ^1.7.0
-  '@unovis/vue': ^1.7.0
+  '@unovis/ts': ^1.8.1
+  '@unovis/vue': ^1.8.1
   '@vitest/browser-playwright': ^5.1.2
-  '@vueuse/core': ^15.0.0
+  '@vueuse/core': ^15.1.0
   aws4fetch: ^1.0.20
   changelogithub: 15.0.5
   drizzle-orm: 1.0.0-rc.6
@@ -95,51 +95,51 @@ catalog:
   hyparquet: ^1.31.1
   hyparquet-writer: ^0.18.5
   icebird: ^0.8.30
-  js-yaml: ^5.4.2
-  nuxt: ^4.6.4
+  js-yaml: ^5.5.1
+  nuxt: ^4.7.1
   nuxt-use-query: ^1.0.1
   pathe: ^2.0.3
-  playwright: ^1.63.0
+  playwright: ^1.65.2
   pluralize: ^8.0.0
   retriv: ^0.15.0
-  sitemapd: ^0.2.2
+  sitemapd: ^0.2.4
   string-width: ^9.0.0
-  tailwindcss: ^4.3.3
+  tailwindcss: ^4.3.5
   tsx: ^4.23.15
   unstorage: ^1.17.5
   vitest-package-exports: ^1.2.0
-  vue: ^3.5.43
+  vue: ^3.5.47
   wrangler: ^4.136.3
   zod: ^4.6.6
 
 catalogs:
   deps:
-    '@clack/prompts': ^1.8.1
+    '@clack/prompts': ^1.9.0
     citty: ^0.2.2
     consola: ^3.4.2
-    google-auth-library: ^11.1.0
+    google-auth-library: ^11.3.4
     ofetch: ^1.5.1
     open: ^11.0.4
     proper-lockfile: ^4.1.2
   dev-build:
     bumpp: ^12.3.0
-    obuild: ^0.4.40
-    rolldown: ^1.2.9
+    obuild: ^0.4.45
+    rolldown: ^1.4.0
     typescript: ^6.0.3
   dev-lint:
     '@antfu/eslint-config': ^10.0.0
-    eslint: ^10.11.0
+    eslint: ^10.16.0
   dev-test:
-    '@nuxt/test-utils': ^4.3.2
+    '@nuxt/test-utils': ^4.4.0
     '@vitest/browser': ^5.1.2
     '@vitest/ui': ^5.1.2
     vitest: 5.1.2
   devframe:
-    '@types/chrome': ^0.3.4
+    '@types/chrome': ^0.3.10
     '@types/ws': ^8.18.2
     '@vitejs/devtools': ^0.9.1
     '@vitejs/devtools-kit': ^0.9.1
-    '@vitejs/plugin-vue': ^6.0.9
+    '@vitejs/plugin-vue': ^6.1.1
     devframe: ^1.4.0
     vite: ^8.4.0
     ws: ^8.22.0
