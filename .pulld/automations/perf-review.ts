@@ -31,6 +31,16 @@ interface RepoCommitItem {
   sha?: string
 }
 
+interface GitCompareFile {
+  filename?: string
+  previous_filename?: string
+}
+
+interface GitCompareResponse {
+  status?: string
+  files?: GitCompareFile[]
+}
+
 interface PerfManifest {
   harness?: number
   benchmarks?: Array<{ id: string, kind?: string, source?: string }>
@@ -130,14 +140,42 @@ async function readPerfManifest(workspaceDir: string): Promise<PerfManifest | nu
   }
 }
 
-function trailingContinuousSeries(series: readonly UsablePoint[]): readonly UsablePoint[] {
+function isPerfIgnoredPath(filePath: string): boolean {
+  const normalized = filePath.replace(/^\/+/, '')
+  return normalized.endsWith('.md') || normalized.startsWith('docs/') || normalized === 'LICENSE'
+}
+
+function isIgnoredCompareFile(file: GitCompareFile): boolean {
+  if (typeof file.filename !== 'string' || !isPerfIgnoredPath(file.filename))
+    return false
+  if (typeof file.previous_filename === 'string' && !isPerfIgnoredPath(file.previous_filename))
+    return false
+  return true
+}
+
+function isContinuousLink(
+  prev: UsablePoint,
+  next: UsablePoint,
+  bridgedGaps: ReadonlySet<string>,
+): boolean {
+  if (!next.parentCommit)
+    return false
+  if (next.parentCommit === prev.commit)
+    return true
+  return bridgedGaps.has(`${prev.commit}->${next.parentCommit}`)
+}
+
+function trailingContinuousSeries(
+  series: readonly UsablePoint[],
+  bridgedGaps: ReadonlySet<string>,
+): readonly UsablePoint[] {
   if (series.length === 0)
     return series
   let start = series.length - 1
   while (start > 0) {
     const current = series[start]!
     const previous = series[start - 1]!
-    if (!current.parentCommit || current.parentCommit !== previous.commit)
+    if (!isContinuousLink(previous, current, bridgedGaps))
       break
     start--
   }
@@ -151,6 +189,7 @@ function evaluateBenchmarkSeries(
   minMeasurements: number,
   persistenceCount: number,
   driftPercentThreshold: number,
+  bridgedGaps: ReadonlySet<string>,
 ): { regression: PerfRegression | null, opportunity: PerfOpportunity | null, judged: boolean } {
   if (series.length < minMeasurements)
     return { regression: null, opportunity: null, judged: false }
@@ -161,8 +200,9 @@ function evaluateBenchmarkSeries(
   // Check for confirmed regressions: a commit clears |deltaPercent| > max(5, 2 * controlPercent)
   // and stays elevated across at least `persistenceCount` consecutive usable measurements.
   // Count benchmarks are machine-independent; time/memory benchmarks require a continuous
-  // parent chain and compound paired deltas so neither runner speed nor unmeasured commits
-  // can fabricate persistence or hide a recovery.
+  // parent chain (bridging only verified perf-ignored docs/LICENSE gaps) and compound paired
+  // deltas so neither runner speed nor unmeasured code commits can fabricate persistence or
+  // hide a recovery.
   for (let i = 0; i <= series.length - persistenceCount; i++) {
     const onset = series[i]!
     if (!clearsSlowdownThreshold(onset))
@@ -180,7 +220,7 @@ function evaluateBenchmarkSeries(
         stayedElevated = next.headMin > onset.parentMin
       }
       else {
-        if (!next.parentCommit || next.parentCommit !== prev.commit)
+        if (!isContinuousLink(prev, next, bridgedGaps))
           break
         const nextFactor = 1 + next.deltaPercent / 100
         if (!Number.isFinite(nextFactor) || nextFactor <= 0)
@@ -221,7 +261,7 @@ function evaluateBenchmarkSeries(
   // Count benchmarks compare raw values directly; time/memory benchmarks require a
   // continuous trailing parent chain of at least `minMeasurements` points and compound
   // paired deltas starting after the oldest point so the percent matches [oldest, latest].
-  const driftSeries = isCountSeries ? series : trailingContinuousSeries(series)
+  const driftSeries = isCountSeries ? series : trailingContinuousSeries(series, bridgedGaps)
   if (driftSeries.length < minMeasurements)
     return { regression: null, opportunity: null, judged: false }
 
@@ -363,8 +403,13 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
       continue
     }
 
+    const idCounts = new Map<string, number>()
     for (const sample of measurement.benchmarks) {
-      if (!sample || typeof sample !== 'object' || !sample.id || sample.verified !== true) {
+      if (sample && typeof sample === 'object' && typeof sample.id === 'string' && sample.id)
+        idCounts.set(sample.id, (idCounts.get(sample.id) ?? 0) + 1)
+    }
+    for (const sample of measurement.benchmarks) {
+      if (!sample || typeof sample !== 'object' || !sample.id || sample.verified !== true || (idCounts.get(sample.id) ?? 0) > 1) {
         discardedCount++
         continue
       }
@@ -406,6 +451,41 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
     }
   }
 
+  const gapPairs = new Map<string, { prevCommit: string, nextParentCommit: string }>()
+  for (const series of seriesByBenchmark.values()) {
+    for (let i = 1; i < series.length; i++) {
+      const prev = series[i - 1]!
+      const next = series[i]!
+      if (prev.kind === 'count' && next.kind === 'count')
+        continue
+      if (!next.parentCommit || next.parentCommit === prev.commit)
+        continue
+      const key = `${prev.commit}->${next.parentCommit}`
+      if (!gapPairs.has(key))
+        gapPairs.set(key, { prevCommit: prev.commit, nextParentCommit: next.parentCommit })
+    }
+  }
+
+  const bridgedGaps = new Set<string>()
+  for (const [key, { prevCommit, nextParentCommit }] of gapPairs.entries()) {
+    try {
+      const compare = await ctx.gh.json<GitCompareResponse>([
+        'api',
+        `repos/${ctx.repository}/compare/${prevCommit}...${nextParentCommit}`,
+      ])
+      const isIdentical = compare.status === 'identical'
+      const isDocsOnlyAhead = compare.status === 'ahead'
+        && Array.isArray(compare.files)
+        && compare.files.length < 300
+        && compare.files.every(isIgnoredCompareFile)
+      if (isIdentical || isDocsOnlyAhead)
+        bridgedGaps.add(key)
+    }
+    catch {
+      // Leave unverified gaps unbridged so missing measurements cannot hide a recovery.
+    }
+  }
+
   const regressions: PerfRegression[] = []
   const opportunities: PerfOpportunity[] = []
   const judgedBenchmarks = new Set<string>()
@@ -418,6 +498,7 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
       minMeasurements,
       persistenceCount,
       driftPercentThreshold,
+      bridgedGaps,
     )
     if (evaluation.judged)
       judgedBenchmarks.add(benchmarkId)
@@ -431,12 +512,18 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
     ? opportunities.sort((a, b) => b.driftPercent - a.driftPercent)[0] ?? null
     : null
 
+  const latestMeasuredCommit = orderedShas[orderedShas.length - 1]!
   const expectedBenchmarkIds = new Set<string>([
     ...(manifest?.benchmarks ?? []).map(item => item.id),
     ...seriesByBenchmark.keys(),
   ])
   const allBenchmarksJudged = expectedBenchmarkIds.size > 0
-    && [...expectedBenchmarkIds].every(id => judgedBenchmarks.has(id))
+    && [...expectedBenchmarkIds].every((id) => {
+      if (!judgedBenchmarks.has(id))
+        return false
+      const series = seriesByBenchmark.get(id)
+      return series !== undefined && series[series.length - 1]?.commit === latestMeasuredCommit
+    })
 
   if (regressions.length === 0 && !selectedOpportunity) {
     return ctx.stateIssue && allBenchmarksJudged
