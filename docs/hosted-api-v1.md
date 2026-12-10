@@ -281,13 +281,34 @@ The Bing actions need `indexing:write`:
 | Operation | Request | Result |
 | --- | --- | --- |
 | `partner.sites.indexing.bing.link.create` | `POST /sites/{siteId}/indexing/bing/link` | `linked` with the new Site state, `grant-required`, or `failed` |
-| `partner.sites.indexing.bing.authorization.create` | `POST /sites/{siteId}/indexing/bing/authorization` with optional `returnUrl` | `{ authorizeUrl, expiresAt }` |
+| `partner.sites.indexing.bing.authorization.create` | `POST /sites/{siteId}/indexing/bing/authorization` with optional `returnUrl` and `browserChallenge` | `{ authorizeUrl, expiresAt }` |
+| `partner.sites.indexing.bing.authorization.confirm` | `POST /sites/{siteId}/indexing/bing/authorization/confirm` with `handoff` and `browserVerifier` | `linked` with the new Site state, or `failed` |
 | `partner.sites.indexing.bing.sitemaps.submit` | `POST /sites/{siteId}/indexing/bing/sitemaps` with optional `url` | `submitted` with the Sitemap view, or `failed` |
 
 Only the Site owner's user credential may link or authorize Bing. Any other
 caller gets `403 forbidden` with `details.reason` `site-owner-required`. A
 `returnUrl` outside the allowed origins gets `400 invalid_request` with
 `details.reason` `return-url-not-allowed`.
+
+A credential a partner's server holds has no gscdump browser session to bind
+the consent to, so it binds the consent to its own browser session:
+
+1. Create a verifier (43 to 128 unreserved characters) and keep it in the
+   session of the browser that starts the consent.
+2. Send `browserChallenge`, the base64url SHA-256 of the verifier, and a
+   `returnUrl` on your own allowed origin. Without them, the request fails with
+   `400 invalid_request` and `details.reason` `browser-challenge-required` or
+   `partner-return-url-required`.
+3. After consent, gscdump returns the browser with `bing=confirm&handoff=<code>`.
+   It has not stored the grant yet.
+4. From the session the browser returned to, call
+   `partner.sites.indexing.bing.authorization.confirm` with `handoff` and that
+   session's `browserVerifier`. gscdump then stores the grant and links the Site.
+
+The handoff expires after 5 minutes and confirms once. `failed` with
+`handoff-invalid` covers an unknown, spent, or expired handoff and a verifier
+from another browser alike. A retryable failure means: start a new
+authorization.
 
 `partner.sites.sitemaps.submission.get` (`GET /sites/{siteId}/sitemaps/submission`,
 `sitemaps:read`) names the Sitemap gscdump would submit to Google and what
@@ -320,6 +341,7 @@ principal and operation:
 | `partner.sites.delete` | 20 |
 | `partner.sites.device.gap.get` | 60 |
 | `partner.sites.index.percent.get` | 30 |
+| `partner.sites.indexing.bing.authorization.confirm` | 10 |
 | `partner.sites.indexing.bing.authorization.create` | 10 |
 | `partner.sites.indexing.bing.connection.get` | 60 |
 | `partner.sites.indexing.bing.connection.verify` | 10 |

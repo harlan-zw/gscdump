@@ -493,7 +493,7 @@ The `details` of a v1 error envelope when gscdump refuses work because of an ent
 Why gscdump holds a Site and does not start its Backfill: `size_limit`, `sitemap_limit`, `size_unknown`, or `size_pending` (`SiteHoldReason`). Each lifecycle Site carries it as `hold`, or `null` when gscdump does not hold the Site.
 
 **Bing grant** (proposed, awaiting confirmation):
-The one stored Microsoft authorization of a user. It serves every Site the user owns. `partner.users.indexing.bing.sites.list` reports it as `authorized`, `reauthorization-required`, or `missing`. `partner.sites.indexing.bing.authorization.create` starts the Microsoft consent that creates or renews it.
+The one stored Microsoft authorization of a user. It serves every Site the user owns. `partner.users.indexing.bing.sites.list` reports it as `authorized`, `reauthorization-required`, or `missing`. `partner.sites.indexing.bing.authorization.create` starts the Microsoft consent that creates or renews it. For a credential a partner's server holds, `partner.sites.indexing.bing.authorization.confirm` stores it after the partner confirms its starting browser.
 _Avoid_: Bing connection for the grant; `BingConnectionV1` names one Site's binding. Avoid "connect" as its verb, because Connect adds a Site.
 
 **Indexing API grant**:

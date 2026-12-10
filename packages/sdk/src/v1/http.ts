@@ -827,6 +827,7 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
     verifySiteBingConnection: (input, executeOptions) => execute('partner.sites.indexing.bing.connection.verify' satisfies MethodId<'verifySiteBingConnection'>, input, executeOptions),
     linkSiteBing: (input, executeOptions) => execute('partner.sites.indexing.bing.link.create' satisfies MethodId<'linkSiteBing'>, input, executeOptions),
     createSiteBingAuthorization: (input, executeOptions) => execute('partner.sites.indexing.bing.authorization.create' satisfies MethodId<'createSiteBingAuthorization'>, input, executeOptions),
+    confirmSiteBingAuthorization: (input, executeOptions) => execute('partner.sites.indexing.bing.authorization.confirm' satisfies MethodId<'confirmSiteBingAuthorization'>, input, executeOptions),
     submitSiteBingSitemap: (input, executeOptions) => execute('partner.sites.indexing.bing.sitemaps.submit' satisfies MethodId<'submitSiteBingSitemap'>, input, executeOptions),
     listSiteIndexingTransitions: (input, executeOptions) => execute('partner.sites.indexing.transitions.list' satisfies MethodId<'listSiteIndexingTransitions'>, input, executeOptions),
     getSiteIndexingDiagnostics: (input, executeOptions) => execute('partner.sites.indexing.diagnostics.get' satisfies MethodId<'getSiteIndexingDiagnostics'>, input, executeOptions),

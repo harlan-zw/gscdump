@@ -131,6 +131,27 @@ describe('bing link, authorization, and Sitemap submit v1', () => {
     }).data.authorizeUrl).toContain('bing.com')
   })
 
+  it('takes a partner browser challenge as an S256 base64url digest', () => {
+    const body = operations.createSiteBingAuthorization.request.body
+    const challenge = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
+    expect(body.safeParse({ returnUrl: 'https://nuxtseo.com/return', browserChallenge: challenge }).success).toBe(true)
+    expect(body.safeParse({ browserChallenge: `${challenge}=` }).success).toBe(false)
+    expect(body.safeParse({ browserChallenge: 'short' }).success).toBe(false)
+  })
+
+  it('confirms a partner consent with the returned handoff and the starting browser verifier', () => {
+    const operation = operations.confirmSiteBingAuthorization
+    expect(operation.method).toBe('POST')
+    expect(operation.path).toContain('/indexing/bing/authorization/confirm')
+    expect(operation.request.body.safeParse({ handoff: 'h'.repeat(43), browserVerifier: 'v'.repeat(43) }).success).toBe(true)
+    expect(operation.request.body.safeParse({ handoff: 'h'.repeat(43) }).success).toBe(false)
+    expect(operation.request.body.safeParse({ handoff: 'h'.repeat(43), browserVerifier: 'short' }).success).toBe(false)
+    const response = operation.responses[200].producer
+    expect(response.parse({ data: { _tag: 'linked', site: collecting }, meta }).data._tag).toBe('linked')
+    expect(response.parse({ data: { _tag: 'failed', reason: 'handoff-invalid', retryable: false }, meta }).data._tag).toBe('failed')
+    expect(response.safeParse({ data: { _tag: 'grant-required', reason: 'grant-missing' }, meta }).success).toBe(false)
+  })
+
   it('accepts only an http or https Sitemap URL and names the submitted URL', () => {
     const operation = operations.submitSiteBingSitemap
     expect(operation.request.body.safeParse({}).success).toBe(true)

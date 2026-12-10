@@ -62,6 +62,7 @@ export const GSCDUMP_V1_ROUTE_CATALOG = {
     'partner.sites.indexing.bing.connection.verify': { surface: 'partner', method: 'POST', template: '/sites/{siteId}/indexing/bing/connection/verify' },
     'partner.sites.indexing.bing.link.create': { surface: 'partner', method: 'POST', template: '/sites/{siteId}/indexing/bing/link' },
     'partner.sites.indexing.bing.authorization.create': { surface: 'partner', method: 'POST', template: '/sites/{siteId}/indexing/bing/authorization' },
+    'partner.sites.indexing.bing.authorization.confirm': { surface: 'partner', method: 'POST', template: '/sites/{siteId}/indexing/bing/authorization/confirm' },
     'partner.sites.indexing.bing.sitemaps.submit': { surface: 'partner', method: 'POST', template: '/sites/{siteId}/indexing/bing/sitemaps' },
     'partner.sites.indexing.transitions.list': { surface: 'partner', method: 'GET', template: '/sites/{siteId}/indexing/transitions' },
     'partner.sites.indexing.diagnostics.get': { surface: 'partner', method: 'GET', template: '/sites/{siteId}/indexing/diagnostics' },
