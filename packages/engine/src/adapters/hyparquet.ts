@@ -465,8 +465,9 @@ export async function encodeParquetRowBatches(
   let retainedMetadataBytes = initialMetadataBytes
   const writer = new ByteWriter(Math.min(64 * 1024, maxOutputBufferBytes))
   // ByteWriter's documented offset is global; index is the current buffer.
-  // No whole-file buffer is retained. Encoding is synchronous within a group,
-  // and the public ParquetWriter awaits flush before encoding another group.
+  // No whole-file buffer is retained. Encoding is synchronous within a group;
+  // omit writer.flush so hyparquet-writer does not flush per page/column, and
+  // flush once per row group here (plus once on finish for indexes/footer).
   writer.ensure = (size) => {
     const required = writer.index + size
     if (required > maxOutputBufferBytes)
@@ -483,7 +484,7 @@ export async function encodeParquetRowBatches(
       await write(new Uint8Array(writer.buffer, 0, writer.index))
     writer.index = 0
   }
-  const output = Object.assign(writer, { flush, finish: flush })
+  const output = Object.assign(writer, { finish: flush })
   const parquet = new ParquetWriter({
     writer: output,
     schema,
@@ -517,6 +518,7 @@ export async function encodeParquetRowBatches(
       columnData: codecs.map((col, index) => ({ name: col.name, nullable: col.nullable, columnIndex: true, data: values[index]! })),
       rowGroupSize: groupRows,
     })
+    await flush()
     if (omitStatistics)
       omitOptionalMetadata(firstIndex)
     try {
