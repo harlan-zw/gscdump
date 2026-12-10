@@ -88,6 +88,8 @@ import {
 import { bingConnectionV1Schemas } from './bing'
 import { bingDataQueryV1Schema, bingDataTotalsQueryV1Schema, bingDataTotalsV1Schemas, bingDataV1Schemas } from './bing-data'
 import {
+  bingAuthorizationConfirmRequestV1Schema,
+  bingAuthorizationConfirmResultV1Schemas,
   bingAuthorizationRequestV1Schema,
   bingAuthorizationV1Schemas,
   bingLinkResultV1Schemas,
@@ -443,6 +445,7 @@ export function createGscdumpV1Protocol() {
   const indexNowSitesResponse = defineSuccessResponse(indexNowSitesV1Schemas, partnerResponseMeta)
   const bingLinkResponse = defineSuccessResponse(bingLinkResultV1Schemas, partnerResponseMeta)
   const bingAuthorizationResponse = defineSuccessResponse(bingAuthorizationV1Schemas, partnerResponseMeta)
+  const bingAuthorizationConfirmResponse = defineSuccessResponse(bingAuthorizationConfirmResultV1Schemas, partnerResponseMeta)
   const bingSitemapSubmitResponse = defineSuccessResponse(bingSitemapSubmitResultV1Schemas, partnerResponseMeta)
   const sitemapEvidenceResponse = defineSuccessResponse(sitemapEvidenceV1Schemas, partnerResponseMeta)
   const sitemapSubmissionResponse = defineSuccessResponse(sitemapSubmissionV1Schemas, partnerResponseMeta)
@@ -2138,12 +2141,42 @@ export function createGscdumpV1Protocol() {
         lifecycle: { introduced: '4.8.0' },
         docs: {
           summary: 'Authorize Bing for a Site',
-          description: 'Returns a Microsoft authorize URL that expires at `expiresAt`. After consent, gscdump stores the grant, links the Site, and returns the browser to `returnUrl` with `bing=connected`, `bing=verification-required`, or `bing=error&reason=<reason>`. `returnUrl` must be a gscdump.com path or an allowed origin, otherwise the request fails with `400 invalid_request` and `details.reason` `return-url-not-allowed`. Only the Site owner\'s user credential may authorize.',
+          description: 'Returns a Microsoft authorize URL that expires at `expiresAt`. After consent, gscdump stores the grant, links the Site, and returns the browser to `returnUrl` with `bing=connected`, `bing=verification-required`, or `bing=error&reason=<reason>`. `returnUrl` must be a gscdump.com path or an allowed origin, otherwise the request fails with `400 invalid_request` and `details.reason` `return-url-not-allowed`. Only the Site owner\'s user credential may authorize. A credential a partner\'s server holds should send `browserChallenge`: the canonical unpadded base64url SHA-256 of a fresh, cryptographically random verifier that the partner keeps in the starting browser\'s session, one per authorization. With it, `returnUrl` must be on the partner\'s own allowed origin (`details.reason` `partner-return-url-required`), the browser returns with `bing=confirm&handoff=<code>`, and gscdump stores the grant only after `partner.sites.indexing.bing.authorization.confirm`. Without it, the consent completes unbound, as before; a later lifecycle step will require it.',
           tags: ['Indexing'],
           examples: {
-            request: { params: { siteId: 's_01' }, body: { returnUrl: 'https://nuxtseo.com/pro/dashboard/integrations' } },
+            request: { params: { siteId: 's_01' }, body: { returnUrl: 'https://nuxtseo.com/pro/dashboard/integrations', browserChallenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM' } },
             response: {
               data: { authorizeUrl: 'https://www.bing.com/webmasters/oauth/authorize?client_id=gscdump&state=intent_01', expiresAt: '2026-09-30T00:10:00.000Z' },
+              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
+            },
+          },
+        },
+      }),
+      confirmSiteBingAuthorization: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.indexing.bing.authorization.confirm'),
+        visibility: 'public',
+        semantics: { kind: 'mutation', sideEffects: 'state', idempotent: false, retry: 'never', readConsistency: null },
+        auth: {
+          credentials: ['user_key'],
+          scopes: ['indexing:write'],
+          ownership: [
+            { credential: 'user_key', rule: 'authorized_site' },
+          ],
+        },
+        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: bingAuthorizationConfirmRequestV1Schema },
+        responses: { 200: bingAuthorizationConfirmResponse },
+        errors: partnerSiteErrors,
+        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
+        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }, { type: 'user.sites', idFrom: 'principal.id' }] },
+        lifecycle: { introduced: '7.34.0' },
+        docs: {
+          summary: 'Confirm a partner Bing authorization',
+          description: 'Finishes a Bing authorization that a credential a partner\'s server holds started. Send the `handoff` the return URL received and the `browserVerifier` that the receiving browser\'s own session holds. Delete the verifier from the session when you send it. gscdump then spends the Microsoft code, stores the grant, and links the Site. Call it only from the session the browser returned to: a consent link opened by another person returns to a session that holds no verifier, or the wrong one. Only that partner credential for the Site owner may confirm; any other caller gets `403 forbidden` with `details.reason` `partner-credential-required`. Every expected outcome is a value: `linked` carries the new Site state, and `failed` says whether starting a new authorization can help. `handoff-invalid` covers an unknown, spent, or expired handoff and a wrong verifier alike. A handoff expires 5 minutes after the browser returns.',
+          tags: ['Indexing'],
+          examples: {
+            request: { params: { siteId: 's_01' }, body: { handoff: 'h_3q2-7wYbQk9vX0n1aZ8cT5rU4sE6dF2gH1jK0lM9pO8', browserVerifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk' } },
+            response: {
+              data: { _tag: 'failed', reason: 'handoff-invalid', retryable: false },
               meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
             },
           },

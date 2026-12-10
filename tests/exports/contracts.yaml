@@ -285,6 +285,8 @@
   annotationDateV1Schema: object
   annotationIdV1Schema: object
   annotationUrlV1Schema: object
+  bingAuthorizationConfirmRequestV1Schema: object
+  bingAuthorizationConfirmResultV1Schemas: object
   bingAuthorizationRequestV1Schema: object
   bingAuthorizationV1Schemas: object
   bingCnameVerificationV1Schema: object
@@ -437,6 +439,8 @@
   annotationDateV1Schema: object
   annotationIdV1Schema: object
   annotationUrlV1Schema: object
+  bingAuthorizationConfirmRequestV1Schema: object
+  bingAuthorizationConfirmResultV1Schemas: object
   bingAuthorizationRequestV1Schema: object
   bingAuthorizationV1Schemas: object
   bingCnameVerificationV1Schema: object

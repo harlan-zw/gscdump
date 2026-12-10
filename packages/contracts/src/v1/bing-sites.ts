@@ -279,10 +279,58 @@ export const bingLinkResultV1Schemas = {
  * returns the browser to `returnUrl` with `bing=connected`,
  * `bing=verification-required`, or `bing=error&reason=<reason>`. It must be a
  * gscdump.com path or an origin gscdump.com allows.
+ *
+ * A credential a partner's server holds should also send `browserChallenge`:
+ * the SHA-256 digest of a verifier, as canonical unpadded base64url. The
+ * verifier is fresh and cryptographically random for each authorization, and
+ * the partner keeps it in the session of the browser that starts it. gscdump
+ * then returns that browser with `bing=confirm&handoff=<code>` and stores the
+ * grant only after `partner.sites.indexing.bing.authorization.confirm`.
+ * Without it, the consent completes unbound, as before. A later lifecycle step
+ * will require it once no partner sends a request without it.
  */
 export const bingAuthorizationRequestV1Schema = z.strictObject({
   returnUrl: z.string().min(1).max(2_048).optional(),
+  // 32 bytes encode to 43 base64url characters. The last one carries 2 spare
+  // zero bits, so only 16 of the 64 characters can end a canonical digest.
+  browserChallenge: z.string().regex(/^[\w-]{42}[AEIMQUYcgkosw048]$/).optional(),
 })
+
+/** The body of `partner.sites.indexing.bing.authorization.confirm`. */
+export const bingAuthorizationConfirmRequestV1Schema = z.strictObject({
+  /** The `handoff` query value the return URL received. */
+  handoff: z.string().min(1).max(128),
+  /** The fresh random verifier the starting browser's session holds: 43 to 128 unreserved characters, as PKCE uses. */
+  browserVerifier: z.string().regex(/^[\w.~-]{43,128}$/),
+})
+
+const confirmFailedResult = defineResponseObject({
+  _tag: z.literal('failed'),
+  reason: z.enum([
+    'handoff-invalid',
+    'access-denied',
+    'grant-rejected',
+    'oauth-client-rejected',
+    'oauth-rejected',
+    'oauth-contract',
+    'oauth-failed',
+    'sites-forbidden',
+    'sites-throttled',
+    'sites-unavailable',
+  ]),
+  retryable: z.boolean(),
+})
+
+/**
+ * `partner.sites.indexing.bing.authorization.confirm`. `linked` carries the
+ * Site's new state. `failed` with `handoff-invalid` covers an unknown, spent,
+ * or expired handoff and a verifier from another browser alike. A retryable
+ * failure asks the partner to start a new authorization.
+ */
+export const bingAuthorizationConfirmResultV1Schemas = {
+  producer: z.discriminatedUnion('_tag', [linkedResult.producer, confirmFailedResult.producer]),
+  client: z.discriminatedUnion('_tag', [linkedResult.client, confirmFailedResult.client]),
+}
 
 export const bingAuthorizationV1Schemas = defineResponseObject({
   authorizeUrl: z.url(),
@@ -330,5 +378,7 @@ export type BingSitesV1 = z.infer<typeof bingSitesV1Schemas.producer>
 export type BingLinkResultV1 = z.infer<typeof bingLinkResultV1Schemas.producer>
 export type BingAuthorizationRequestV1 = z.infer<typeof bingAuthorizationRequestV1Schema>
 export type BingAuthorizationV1 = z.infer<typeof bingAuthorizationV1Schemas.producer>
+export type BingAuthorizationConfirmRequestV1 = z.infer<typeof bingAuthorizationConfirmRequestV1Schema>
+export type BingAuthorizationConfirmResultV1 = z.infer<typeof bingAuthorizationConfirmResultV1Schemas.producer>
 export type BingSitemapSubmitRequestV1 = z.infer<typeof bingSitemapSubmitRequestV1Schema>
 export type BingSitemapSubmitResultV1 = z.infer<typeof bingSitemapSubmitResultV1Schemas.producer>
