@@ -95,7 +95,7 @@ const cases: readonly TreeShakeCase[] = [
     // Include the optional agent journey and skill response schemas, IndexNow automatic sending and host switch, Submission summaries and outcomes, Bing keyword and Page totals, Fleet summary, and chart annotations.
     // The two Site record export operations include a column manifest and Parquet response.
     // The partner Bing authorization confirm adds its request and result schemas.
-    maxBytes: 247_500,
+    maxBytes: 248_000,
     allowedImports: ['zod'],
   },
   {

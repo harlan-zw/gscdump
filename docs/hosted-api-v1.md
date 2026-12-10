@@ -291,19 +291,27 @@ caller gets `403 forbidden` with `details.reason` `site-owner-required`. A
 `details.reason` `return-url-not-allowed`.
 
 A credential a partner's server holds has no gscdump browser session to bind
-the consent to, so it binds the consent to its own browser session:
+the consent to. Bind it to your own browser session instead:
 
-1. Create a verifier (43 to 128 unreserved characters) and keep it in the
-   session of the browser that starts the consent.
-2. Send `browserChallenge`, the base64url SHA-256 of the verifier, and a
-   `returnUrl` on your own allowed origin. Without them, the request fails with
-   `400 invalid_request` and `details.reason` `browser-challenge-required` or
-   `partner-return-url-required`.
+1. For each authorization, create a fresh verifier: 32 or more bytes from a
+   cryptographically secure random source, encoded as 43 to 128 unreserved
+   characters. Keep it in the session of the browser that starts the consent.
+   Never reuse it, and never send it to the browser.
+2. Send `browserChallenge`, the canonical unpadded base64url SHA-256 of the
+   verifier (43 characters), and a `returnUrl` on your own allowed origin.
+   With a challenge, any other `returnUrl` fails with `400 invalid_request` and
+   `details.reason` `partner-return-url-required`.
 3. After consent, gscdump returns the browser with `bing=confirm&handoff=<code>`.
-   It has not stored the grant yet.
+   It has not stored the grant yet. Remove `handoff` from the URL before the
+   page loads anything else.
 4. From the session the browser returned to, call
    `partner.sites.indexing.bing.authorization.confirm` with `handoff` and that
-   session's `browserVerifier`. gscdump then stores the grant and links the Site.
+   session's `browserVerifier`, then delete the verifier. gscdump then stores
+   the grant and links the Site.
+
+`browserChallenge` is optional for now. Without it, the consent completes
+unbound, as before, and gscdump records the request. A later lifecycle step
+will require it once no partner sends a request without it.
 
 The handoff expires after 5 minutes and confirms once. `failed` with
 `handoff-invalid` covers an unknown, spent, or expired handoff and a verifier

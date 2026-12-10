@@ -137,6 +137,8 @@ describe('bing link, authorization, and Sitemap submit v1', () => {
     expect(body.safeParse({ returnUrl: 'https://nuxtseo.com/return', browserChallenge: challenge }).success).toBe(true)
     expect(body.safeParse({ browserChallenge: `${challenge}=` }).success).toBe(false)
     expect(body.safeParse({ browserChallenge: 'short' }).success).toBe(false)
+    expect(body.safeParse({ browserChallenge: `${challenge.slice(0, 42)}N` }).success, 'no 32-byte digest ends in N').toBe(false)
+    expect(body.safeParse({ returnUrl: 'https://nuxtseo.com/return' }).success, 'the challenge stays optional').toBe(true)
   })
 
   it('confirms a partner consent with the returned handoff and the starting browser verifier', () => {

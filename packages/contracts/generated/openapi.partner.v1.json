@@ -16110,7 +16110,7 @@
     },
     "/api/partner/v1/sites/{siteId}/indexing/bing/authorization": {
       "post": {
-        "description": "Returns a Microsoft authorize URL that expires at `expiresAt`. After consent, gscdump stores the grant, links the Site, and returns the browser to `returnUrl` with `bing=connected`, `bing=verification-required`, or `bing=error&reason=<reason>`. `returnUrl` must be a gscdump.com path or an allowed origin, otherwise the request fails with `400 invalid_request` and `details.reason` `return-url-not-allowed`. Only the Site owner's user credential may authorize. A credential a partner's server holds must send `browserChallenge` (`details.reason` `browser-challenge-required`) and a `returnUrl` on its own origin (`details.reason` `partner-return-url-required`). Its browser returns with `bing=confirm&handoff=<code>`, and gscdump stores the grant only after `partner.sites.indexing.bing.authorization.confirm`.",
+        "description": "Returns a Microsoft authorize URL that expires at `expiresAt`. After consent, gscdump stores the grant, links the Site, and returns the browser to `returnUrl` with `bing=connected`, `bing=verification-required`, or `bing=error&reason=<reason>`. `returnUrl` must be a gscdump.com path or an allowed origin, otherwise the request fails with `400 invalid_request` and `details.reason` `return-url-not-allowed`. Only the Site owner's user credential may authorize. A credential a partner's server holds should send `browserChallenge`: the canonical unpadded base64url SHA-256 of a fresh, cryptographically random verifier that the partner keeps in the starting browser's session, one per authorization. With it, `returnUrl` must be on the partner's own allowed origin (`details.reason` `partner-return-url-required`), the browser returns with `bing=confirm&handoff=<code>`, and gscdump stores the grant only after `partner.sites.indexing.bing.authorization.confirm`. Without it, the consent completes unbound, as before; a later lifecycle step will require it.",
         "operationId": "partner.sites.indexing.bing.authorization.create",
         "parameters": [
           {
@@ -16139,7 +16139,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "browserChallenge": {
-                    "pattern": "^[\\w-]{43}$",
+                    "pattern": "^[\\w-]{42}[AEIMQUYcgkosw048]$",
                     "type": "string"
                   },
                   "returnUrl": {
@@ -16269,6 +16269,7 @@
         "x-gscdump-examples": {
           "request": {
             "body": {
+              "browserChallenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
               "returnUrl": "https://nuxtseo.com/pro/dashboard/integrations"
             },
             "params": {
@@ -16324,7 +16325,7 @@
     },
     "/api/partner/v1/sites/{siteId}/indexing/bing/authorization/confirm": {
       "post": {
-        "description": "Finishes a Bing authorization that a credential a partner's server holds started. Send the `handoff` the return URL received and the `browserVerifier` that the receiving browser's own session holds. gscdump then spends the Microsoft code, stores the grant, and links the Site. Call it only from the session the browser returned to: a consent link opened by another person returns to a session that holds no verifier, or the wrong one. Only that partner credential for the Site owner may confirm; any other caller gets `403 forbidden` with `details.reason` `partner-credential-required`. Every expected outcome is a value: `linked` carries the new Site state, and `failed` says whether starting a new authorization can help. `handoff-invalid` covers an unknown, spent, or expired handoff and a wrong verifier alike. A handoff expires 5 minutes after the browser returns.",
+        "description": "Finishes a Bing authorization that a credential a partner's server holds started. Send the `handoff` the return URL received and the `browserVerifier` that the receiving browser's own session holds. Delete the verifier from the session when you send it. gscdump then spends the Microsoft code, stores the grant, and links the Site. Call it only from the session the browser returned to: a consent link opened by another person returns to a session that holds no verifier, or the wrong one. Only that partner credential for the Site owner may confirm; any other caller gets `403 forbidden` with `details.reason` `partner-credential-required`. Every expected outcome is a value: `linked` carries the new Site state, and `failed` says whether starting a new authorization can help. `handoff-invalid` covers an unknown, spent, or expired handoff and a wrong verifier alike. A handoff expires 5 minutes after the browser returns.",
         "operationId": "partner.sites.indexing.bing.authorization.confirm",
         "parameters": [
           {
