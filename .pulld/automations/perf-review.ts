@@ -130,6 +130,20 @@ async function readPerfManifest(workspaceDir: string): Promise<PerfManifest | nu
   }
 }
 
+function trailingContinuousSeries(series: readonly UsablePoint[]): readonly UsablePoint[] {
+  if (series.length === 0)
+    return series
+  let start = series.length - 1
+  while (start > 0) {
+    const current = series[start]!
+    const previous = series[start - 1]!
+    if (!current.parentCommit || current.parentCommit !== previous.commit)
+      break
+    start--
+  }
+  return series.slice(start)
+}
+
 function evaluateBenchmarkSeries(
   benchmarkId: string,
   series: readonly UsablePoint[],
@@ -137,16 +151,18 @@ function evaluateBenchmarkSeries(
   minMeasurements: number,
   persistenceCount: number,
   driftPercentThreshold: number,
-): { regression: PerfRegression | null, opportunity: PerfOpportunity | null } {
+): { regression: PerfRegression | null, opportunity: PerfOpportunity | null, judged: boolean } {
   if (series.length < minMeasurements)
-    return { regression: null, opportunity: null }
+    return { regression: null, opportunity: null, judged: false }
 
   const latest = series[series.length - 1]!
+  const isCountSeries = latest.kind === 'count' && series.every(point => point.kind === 'count')
 
   // Check for confirmed regressions: a commit clears |deltaPercent| > max(5, 2 * controlPercent)
   // and stays elevated across at least `persistenceCount` consecutive usable measurements.
-  // Count benchmarks are machine-independent; time/memory benchmarks compound paired deltas
-  // so runner-speed differences across CI jobs cannot fabricate persistence or hide recovery.
+  // Count benchmarks are machine-independent; time/memory benchmarks require a continuous
+  // parent chain and compound paired deltas so neither runner speed nor unmeasured commits
+  // can fabricate persistence or hide a recovery.
   for (let i = 0; i <= series.length - persistenceCount; i++) {
     const onset = series[i]!
     if (!clearsSlowdownThreshold(onset))
@@ -157,12 +173,15 @@ function evaluateBenchmarkSeries(
 
     let consecutive = 1
     for (let j = i + 1; j < series.length; j++) {
+      const prev = series[j - 1]!
       const next = series[j]!
       let stayedElevated: boolean
       if (onset.kind === 'count' && next.kind === 'count') {
         stayedElevated = next.headMin > onset.parentMin
       }
       else {
+        if (!next.parentCommit || next.parentCommit !== prev.commit)
+          break
         const nextFactor = 1 + next.deltaPercent / 100
         if (!Number.isFinite(nextFactor) || nextFactor <= 0)
           break
@@ -193,24 +212,30 @@ function evaluateBenchmarkSeries(
           usableCount: series.length,
         },
         opportunity: null,
+        judged: true,
       }
     }
   }
 
   // No regression: check for sustained drift across the window as an Opportunity.
-  // Count benchmarks compare raw values directly; time/memory benchmarks compound paired
-  // deltas across the window so cross-runner speed variance cancels out.
-  const oldest = series[0]!
+  // Count benchmarks compare raw values directly; time/memory benchmarks require a
+  // continuous trailing parent chain of at least `minMeasurements` points and compound
+  // paired deltas starting after the oldest point so the percent matches [oldest, latest].
+  const driftSeries = isCountSeries ? series : trailingContinuousSeries(series)
+  if (driftSeries.length < minMeasurements)
+    return { regression: null, opportunity: null, judged: false }
+
+  const oldest = driftSeries[0]!
   let driftPercent: number | null = null
-  if (oldest.kind === 'count' && latest.kind === 'count') {
+  if (isCountSeries) {
     if (oldest.headMin > 0)
       driftPercent = ((latest.headMin - oldest.headMin) / oldest.headMin) * 100
   }
   else {
     let cumulativeFactor = 1
     let valid = true
-    for (const point of series) {
-      const factor = 1 + point.deltaPercent / 100
+    for (let k = 1; k < driftSeries.length; k++) {
+      const factor = 1 + driftSeries[k]!.deltaPercent / 100
       if (!Number.isFinite(factor) || factor <= 0) {
         valid = false
         break
@@ -222,8 +247,8 @@ function evaluateBenchmarkSeries(
   }
 
   if (driftPercent !== null) {
-    const maxNoise = Math.max(...series.map(point => Math.abs(point.controlPercent)))
-    const driftClear = oldest.kind === 'count'
+    const maxNoise = Math.max(...driftSeries.map(point => Math.abs(point.controlPercent)))
+    const driftClear = isCountSeries
       ? driftPercent >= driftPercentThreshold
       : driftPercent >= Math.max(driftPercentThreshold, 2 * maxNoise)
     if (driftClear) {
@@ -237,13 +262,14 @@ function evaluateBenchmarkSeries(
           driftPercent: Number(driftPercent.toFixed(2)),
           oldestMin: oldest.headMin,
           latestMin: latest.headMin,
-          usableCount: series.length,
+          usableCount: driftSeries.length,
         },
+        judged: true,
       }
     }
   }
 
-  return { regression: null, opportunity: null }
+  return { regression: null, opportunity: null, judged: true }
 }
 
 export default async function perfReview(ctx: AutomationContext): Promise<AutomationScriptReturn> {
@@ -356,9 +382,14 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
         continue
       }
 
+      const normalizedParentCommit = typeof measurement.parentCommit === 'string'
+        && /^[0-9a-f]{40}$/i.test(measurement.parentCommit.trim())
+        ? measurement.parentCommit.trim().toLowerCase()
+        : null
+
       const point: UsablePoint = {
-        commit: measurement.commit ?? commitSha,
-        parentCommit: measurement.parentCommit ?? null,
+        commit: commitSha,
+        parentCommit: normalizedParentCommit,
         kind: sample.kind ?? 'time',
         unit: sample.unit ?? null,
         headMin,
@@ -377,11 +408,9 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
 
   const regressions: PerfRegression[] = []
   const opportunities: PerfOpportunity[] = []
-  let judgedCount = 0
+  const judgedBenchmarks = new Set<string>()
 
   for (const [benchmarkId, series] of seriesByBenchmark.entries()) {
-    if (series.length >= minMeasurements)
-      judgedCount++
     const evaluation = evaluateBenchmarkSeries(
       benchmarkId,
       series,
@@ -390,6 +419,8 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
       persistenceCount,
       driftPercentThreshold,
     )
+    if (evaluation.judged)
+      judgedBenchmarks.add(benchmarkId)
     if (evaluation.regression)
       regressions.push(evaluation.regression)
     else if (evaluation.opportunity)
@@ -400,8 +431,15 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
     ? opportunities.sort((a, b) => b.driftPercent - a.driftPercent)[0] ?? null
     : null
 
+  const expectedBenchmarkIds = new Set<string>([
+    ...(manifest?.benchmarks ?? []).map(item => item.id),
+    ...seriesByBenchmark.keys(),
+  ])
+  const allBenchmarksJudged = expectedBenchmarkIds.size > 0
+    && [...expectedBenchmarkIds].every(id => judgedBenchmarks.has(id))
+
   if (regressions.length === 0 && !selectedOpportunity) {
-    return ctx.stateIssue && judgedCount > 0
+    return ctx.stateIssue && allBenchmarksJudged
       ? {
           closeStateIssue: true,
           title: 'Performance review: no regressions detected',
