@@ -145,22 +145,31 @@ function evaluateBenchmarkSeries(
 
   // Check for confirmed regressions: a commit clears |deltaPercent| > max(5, 2 * controlPercent)
   // and stays elevated across at least `persistenceCount` consecutive usable measurements.
+  // Count benchmarks are machine-independent; time/memory benchmarks compound paired deltas
+  // so runner-speed differences across CI jobs cannot fabricate persistence or hide recovery.
   for (let i = 0; i <= series.length - persistenceCount; i++) {
     const onset = series[i]!
     if (!clearsSlowdownThreshold(onset))
       continue
 
     const threshold = thresholdForPoint(onset)
-    const elevatedFloor = onset.kind === 'count'
-      ? onset.parentMin
-      : onset.parentMin * (1 + threshold / 100)
+    let cumulativeFactor = 1 + onset.deltaPercent / 100
 
     let consecutive = 1
     for (let j = i + 1; j < series.length; j++) {
       const next = series[j]!
-      const stayedElevated = next.kind === 'count'
-        ? next.headMin > elevatedFloor
-        : next.headMin >= elevatedFloor
+      let stayedElevated: boolean
+      if (onset.kind === 'count' && next.kind === 'count') {
+        stayedElevated = next.headMin > onset.parentMin
+      }
+      else {
+        const nextFactor = 1 + next.deltaPercent / 100
+        if (!Number.isFinite(nextFactor) || nextFactor <= 0)
+          break
+        cumulativeFactor *= nextFactor
+        const cumulativeDeltaPercent = (cumulativeFactor - 1) * 100
+        stayedElevated = cumulativeDeltaPercent >= threshold
+      }
       if (stayedElevated)
         consecutive++
       else
@@ -189,9 +198,30 @@ function evaluateBenchmarkSeries(
   }
 
   // No regression: check for sustained drift across the window as an Opportunity.
+  // Count benchmarks compare raw values directly; time/memory benchmarks compound paired
+  // deltas across the window so cross-runner speed variance cancels out.
   const oldest = series[0]!
-  if (oldest.headMin > 0) {
-    const driftPercent = ((latest.headMin - oldest.headMin) / oldest.headMin) * 100
+  let driftPercent: number | null = null
+  if (oldest.kind === 'count' && latest.kind === 'count') {
+    if (oldest.headMin > 0)
+      driftPercent = ((latest.headMin - oldest.headMin) / oldest.headMin) * 100
+  }
+  else {
+    let cumulativeFactor = 1
+    let valid = true
+    for (const point of series) {
+      const factor = 1 + point.deltaPercent / 100
+      if (!Number.isFinite(factor) || factor <= 0) {
+        valid = false
+        break
+      }
+      cumulativeFactor *= factor
+    }
+    if (valid)
+      driftPercent = (cumulativeFactor - 1) * 100
+  }
+
+  if (driftPercent !== null) {
     const maxNoise = Math.max(...series.map(point => Math.abs(point.controlPercent)))
     const driftClear = oldest.kind === 'count'
       ? driftPercent >= driftPercentThreshold
@@ -279,25 +309,36 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
       discardedCount++
       continue
     }
-    let measurement: StoredMeasurement
+    let parsedMeasurement: unknown
     try {
       const decoded = blob.encoding === 'base64'
         ? Buffer.from(blob.content, 'base64').toString('utf8')
         : blob.content
-      measurement = JSON.parse(decoded) as StoredMeasurement
+      parsedMeasurement = JSON.parse(decoded)
     }
     catch {
       discardedCount++
       continue
     }
 
+    if (!parsedMeasurement || typeof parsedMeasurement !== 'object' || Array.isArray(parsedMeasurement)) {
+      discardedCount++
+      continue
+    }
+    const measurement = parsedMeasurement as StoredMeasurement
+
     if (expectedHarness !== undefined && measurement.harness !== expectedHarness) {
       discardedCount++
       continue
     }
 
-    for (const sample of measurement.benchmarks ?? []) {
-      if (!sample.id || sample.verified !== true) {
+    if (!Array.isArray(measurement.benchmarks)) {
+      discardedCount++
+      continue
+    }
+
+    for (const sample of measurement.benchmarks) {
+      if (!sample || typeof sample !== 'object' || !sample.id || sample.verified !== true) {
         discardedCount++
         continue
       }
@@ -336,8 +377,11 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
 
   const regressions: PerfRegression[] = []
   const opportunities: PerfOpportunity[] = []
+  let judgedCount = 0
 
   for (const [benchmarkId, series] of seriesByBenchmark.entries()) {
+    if (series.length >= minMeasurements)
+      judgedCount++
     const evaluation = evaluateBenchmarkSeries(
       benchmarkId,
       series,
@@ -357,7 +401,7 @@ export default async function perfReview(ctx: AutomationContext): Promise<Automa
     : null
 
   if (regressions.length === 0 && !selectedOpportunity) {
-    return ctx.stateIssue
+    return ctx.stateIssue && judgedCount > 0
       ? {
           closeStateIssue: true,
           title: 'Performance review: no regressions detected',
