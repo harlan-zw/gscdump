@@ -1,0 +1,31 @@
+# Weekly performance regression review over refs/notes/perf measurements.
+# Reads PULLD_RELAY_URL from organization or repository variables automatically.
+
+name: Pulld Perf Review
+
+on:
+  schedule:
+    - cron: '0 1 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: pulld-perf-review
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+
+jobs:
+  perf-review:
+    uses: harlan-zw/pulld/.github/workflows/automations.yml@v0
+    secrets:
+      PULLD_APP_PRIVATE_KEY: ${{ secrets.PULLD_APP_PRIVATE_KEY }}
+      PULLD_GITHUB_TOKEN: ${{ secrets.PULLD_GITHUB_TOKEN }}
+    with:
+      script: .pulld/automations/perf-review.ts
+      state-key: perf-review
+      verify: pnpm test
