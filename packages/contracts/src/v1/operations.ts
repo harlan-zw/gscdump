@@ -2167,7 +2167,7 @@ export function createGscdumpV1Protocol() {
         responses: { 200: bingAuthorizationConfirmResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }, { type: 'user.sites', idFrom: 'principal.id' }] },
         lifecycle: { introduced: '7.34.0' },
         docs: {
           summary: 'Confirm a partner Bing authorization',

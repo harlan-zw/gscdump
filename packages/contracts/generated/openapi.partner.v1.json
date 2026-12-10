@@ -17309,6 +17309,10 @@
             {
               "idFrom": "params.siteId",
               "type": "site.indexing"
+            },
+            {
+              "idFrom": "principal.id",
+              "type": "user.sites"
             }
           ],
           "reads": [
