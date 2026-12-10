@@ -4,6 +4,9 @@
 version: 1
 preset: strict
 prConformance: true
+protectedPaths:
+  - 'perf/**'
+  - 'scripts/perf/**'
 
 review:
   roles:
