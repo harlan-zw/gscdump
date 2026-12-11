@@ -2,7 +2,7 @@
   "name": "@gscdump/contracts",
   "type": "module",
   "version": "7.34.0",
-  "description": "Shared gscdump.com API, webhook, realtime, and lifecycle contracts.",
+  "description": "Define the gscdump.com API, webhook, realtime, and lifecycle contracts. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
     "email": "harlan@harlanzw.com",

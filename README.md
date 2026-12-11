@@ -9,7 +9,7 @@
 [![gscdump MCP server](https://glama.ai/mcp/servers/harlan-zw/gscdump/badges/score.svg)](https://glama.ai/mcp/servers/harlan-zw/gscdump)
 [![gscdump MCP connector](https://glama.ai/mcp/connectors/com.gscdump/gscdump/badges/score.svg)](https://glama.ai/mcp/connectors/com.gscdump/gscdump)
 
-> **Ask your search data the hard questions.** gscdump syncs Google Search Console and Bing into one record. Your agent answers each question in one call, without Google's rate limits.
+> **Ask your search data the hard questions.** gscdump syncs Google Search Console into a record, on gscdump.com or on your own disk. Your agent queries it without Google's rate limits. It reads Bing Webmaster Tools too.
 
 - 🔓 **Open source:** every package in this repository is MIT licensed, including the Google and Bing clients, the Parquet and DuckDB engine, the CLI, and its local MCP server.
 - **Start free on [gscdump.com](https://gscdump.com).** Add gscdump to [Claude](https://claude.ai/directory/gscdump) or [ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6ac71bf470188191a736feaa2f0c8c6c).
@@ -27,7 +27,7 @@
 ## Features
 
 - 🤖 **Agents:** run Reports through the CLI or MCP and read the results as JSON.
-- 🔍 **30 Analyzers:** find cannibalization, long-tail queries close to the top 3, content decay, and the queries with the most clicks to win.
+- 🔍 **31 Analyzers:** find cannibalization, long-tail queries close to the top 3, content decay, and the queries with the most clicks to win.
 - 📋 **Reports:** eight Reports combine Analyzers to answer questions about your search traffic.
 - 💾 **Own your data:** sync Search Console rows to a local Parquet Store and query them with DuckDB.
 - ⚡ **Indexing and sitemaps:** inspect URLs, send eligible indexing notifications, and manage sitemap submissions.

@@ -109,7 +109,7 @@ export const main = defineCommand({
   meta: {
     name: 'gscdump',
     version: VERSION,
-    description: 'Google Search Console Data Extractor',
+    description: 'Read Google Search Console and Bing Webmaster Tools data in Local or Hosted mode',
   },
   subCommands: CLI_SUBCOMMANDS,
   setup({ rawArgs }) {
