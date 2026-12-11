@@ -1,5 +1,6 @@
 import type { GoogleSearchConsoleClient } from 'gscdump/client'
 import type { GenerativeAiTable, GscSearchAnalyticsRequest, GscSearchType, Row } from 'gscdump/contracts'
+import { transformGscRow } from '@gscdump/engine/ingest'
 import { GENERATIVE_AI_FIRST_DATE, GENERATIVE_AI_TABLE_DIMENSIONS, generativeAiTableSupportsSearchType } from 'gscdump/contracts'
 import { hostPagePattern } from './sync-slice'
 
@@ -40,7 +41,6 @@ export async function readGscGenerativeAiDate(options: ReadGscGenerativeAiDateOp
 
   const dimension = GENERATIVE_AI_TABLE_DIMENSIONS[table]
   const breakdown = dimension === 'date' ? null : dimension
-  const column = breakdown === 'page' ? 'url' : breakdown
   const dimensions: GscSearchAnalyticsRequest['dimensions'] = breakdown ? [breakdown, 'date'] : ['date']
   const request: GscSearchAnalyticsRequest = {
     startDate: date,
@@ -68,16 +68,15 @@ export async function readGscGenerativeAiDate(options: ReadGscGenerativeAiDateOp
       throw new GenerativeAiRowLimitError(table, date, maxRows)
 
     for (const item of batch) {
-      const keys = item.keys
-      const key = keys?.[0]
-      if (!key || keys?.length !== dimensions.length || keys.at(-1) !== date)
-        throw new Error(`Google returned an invalid ${table} row for ${date}.`)
-      rows.set(key, {
-        date,
-        ...(column ? { [column]: key } : {}),
+      const key = item.keys?.[0]
+      const mapped = transformGscRow(table, {
+        keys: item.keys ?? [],
         clicks: item.clicks ?? 0,
         impressions: item.impressions ?? 0,
       })
+      if (!key || mapped?.date !== date)
+        throw new Error(`Google returned an invalid ${table} row for ${date}.`)
+      rows.set(key, mapped.row)
     }
   }
 }
