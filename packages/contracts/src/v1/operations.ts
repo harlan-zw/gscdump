@@ -115,6 +115,18 @@ import {
 import { indexNowAutomaticSendingUpdateV1Schema, indexNowConfigureV1Schema, indexNowConnectionV1Schemas, indexNowSubmissionReceiptV1Schemas, indexNowSubmitV1Schema, indexNowSwitchHostV1Schema } from './indexnow'
 import { indexNowSitesQueryV1Schema, indexNowSitesV1Schemas } from './indexnow-sites'
 import {
+  attachPlatformPropertyV1Schema,
+  platformPropertyBindingIdV1Schema,
+  platformPropertyCandidateV1Schema,
+  platformPropertyCoverageV1Schema,
+  platformPropertyPerformanceQueryV1Schema,
+  platformPropertyPerformanceV1Schema,
+  platformPropertySqlInputV1Schema,
+  platformPropertySqlResultV1Schema,
+  sitePlatformPropertyV1Schema,
+  updatePlatformPropertyV1Schema,
+} from './platform-properties'
+import {
   createRealtimeV1Schemas,
   GSCDUMP_REALTIME_ACK_POLICY,
   GSCDUMP_REALTIME_CLOSE_CODES,
@@ -958,6 +970,58 @@ export function createGscdumpV1Protocol() {
     'contract_violation',
   ] as const
   const generativeAiReportErrors = [...partnerSiteErrors, 'service_unavailable'] as const
+  const profileHeaders = requestHeaders.extend({ 'x-gscdump-site-team': realtimeSchemas.publicTeamId })
+  const profileExample = { bindingId: '11111111-1111-4111-8111-111111111111', property: 'sc-creator-profile:x.com/example', platform: 'x', enabled: true }
+  const profileSiteExample = { params: { siteId: 's_01' }, headers: { 'x-gscdump-site-team': 't_01' } }
+  const profileBindingExample = { ...profileSiteExample, params: { ...profileSiteExample.params, bindingId: profileExample.bindingId } }
+  const profileMetaExample = { requestId: 'req_01', surface: 'partner', version: '1.0' }
+  const profileDateExample = { startDate: '2026-11-01', endDate: '2026-11-30' }
+  const profileSiteParams = z.strictObject({ siteId: realtimeSchemas.publicSiteId })
+  const profileBindingParams = profileSiteParams.extend({ bindingId: platformPropertyBindingIdV1Schema })
+  const profileErrors = [...partnerSiteErrors, 'conflict', 'service_unavailable'] as const
+  const profileBase = {
+    visibility: 'public',
+    errors: profileErrors,
+    errorResponse: errorEnvelopeSchemas(profileErrors, realtimeSchemas.publicRequestId),
+    lifecycle: { introduced: '8.5.0' },
+  } as const
+  const profileRead = {
+    ...profileBase,
+    semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
+    auth: {
+      credentials: ['user_key', 'partner_key'],
+      scopes: ['analytics:read'],
+      ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }],
+    },
+    resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
+  } as const
+  const profileOwnerAuth = {
+    credentials: ['user_key'],
+    ownership: [{ credential: 'user_key', rule: 'authorized_site' }],
+  } as const
+  const profileGrantRead = {
+    ...profileRead,
+    auth: { ...profileOwnerAuth, scopes: ['analytics:read'] },
+  } as const
+  const profileWrite = {
+    ...profileBase,
+    semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
+    auth: { ...profileRead.auth, scopes: ['sites:write'] },
+    resources: { reads: [{ type: 'site.registration', idFrom: 'params.siteId' }], changes: [{ type: 'site.analytics', idFrom: 'params.siteId' }] },
+  } as const
+  const profileGrantWrite = {
+    ...profileWrite,
+    auth: { ...profileOwnerAuth, scopes: ['sites:write'] },
+  } as const
+  const profileCandidateData = defineResponseObject(platformPropertyCandidateV1Schema.shape)
+  const profileData = defineResponseObject(sitePlatformPropertyV1Schema.shape)
+  const profileListResponse = defineSuccessResponse({ producer: z.array(profileData.producer), client: z.array(profileData.client) }, partnerResponseMeta)
+  const profileCandidatesResponse = defineSuccessResponse({ producer: z.array(profileCandidateData.producer), client: z.array(profileCandidateData.client) }, partnerResponseMeta)
+  const profileResponse = defineSuccessResponse(profileData, partnerResponseMeta)
+  const profileDetachResponse = defineSuccessResponse(defineResponseObject({ detached: z.literal(true) }), partnerResponseMeta)
+  const profileCoverageResponse = defineSuccessResponse(defineResponseObject(platformPropertyCoverageV1Schema.shape), partnerResponseMeta)
+  const profilePerformanceResponse = defineSuccessResponse(defineResponseObject(platformPropertyPerformanceV1Schema.shape), partnerResponseMeta)
+  const profileSqlResponse = defineSuccessResponse(defineResponseObject(platformPropertySqlResultV1Schema.shape), partnerResponseMeta)
   const recordExportErrors = [...partnerSiteErrors, 'conflict', 'service_unavailable'] as const
   const recordExportRead = {
     visibility: 'public',
@@ -3116,6 +3180,127 @@ export function createGscdumpV1Protocol() {
               data: { searchType: 'web', tables: [{ table: 'generative_ai_dates', captures: [{ startDate: '2026-11-01', endDate: '2026-11-30' }] }] },
               meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
             },
+          },
+        },
+      }),
+      listSitePlatformProperties: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.platform_properties.list'),
+        ...profileRead,
+        request: { params: profileSiteParams, query: null, headers: profileHeaders, body: null },
+        responses: { 200: profileListResponse },
+        docs: {
+          summary: 'List attached platform properties',
+          description: 'Return platform properties shared with this Site.',
+          tags: ['Analytics'],
+          examples: {
+            request: profileSiteExample,
+            response: { data: [profileExample], meta: profileMetaExample },
+          },
+        },
+      }),
+      listAvailableSitePlatformProperties: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.platform_properties.available.list'),
+        ...profileGrantRead,
+        request: { params: profileSiteParams, query: null, headers: profileHeaders, body: null },
+        responses: { 200: profileCandidatesResponse },
+        docs: {
+          summary: 'List available platform properties',
+          description: 'Use the linked Google credential owner’s key to find eligible properties.',
+          tags: ['Analytics'],
+          examples: {
+            request: profileSiteExample,
+            response: { data: [{ property: profileExample.property, platform: profileExample.platform }], meta: profileMetaExample },
+          },
+        },
+      }),
+      attachSitePlatformProperty: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.platform_properties.attach'),
+        ...profileGrantWrite,
+        request: { params: profileSiteParams, query: null, headers: profileHeaders, body: attachPlatformPropertyV1Schema },
+        responses: { 200: profileResponse },
+        docs: {
+          summary: 'Attach a platform property',
+          description: 'Verify the exact Google property, share it with this Site, and start Sync.',
+          tags: ['Analytics'],
+          examples: {
+            request: { ...profileSiteExample, body: { property: profileExample.property } },
+            response: { data: profileExample, meta: profileMetaExample },
+          },
+        },
+      }),
+      updateSitePlatformProperty: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.platform_properties.update'),
+        ...profileWrite,
+        request: { params: profileBindingParams, query: null, headers: profileHeaders, body: updatePlatformPropertyV1Schema },
+        responses: { 200: profileResponse },
+        docs: {
+          summary: 'Change platform property Sync',
+          description: 'Pause collection or resume with the linked Google credential owner’s key.',
+          tags: ['Analytics'],
+          examples: {
+            request: { ...profileBindingExample, body: { enabled: false } },
+            response: { data: { ...profileExample, enabled: false }, meta: profileMetaExample },
+          },
+        },
+      }),
+      detachSitePlatformProperty: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.platform_properties.detach'),
+        ...profileWrite,
+        request: { params: profileBindingParams, query: null, headers: profileHeaders, body: null },
+        responses: { 200: profileDetachResponse },
+        docs: {
+          summary: 'Detach a platform property',
+          description: 'Revoke this Site’s access to the profile and stop its Sync.',
+          tags: ['Analytics'],
+          examples: {
+            request: profileBindingExample,
+            response: { data: { detached: true }, meta: profileMetaExample },
+          },
+        },
+      }),
+      getSitePlatformPropertyCoverage: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.platform_properties.coverage.get'),
+        ...profileRead,
+        request: { params: profileBindingParams, query: null, headers: profileHeaders, body: null },
+        responses: { 200: profileCoverageResponse },
+        docs: {
+          summary: 'Get saved platform dates',
+          description: 'Read checked history and saved dates for each Search type.',
+          tags: ['Analytics'],
+          examples: {
+            request: profileBindingExample,
+            response: { data: { enabled: true, coverage: [{ table: 'dates', searchType: 'web', captures: [profileDateExample] }] }, meta: profileMetaExample },
+          },
+        },
+      }),
+      getSitePlatformPropertyPerformance: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.platform_properties.performance.get'),
+        ...profileGrantRead,
+        request: { params: profileBindingParams, query: platformPropertyPerformanceQueryV1Schema, headers: profileHeaders, body: null },
+        responses: { 200: profilePerformanceResponse },
+        docs: {
+          summary: 'Get live platform performance',
+          description: 'Read daily Google performance using the linked credential owner’s key.',
+          tags: ['Analytics'],
+          examples: {
+            request: { ...profileBindingExample, query: { ...profileDateExample, searchType: 'web', scope: 'all' } },
+            response: { data: { source: 'google', rows: [{ keys: [profileDateExample.startDate], clicks: 1, impressions: 20, ctr: 0.05 }] }, meta: profileMetaExample },
+          },
+        },
+      }),
+      querySitePlatformPropertySql: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.platform_properties.sql.query'),
+        ...profileRead,
+        auth: { ...profileRead.auth, scopes: ['analytics:execute'] },
+        request: { params: profileBindingParams, query: null, headers: profileHeaders, body: platformPropertySqlInputV1Schema },
+        responses: { 200: profileSqlResponse },
+        docs: {
+          summary: 'Query saved platform dates',
+          description: 'Run read-only SQL on the attached profile’s saved date tables.',
+          tags: ['Analytics'],
+          examples: {
+            request: { ...profileBindingExample, body: { ...profileDateExample, searchType: 'web', sql: 'SELECT date, clicks, impressions FROM dates' } },
+            response: { data: { rows: [{ date: profileDateExample.startDate, clicks: 1, impressions: 20 }], meta: { warnings: [], truncated: false } }, meta: profileMetaExample },
           },
         },
       }),
