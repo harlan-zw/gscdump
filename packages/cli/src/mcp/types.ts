@@ -1,6 +1,7 @@
 import type { Auth, GoogleSearchConsoleClient } from 'gscdump/client'
 import type { Period, ResolvedAnalyticsRange } from 'gscdump/dates'
 import type { Site } from 'gscdump/sites'
+import { agentFeedbackContextSchema, redactAgentFeedbackText } from '@gscdump/contracts'
 import { MS_PER_DAY, toIsoDate } from 'gscdump/dates'
 import { SearchTypes } from 'gscdump/query'
 import { z } from 'zod'
@@ -122,6 +123,32 @@ export const runReportInput = z.object({
   topic: z.string().optional().describe('Required for pre-publish: topic or URL slug to check.'),
   brandTerms: z.string().optional().describe('Required for brand: comma-separated brand terms.'),
 })
+
+function safeFeedbackMetadata(max: number): z.ZodString {
+  return z.string()
+    .trim()
+    .min(1)
+    .max(max)
+    .regex(/^\P{Cc}*$/u, 'must be a single line without control characters')
+    .refine(value => redactAgentFeedbackText(value) === value, 'Use metadata without credentials, URLs, or email addresses.')
+}
+
+export const submitFeedbackInput = z.object({
+  requestId: agentFeedbackContextSchema.shape.requestId.describe('Optional request ID from the failed tool call (1 to 128 characters).'),
+  parentRequestId: agentFeedbackContextSchema.shape.parentRequestId.describe('Optional parent request ID for nested workflows (1 to 128 characters).'),
+  workflowId: agentFeedbackContextSchema.shape.workflowId.describe('Optional correlation ID for the workflow (1 to 128 characters).'),
+  origin: agentFeedbackContextSchema.shape.origin.describe('Optional hostname origin label without scheme or path (1 to 253 characters).'),
+  product: agentFeedbackContextSchema.shape.product.describe('Optional product identifier (1 to 64 characters, for example gscdump).'),
+  surface: agentFeedbackContextSchema.shape.surface.describe('Optional integration surface: cli, mcp, api, skill, or browser.'),
+  skillDigest: agentFeedbackContextSchema.shape.skillDigest.describe('Optional 64-character lowercase hex SHA-256 digest of the active skill.'),
+  skillVersion: agentFeedbackContextSchema.shape.skillVersion.describe('Optional version string of the active skill (1 to 64 characters).'),
+  operation: safeFeedbackMetadata(200).describe('MCP tool, command, or operation name where the issue occurred (1 to 200 characters, single line without credentials, URLs, or email addresses).'),
+  comment: z.string().trim().min(1).max(2000).describe('Sanitized description with expected behavior, actual behavior, and workaround (1 to 2000 characters).'),
+  agent: safeFeedbackMetadata(100).describe('Name of the calling agent or client (1 to 100 characters, single line without credentials, URLs, or email addresses).'),
+  intent: z.enum(['bug', 'improvement']).default('bug').describe('Report category: bug or improvement (default: bug).'),
+})
+
+export type SubmitFeedbackInput = z.infer<typeof submitFeedbackInput>
 
 // Helper to convert zod period to gscdump Period
 export function toPeriod(input: z.infer<typeof periodSchema>): Period {

@@ -3,8 +3,7 @@ import process from 'node:process'
 import { confirm, isCancel } from '@clack/prompts'
 import { defineCommand } from 'citty'
 import { feedbackCommandMeta, papercutCommandMeta } from '../command-meta'
-import { buildPapercutBody, resolvePapercutUrl, submitPapercut } from '../papercut'
-import { useCliRuntime } from '../runtime'
+import { buildPapercutBody, sendPapercut } from '../papercut'
 import { commandLineError } from '../stop'
 import { applyOutputMode, logger, OUTPUT_ARGS } from '../utils'
 
@@ -58,8 +57,7 @@ async function runPapercut(args: ParsedArgs<typeof papercutArgs>, helpCommand: s
     }
   }
 
-  const url = resolvePapercutUrl(useCliRuntime().environment)
-  const result = await submitPapercut(built.body, { fetch: globalThis.fetch, url })
+  const result = await sendPapercut(built.body)
   if (result._tag === 'Err')
     throw new Error(result.message)
 
