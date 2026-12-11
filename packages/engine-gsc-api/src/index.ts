@@ -6,6 +6,8 @@
  * date ranges outside the synced window.
  */
 
+export { readGscGenerativeAiDate } from './generative-ai-ingest'
+export type { ReadGscGenerativeAiDateOptions } from './generative-ai-ingest'
 export { canProxyToGsc, createLiveGscSource } from './live'
 export type { CreateLiveGscSourceOptions } from './live'
 export {

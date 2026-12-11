@@ -34,14 +34,18 @@ import { integer } from 'drizzle-orm/pg-core/columns/integer'
 import { varchar } from 'drizzle-orm/pg-core/columns/varchar'
 import { pgTable } from 'drizzle-orm/pg-core/table'
 
-function metricCols(): {
+function countCols(): {
   clicks: ReturnType<ReturnType<typeof integer>['notNull']>
   impressions: ReturnType<ReturnType<typeof integer>['notNull']>
+} {
+  return { clicks: integer('clicks').notNull(), impressions: integer('impressions').notNull() }
+}
+
+function metricCols(): ReturnType<typeof countCols> & {
   sum_position: ReturnType<ReturnType<typeof doublePrecision>['notNull']>
 } {
   return {
-    clicks: integer('clicks').notNull(),
-    impressions: integer('impressions').notNull(),
+    ...countCols(),
     sum_position: doublePrecision('sum_position').notNull(),
   }
 }
@@ -149,7 +153,30 @@ export const hourly_pages = pgTable('hourly_pages', {
   ...metricCols(),
 })
 
-export const drizzleSchema = { pages, queries, countries, page_queries, dates, search_appearance, search_appearance_pages, search_appearance_queries, search_appearance_page_queries, hourly_pages }
+export const generative_ai_dates = pgTable('generative_ai_dates', {
+  date: dateCol(),
+  ...countCols(),
+})
+
+export const generative_ai_pages = pgTable('generative_ai_pages', {
+  url: varchar('url').notNull(),
+  date: dateCol(),
+  ...countCols(),
+})
+
+export const generative_ai_countries = pgTable('generative_ai_countries', {
+  country: varchar('country').notNull(),
+  date: dateCol(),
+  ...countCols(),
+})
+
+export const generative_ai_devices = pgTable('generative_ai_devices', {
+  device: varchar('device').notNull(),
+  date: dateCol(),
+  ...countCols(),
+})
+
+export const drizzleSchema = { pages, queries, countries, page_queries, dates, search_appearance, search_appearance_pages, search_appearance_queries, search_appearance_page_queries, hourly_pages, generative_ai_dates, generative_ai_pages, generative_ai_countries, generative_ai_devices }
 export type DrizzleSchema = typeof drizzleSchema
 
 export const TABLE_METADATA: Record<TableName, { sortKey: string[], clusterKey: string[], version: number }> = {
@@ -163,4 +190,8 @@ export const TABLE_METADATA: Record<TableName, { sortKey: string[], clusterKey: 
   search_appearance_queries: { sortKey: ['date', 'searchAppearance', 'query'], clusterKey: ['searchAppearance', 'query', 'date'], version: 2 },
   search_appearance_page_queries: { sortKey: ['date', 'searchAppearance', 'url', 'query'], clusterKey: ['searchAppearance', 'url', 'query', 'date'], version: 2 },
   hourly_pages: { sortKey: ['date', 'hour', 'url'], clusterKey: ['url', 'date', 'hour'], version: 2 },
+  generative_ai_dates: { sortKey: ['date'], clusterKey: ['date'], version: 1 },
+  generative_ai_pages: { sortKey: ['date', 'url'], clusterKey: ['url', 'date'], version: 1 },
+  generative_ai_countries: { sortKey: ['date', 'country'], clusterKey: ['country', 'date'], version: 1 },
+  generative_ai_devices: { sortKey: ['date', 'device'], clusterKey: ['device', 'date'], version: 1 },
 }

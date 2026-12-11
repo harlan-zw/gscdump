@@ -1,7 +1,7 @@
 {
   "name": "gscdump",
   "type": "module",
-  "version": "8.2.0",
+  "version": "8.3.0",
   "description": "Call Google Search Console and Bing Webmaster Tools directly, with typed queries and Indexing Evidence. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",

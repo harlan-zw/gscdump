@@ -7,7 +7,7 @@ import type { GscSearchAnalyticsFilterList } from './core/types'
 // owned by this package (the live-API client is their only consumer).
 export type { GscSearchAnalyticsFilterList } from './core/types'
 export type { ColumnDef, ColumnType, Row, TableName, TableSchema, TenantCtx } from '@gscdump/contracts'
-export type { GscSearchType } from '@gscdump/contracts/search-types'
+export type { GenerativeAiSearchType, GenerativeAiTable, GscSearchType } from '@gscdump/contracts/search-types'
 
 export type GscSearchAnalyticsDimension = 'page' | 'query' | 'country' | 'device' | 'date' | 'hour' | 'searchAppearance' | 'brandedClassification'
 export type GscBrandedClassification = 'BRANDED' | 'NON_BRANDED'
@@ -15,7 +15,7 @@ export type GscBrandedClassification = 'BRANDED' | 'NON_BRANDED'
 /** Overall performance includes impressions and clicks from generative AI features. */
 export type GscSearchAnalyticsScope = 'overall' | 'generativeAi'
 
-export { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_FIRST_DATE, GENERATIVE_AI_SEARCH_TYPES } from '@gscdump/contracts/search-types'
+export { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_FIRST_DATE, GENERATIVE_AI_SEARCH_TYPES, GENERATIVE_AI_TABLE_DIMENSIONS, GENERATIVE_AI_TABLES, generativeAiTableSupportsSearchType, isGenerativeAiTable } from '@gscdump/contracts/search-types'
 
 export type GscDataState = 'final' | 'all' | 'hourly_all'
 

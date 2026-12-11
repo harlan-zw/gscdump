@@ -44,6 +44,10 @@ export const TABLE_DIMS: Record<TableName, string[]> = {
   // GSC `hourly_all` dataState — keys arrive as `[hour, page]`; the calendar
   // date is derived from the leading hour timestamp at ingest.
   hourly_pages: ['hour', 'page'],
+  generative_ai_dates: ['date'],
+  generative_ai_pages: ['page', 'date'],
+  generative_ai_countries: ['country', 'date'],
+  generative_ai_devices: ['device', 'date'],
 }
 
 export interface GscApiRow {

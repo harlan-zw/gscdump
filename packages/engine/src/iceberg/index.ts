@@ -33,6 +33,7 @@ export type {
 } from './catalog'
 export {
   assertIcebergTable,
+  GENERATIVE_AI_ICEBERG_TABLES,
   gscDataset,
   ICEBERG_FIELD_ID_BASE,
   ICEBERG_PARTITION_COLUMNS,
@@ -49,5 +50,6 @@ export {
   SEARCH_TYPE_INT,
 } from './schema'
 export type {
+  ClassicIcebergTableName,
   IcebergTableName,
 } from './schema'

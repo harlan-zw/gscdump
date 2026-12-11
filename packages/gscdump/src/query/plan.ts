@@ -1,4 +1,4 @@
-import type { TableName } from '../contracts'
+import type { GenerativeAiTable, TableName } from '../contracts'
 import type { Result } from '../core/result'
 
 import type { QueryError } from './errors'
@@ -29,11 +29,9 @@ export type { TableName } from '../contracts'
 export { UnresolvableDatasetError, UnsupportedLogicalCapabilityError } from './errors'
 export type { QueryError, QueryErrorKind } from './errors'
 
-// One source of truth: a logical dataset IS a storage table name. The engine
-// compiler and analysis adapters both consume `LogicalDataset`; keeping the
-// alias here means a new table in `analytics/storage` automatically becomes a
-// valid dataset, and rename drift fails to compile.
-export type LogicalDataset = TableName
+// The standard builder plans overall Search Analytics queries.
+// AI tables are available to explicit Store SQL.
+export type LogicalDataset = Exclude<TableName, GenerativeAiTable>
 export type ComparisonFilter = 'new' | 'lost' | 'improving' | 'declining'
 
 export interface PlannerCapabilities {

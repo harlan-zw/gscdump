@@ -9,6 +9,7 @@ import type { ManifestEntry, TableName } from './local-store'
 import type { SiteMap } from './store-sites'
 import path from 'node:path'
 import { SCHEMAS } from '@gscdump/engine/schema'
+import { isGenerativeAiTable } from 'gscdump/contracts'
 import { siteUrlForId } from './store-sites'
 
 /** Parquet files of one table for one Site and one search type. */
@@ -77,7 +78,9 @@ export function sourceSelectSql(source: TableSource, present: ReadonlySet<string
       ? `CAST(${column.name} AS DATE) AS ${column.name}`
       : `strftime(CAST(${column.name} AS DATE), '%Y-%m-%d') AS ${column.name}`
   })
-  const position = opts.position ? [`sum_position / NULLIF(impressions, 0) + 1 AS position`] : []
+  const position = opts.position && !isGenerativeAiTable(source.table)
+    ? [`sum_position / NULLIF(impressions, 0) + 1 AS position`]
+    : []
   return `SELECT ${sqlString(source.site)} AS site, ${sqlString(source.searchType)} AS search_type, ${[...columns, ...position].join(', ')} FROM ${readParquetSql(source.files)}`
 }
 

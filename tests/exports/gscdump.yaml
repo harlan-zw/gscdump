@@ -165,6 +165,10 @@
   GENERATIVE_AI_DIMENSIONS: object
   GENERATIVE_AI_FIRST_DATE: string
   GENERATIVE_AI_SEARCH_TYPES: object
+  GENERATIVE_AI_TABLE_DIMENSIONS: object
+  GENERATIVE_AI_TABLES: object
+  generativeAiTableSupportsSearchType: function
+  isGenerativeAiTable: function
 ./dates:
   addDays: function
   countDays: function

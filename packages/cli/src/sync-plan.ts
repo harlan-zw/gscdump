@@ -4,10 +4,11 @@
 import type { SearchType } from 'gscdump/query'
 import type { TableName } from './local-store'
 import { searchTypeSupportsDimensions, searchTypeSupportsQueries } from '@gscdump/contracts'
+import { GENERATIVE_AI_FIRST_DATE, generativeAiTableSupportsSearchType, isGenerativeAiTable } from 'gscdump/contracts'
 import { addDays, getDateRange } from 'gscdump/dates'
 
 /** What a table's Google fetch needs from the search type. */
-const TABLE_NEEDS: Record<TableName, { queries: boolean, dimensions: boolean }> = {
+const TABLE_NEEDS: Record<Exclude<TableName, import('gscdump/contracts').GenerativeAiTable>, { queries: boolean, dimensions: boolean }> = {
   pages: { queries: false, dimensions: false },
   queries: { queries: true, dimensions: false },
   countries: { queries: false, dimensions: true },
@@ -42,6 +43,8 @@ export const RETENTION_MARGIN_DAYS = 14
 export const HOURLY_WINDOW_DAYS = 10
 
 export function tableSupportsType(table: TableName, type: SearchType): boolean {
+  if (isGenerativeAiTable(table))
+    return generativeAiTableSupportsSearchType(table, type)
   const needs = TABLE_NEEDS[table]
   return (!needs.queries || searchTypeSupportsQueries(type))
     && (!needs.dimensions || searchTypeSupportsDimensions(type))
@@ -71,6 +74,8 @@ export function planSyncJobs(tables: readonly TableName[], types: readonly Searc
 
 /** Dates a job fetches. Hourly jobs keep only dates inside Google's hourly window. */
 export function datesForJob(table: TableName, dates: readonly string[], today: string): string[] {
+  if (isGenerativeAiTable(table))
+    return dates.filter(date => date >= GENERATIVE_AI_FIRST_DATE)
   if (table !== 'hourly_pages')
     return [...dates]
   const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - HOURLY_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10)
