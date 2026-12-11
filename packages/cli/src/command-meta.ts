@@ -99,7 +99,7 @@ export const doctorCommandMeta = {
 
 export const mcpCommandMeta = {
   name: 'mcp',
-  description: 'Start the MCP server for agents to read live Google data',
+  description: 'Start the MCP server for agents. It reads live Google data and can add Sites and submit or delete Sitemaps',
 }
 
 export const skillCommandMeta = {

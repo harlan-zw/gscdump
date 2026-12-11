@@ -27,7 +27,7 @@
 ## Features
 
 - 🤖 **Agents:** run Reports through the CLI or MCP and read the results as JSON.
-- 🔍 **31 Analyzers:** find cannibalization, long-tail queries close to the top 3, content decay, and the queries with the most clicks to win.
+- 🔍 **31 Analyzers:** find cannibalization, long-tail queries close to the top 3, content decay, and the queries with the most estimated clicks at a top 3 position.
 - 📋 **Reports:** eight Reports combine Analyzers to answer questions about your search traffic.
 - 💾 **Own your data:** sync Search Console rows to a local Parquet Store and query them with DuckDB.
 - ⚡ **Indexing and sitemaps:** inspect URLs, send eligible indexing notifications, and manage sitemap submissions.
