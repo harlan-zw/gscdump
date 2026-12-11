@@ -5,7 +5,7 @@ description: Read Search Console data, keep local history, and investigate searc
 
 # gscdump CLI
 
-Run Google Search Console queries from your terminal with the gscdump CLI. Read clicks, impressions, and average position for a Site. The CLI also reads Bing, saves a local Store, and runs Reports and Analyzers.
+Run Google Search Console queries from your terminal with the gscdump CLI. Read clicks, impressions, and average position for a Site. The CLI also reads Bing Webmaster Tools. Its local Store, Reports, Analyzers, and MCP server use Google data only.
 
 ## Run a daily Search Console query
 

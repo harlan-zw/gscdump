@@ -60,7 +60,7 @@ export const analyzeCommandMeta = {
 
 export const reportCommandMeta = {
   name: 'report',
-  description: 'Run a Report to find traffic changes, SEO opportunities, and risks',
+  description: 'Run a Report over Search Console data to find traffic changes, opportunities, and risks',
 }
 
 export const authCommandMeta = {

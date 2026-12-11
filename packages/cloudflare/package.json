@@ -2,7 +2,7 @@
   "name": "@gscdump/cloudflare",
   "type": "module",
   "version": "7.34.0",
-  "description": "Cloudflare Workers helpers for server-tail queries and in-flight request deduplication.",
+  "description": "Run server-tail queries and deduplicate concurrent requests on Cloudflare Workers. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
     "email": "harlan@harlanzw.com",

@@ -5,7 +5,7 @@ description: Build with direct search clients or hosted gscdump data.
 
 # Build with search data
 
-Use `gscdump` for direct Google and Bing calls. Use `@gscdump/sdk/v1` for hosted data and realtime.
+Use `gscdump` for direct Google Search Console and Bing Webmaster Tools calls. Use `@gscdump/sdk/v1` for hosted data and realtime.
 
 Start at [Choose access](/gscdump-sdk/guides/start/choose-access). Make one request before choosing a framework.
 

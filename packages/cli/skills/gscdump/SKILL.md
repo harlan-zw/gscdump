@@ -1,6 +1,6 @@
 ---
 name: gscdump
-description: Drive the `gscdump` CLI for Google Search Console and Bing in Local or Hosted mode. Sync Google rows to a local Store, export Bing datasets, run SEO Analyzers and Reports, inspect Indexing Evidence, and manage sitemaps. Use when the user mentions gscdump, Search Console data, Bing Webmaster data, or GSC automation.
+description: Drive the `gscdump` CLI for Google Search Console and Bing in Local or Hosted mode. Sync Google rows to a local Store, export Bing datasets, run Analyzers and Reports, inspect Indexing Evidence, and manage sitemaps. Use when the user mentions gscdump, Search Console data, Bing Webmaster data, or GSC automation.
 license: MIT
 compatibility: "Requires the gscdump CLI and Node.js 22.13+ in the 22 release line, or Node.js 24+. API tasks need network access and credentials."
 ---
@@ -316,7 +316,8 @@ A routing stop also has `siteUrl`. `STORE_RANGE_NOT_COVERED` adds `missingDates`
 
 `gscdump login`, `gscdump logout`, and `gscdump status` are top-level aliases of
 the matching `auth` subcommands.
-The MCP server does not expose Bing tools. Use `gscdump bing` commands through this skill.
+The local `gscdump mcp` server has no Bing tools. Use `gscdump bing` commands through this skill.
+Hosted MCP reads Bing for Sites linked to Bing, with `list-bing-sites`, `get-bing-data`, and `get-bing-totals`.
 `gscdump mcp` excludes Google write tools by default.
 To enable Site changes, sitemap changes, verification changes, and Indexing API notifications, use `gscdump mcp --allow-writes`.
 Live sitemap discovery permits only public network destinations, including robots.txt references and sitemap redirects.

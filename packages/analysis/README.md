@@ -4,7 +4,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/@gscdump/analysis?color=yellow)](https://npm.chart.dev/@gscdump/analysis)
 [![license](https://img.shields.io/github/license/harlan-zw/gscdump?color=yellow)](https://github.com/harlan-zw/gscdump/blob/main/LICENSE)
 
-SEO Analyzers and Reports for Google Search Console data.
+Analyzers and Reports for Google Search Console data.
 Use pure functions for rows you already have, or run an Analyzer against a Source.
 
 ## Install

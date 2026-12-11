@@ -2,7 +2,7 @@
   "name": "@gscdump/engine-sqlite",
   "type": "module",
   "version": "7.34.0",
-  "description": "SQLite / D1 engine adapter for @gscdump/analysis — typed analytics over sqlite-proxy executors (Cloudflare D1, libsql).",
+  "description": "Run typed analytics over SQLite or Cloudflare D1 through an async executor. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
     "email": "harlan@harlanzw.com",
