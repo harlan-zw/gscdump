@@ -82,6 +82,7 @@ export const GSCDUMP_V1_ROUTE_CATALOG = {
     'partner.sites.permission.recover': { surface: 'partner', method: 'POST', template: '/sites/{siteId}/permission/recover' },
     'partner.sites.keyword.sparklines.query': { surface: 'partner', method: 'POST', template: '/sites/{siteId}/keyword-sparklines' },
     'partner.sites.query.trend.get': { surface: 'partner', method: 'GET', template: '/sites/{siteId}/query-trend' },
+    'partner.sites.generative_ai.get': { surface: 'partner', method: 'GET', template: '/sites/{siteId}/generative-ai' },
     'partner.sites.page.trend.get': { surface: 'partner', method: 'GET', template: '/sites/{siteId}/page-trend' },
     'partner.sites.content.velocity.get': { surface: 'partner', method: 'GET', template: '/sites/{siteId}/content-velocity' },
     'partner.sites.ctr.curve.get': { surface: 'partner', method: 'GET', template: '/sites/{siteId}/ctr-curve' },

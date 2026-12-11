@@ -19,7 +19,7 @@ import { createEmptyTypesStore } from '@gscdump/engine/entities'
 import { createRowAccumulator } from '@gscdump/engine/ingest'
 import { DEFAULT_ROLLUPS, rebuildRollups } from '@gscdump/engine/rollups'
 import { defineCommand } from 'citty'
-import { resolveSiteInput } from 'gscdump'
+import { isGscPlatformProperty, resolveSiteInput } from 'gscdump'
 import { getLatestGscDate, getOldestGscDate, getPstDate, groupIntoRanges } from 'gscdump/dates'
 import { SearchTypes } from 'gscdump/query'
 import { syncCommandMeta } from '../command-meta'
@@ -501,8 +501,10 @@ export const syncCommand = defineCommand({
     const ctx = await createCommandContext({ needsAuth: true, needsStore: true, fetchOptions: LEDGER_FETCH_OPTIONS, quota: false })
     const store = ctx.store!
     const requestedSites = args['all-sites']
-      ? (await ctx.loadSites()).map(site => site.siteUrl)
+      ? (await ctx.loadSites()).map(site => site.siteUrl).filter(siteUrl => !isGscPlatformProperty(siteUrl))
       : [await ctx.resolveSite(args.site ? String(args.site) : undefined)]
+    if (requestedSites.some(isGscPlatformProperty))
+      throw new Error('Use gscdump query --live to read platform properties.')
 
     // Claim every siteId before any API call. Two Sites can encode to one
     // siteId (http/https, paths). A single Site stops on a collision;

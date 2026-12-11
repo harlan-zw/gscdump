@@ -12,6 +12,11 @@ export type { GscSearchType } from '@gscdump/contracts/search-types'
 export type GscSearchAnalyticsDimension = 'page' | 'query' | 'country' | 'device' | 'date' | 'hour' | 'searchAppearance' | 'brandedClassification'
 export type GscBrandedClassification = 'BRANDED' | 'NON_BRANDED'
 
+/** Overall performance includes impressions and clicks from generative AI features. */
+export type GscSearchAnalyticsScope = 'overall' | 'generativeAi'
+
+export { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_FIRST_DATE, GENERATIVE_AI_SEARCH_TYPES } from '@gscdump/contracts/search-types'
+
 export type GscDataState = 'final' | 'all' | 'hourly_all'
 
 export interface GscSearchAnalyticsMetadata {
@@ -54,6 +59,7 @@ export interface GscSearchAnalyticsRequest {
   startRow?: number
   /** GSC search corpus. Maps to wire field `type` (the API still accepts the deprecated `searchType` alias). */
   type?: GscSearchType
+  scope?: GscSearchAnalyticsScope
   dataState?: GscDataState
   aggregationType?: GscAggregationType
 }

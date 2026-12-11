@@ -1,5 +1,6 @@
 import type { GoogleSearchConsoleClient } from '../core/client'
 import type { ApiSite, ApiSitemap, Site } from '../core/types'
+import { isGscPlatformProperty } from '../core/site-url'
 import { runSequentialBatch } from './batch'
 
 export interface FetchSitesWithSitemapsOptions {
@@ -22,7 +23,7 @@ export async function fetchSitesWithSitemaps(
   options: FetchSitesWithSitemapsOptions = {},
 ): Promise<(Site & { sitemaps: ApiSitemap[] })[]> {
   const allSites = await client.sites()
-  const sites = allSites.filter((s): s is Site => !!s.siteUrl && s.permissionLevel !== 'siteUnverifiedUser')
+  const sites = allSites.filter((s): s is Site => !!s.siteUrl && !isGscPlatformProperty(s.siteUrl) && s.permissionLevel !== 'siteUnverifiedUser')
   const requestedConcurrency = options.concurrency ?? 4
   const concurrency = Number.isFinite(requestedConcurrency)
     ? Math.max(1, Math.floor(requestedConcurrency))

@@ -16,6 +16,7 @@ import { refreshAccessToken } from '../api/oauth'
 import { resolveToBody } from '../query/resolver'
 import { rowWithMetricDefaults } from './cli-format'
 import { classifyError } from './errors'
+import { isGscPlatformProperty } from './site-url'
 
 const GSC_API = 'https://searchconsole.googleapis.com'
 const INDEXING_API = 'https://indexing.googleapis.com'
@@ -409,17 +410,22 @@ export function googleSearchConsole(auth: Auth, options: GoogleSearchConsoleClie
         get: (siteUrl: string, opts?: CallOptions) =>
           fetch<ApiSite>(`${GSC_API}/webmasters/v3/sites/${encodeSiteUrl(siteUrl)}`, { signal: opts?.signal }),
         add: (siteUrl: string, opts?: CallOptions) => {
+          if (isGscPlatformProperty(siteUrl))
+            return Promise.reject(new Error('Platform properties must be added in Google Search Console.'))
           assertValidSiteUrl(siteUrl)
           return fetch<void>(`${GSC_API}/webmasters/v3/sites/${encodeSiteUrl(siteUrl)}`, {
             method: 'PUT',
             signal: opts?.signal,
           })
         },
-        delete: (siteUrl: string, opts?: CallOptions) =>
-          fetch<void>(`${GSC_API}/webmasters/v3/sites/${encodeSiteUrl(siteUrl)}`, {
+        delete: (siteUrl: string, opts?: CallOptions) => {
+          if (isGscPlatformProperty(siteUrl))
+            return Promise.reject(new Error('Platform properties must be removed in Google Search Console.'))
+          return fetch<void>(`${GSC_API}/webmasters/v3/sites/${encodeSiteUrl(siteUrl)}`, {
             method: 'DELETE',
             signal: opts?.signal,
-          }),
+          })
+        },
       })
     })(),
 

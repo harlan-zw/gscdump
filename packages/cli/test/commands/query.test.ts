@@ -294,6 +294,34 @@ describe('query command', () => {
     expect(parsed.data[0]).toMatchObject({ page: '/a', query: 'foo', clicks: 10 })
   })
 
+  it('queries generative AI on the exact platform property without inventing position', async () => {
+    const siteUrl = 'sc-creator-profile:youtube.com/channel/UCExample'
+    mocks.resolveSite.mockResolvedValue(siteUrl)
+    mocks.rawQuery.mockResolvedValueOnce({
+      rows: [{ keys: ['https://www.youtube.com/watch?v=video'], clicks: 2, impressions: 50, ctr: 0.04 }],
+    }).mockResolvedValueOnce({})
+
+    await runCommand(queryCommand, { rawArgs: ['--live', '--scope', 'generativeAi', '--site', siteUrl, '--quiet'] })
+
+    expect(mocks.rawQuery).toHaveBeenCalledWith(siteUrl, expect.objectContaining({ scope: 'generativeAi', dimensions: ['page'] }))
+    expect(JSON.parse(consoleOutput[0]!)).toMatchObject({ data: [{ page: 'https://www.youtube.com/watch?v=video', clicks: 2, impressions: 50, ctr: 0.04 }] })
+    expect(JSON.parse(consoleOutput[0]!).data[0]).not.toHaveProperty('position')
+  })
+
+  it.each([
+    [['--live', '--dimensions', 'query'], '--dimensions'],
+    [['--live', '--query', 'brand'], 'query'],
+    [['--live', '--type', 'image'], '--type'],
+    [['--live', '--type', 'discover', '--device', 'mobile'], 'device'],
+    [['--sql', 'SELECT * FROM pages'], '--sql'],
+    [[], '--live'],
+  ] as const)('rejects incompatible flags for AI reporting %j', async (flags, message) => {
+    await expect(runCommand(queryCommand, { rawArgs: ['--scope', 'generativeAi', ...flags] }))
+      .rejects
+      .toMatchObject({ stopDetails: { code: 'USAGE', message: expect.stringContaining(message) } })
+    expect(mocks.rawQuery).not.toHaveBeenCalled()
+  })
+
   it('rejects invalid --data-state', async () => {
     await expect(queryCommand.run!({
       args: {

@@ -11,6 +11,7 @@ import process from 'node:process'
 import { cancel, isCancel, multiselect, text } from '@clack/prompts'
 import { collectSpans } from '@gscdump/engine/profile'
 import { defineCommand } from 'citty'
+import { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_SEARCH_TYPES } from 'gscdump/contracts'
 import { getLatestGscDate, toIsoDate } from 'gscdump/dates'
 import { and, between, brandedClassification, country, date as dateCol, device, gsc, hour, page, query as queryCol, resolveToBody, searchAppearance } from 'gscdump/query'
 import { inferDataset, isDatasetResolvable } from 'gscdump/query/plan'
@@ -72,7 +73,7 @@ async function runLiveQuery(
         clicks: row.clicks ?? 0,
         impressions: row.impressions ?? 0,
         ctr: row.ctr ?? 0,
-        position: row.position ?? 0,
+        ...(body.scope === 'generativeAi' ? {} : { position: row.position ?? 0 }),
       }
       body.dimensions?.forEach((dim, i) => {
         result[dim] = row.keys?.[i]
@@ -200,6 +201,10 @@ export const queryCommand = defineCommand({
       type: 'string',
       description: `Aggregation type (live mode only). One of: ${AGGREGATION_TYPES.join(',')}`,
     },
+    'scope': {
+      type: 'string',
+      description: 'Performance scope with --live. Use overall (default) or generativeAi.',
+    },
     'explain': {
       type: 'boolean',
       default: false,
@@ -219,6 +224,13 @@ export const queryCommand = defineCommand({
     if (format !== 'json' && format !== 'csv' && format !== 'table')
       throw commandLineError('Invalid --format. Use table, json, or csv.')
     setJsonOutput(format === 'json')
+    const scope = args.scope
+    if (scope !== undefined && scope !== 'overall' && scope !== 'generativeAi')
+      throw commandLineError('Invalid --scope. Use overall or generativeAi.')
+    if (scope && (args.sql || args.schema))
+      throw commandLineError('Use --scope with --live. Remove --sql or --schema.')
+    if (scope && !args.live)
+      throw commandLineError('Use --live with --scope.')
     if (args.sql || args.schema) {
       await runSqlMode({
         mode: args.schema ? { kind: 'schema' } : { kind: 'sql', sql: String(args.sql) },
@@ -233,12 +245,18 @@ export const queryCommand = defineCommand({
     }
 
     const searchType = await resolveSearchType(args, ctxConfig.defaultSearchType)
-    const dimNames = await resolveDimensions(args, searchType)
+    const generativeAi = scope === 'generativeAi'
+    if (generativeAi && searchType && !(GENERATIVE_AI_SEARCH_TYPES as readonly string[]).includes(searchType))
+      throw commandLineError(`Use --type ${GENERATIVE_AI_SEARCH_TYPES.join(', ')} for generative AI performance.`)
+    const aiDimensions = generativeAi
+      ? GENERATIVE_AI_DIMENSIONS.filter(dimension => dimension !== 'device' || searchType !== 'discover')
+      : undefined
+    const dimNames = await resolveDimensions(args, searchType, aiDimensions)
     const windowFlags = await promptRange(args)
     const invalidWindow = checkWindowFlags(windowFlags)
     if (invalidWindow)
       throw commandLineError(invalidWindow.message)
-    await promptFilters(args, searchType)
+    await promptFilters(args, searchType, aiDimensions)
     const limitArg = String(args.limit ?? ctxConfig.defaultLimit ?? 1000)
     const rowLimit = Number(limitArg)
     if (!POSITIVE_INTEGER_RE.test(limitArg) || !Number.isSafeInteger(rowLimit) || rowLimit < 1)
@@ -251,6 +269,11 @@ export const queryCommand = defineCommand({
       : ctxConfig.defaultDataState
     const aggregationType = args['aggregation-type']
     const filterDims = filterDimensions(filters)
+    if (aiDimensions) {
+      const unsupported = filterDims.find(dimension => !(aiDimensions as readonly string[]).includes(dimension))
+      if (unsupported)
+        throw commandLineError(`Generative AI performance does not support filtering by ${unsupported} for ${localSearchType}.`)
+    }
     if (dataState && !DATA_STATES.includes(dataState as any))
       throw commandLineError(`Invalid --data-state: ${dataState}. Allowed: ${DATA_STATES.join(', ')}`)
     if (aggregationType && !AGGREGATION_TYPES.includes(aggregationType as any))
@@ -319,12 +342,15 @@ export const queryCommand = defineCommand({
       const siteUrl = site ?? await live.resolveSite(undefined)
       const dimensionFilter = toLiveFilter(filters, siteUrl)
       const state = buildLocalState(dimNames, startDate, endDate, rowLimit, dimensionFilter)
-      const body = resolveToBody({
-        ...state,
-        searchType,
-        dataState: dataState as BuilderState['dataState'],
-        aggregationType: aggregationType as BuilderState['aggregationType'],
-      })
+      const body: GscSearchAnalyticsRequest = {
+        ...resolveToBody({
+          ...state,
+          searchType,
+          dataState: dataState as BuilderState['dataState'],
+          aggregationType: aggregationType as BuilderState['aggregationType'],
+        }),
+        ...(scope ? { scope } : {}),
+      }
       if (args.explain) {
         console.log(JSON.stringify({ siteUrl, source: 'live', body }, null, 2))
         return
@@ -341,8 +367,9 @@ export const queryCommand = defineCommand({
           dateRange: { start: startDate, end: endDate },
           total: result.rows.length,
           data: result.rows,
-          meta: { source: 'live' },
+          meta: { source: 'live', ...(scope ? { scope } : {}) },
         },
+        includePosition: !generativeAi,
         format,
         path: args.output ? String(args.output) : undefined,
         quiet: Boolean(args.quiet),
@@ -420,19 +447,20 @@ function supportsQueryPromptDimension(dimension: string, searchType: SearchType 
   return dimension !== 'query' || searchType !== 'webMultimodal'
 }
 
-async function resolveDimensions(args: Record<string, unknown>, searchType: SearchType | undefined): Promise<string[]> {
+async function resolveDimensions(args: Record<string, unknown>, searchType: SearchType | undefined, aiDimensions?: readonly string[]): Promise<string[]> {
+  const allowedDimensions = aiDimensions ?? DIMENSIONS
   if (args.dimensions != null) {
     const dimensions = String(args.dimensions).split(',').map(d => d.trim())
-    if (dimensions.some(d => !(DIMENSIONS as readonly string[]).includes(d)))
-      throw commandLineError(`Invalid --dimensions. Use a comma-separated list from: ${DIMENSIONS.join(', ')}.`)
+    if (dimensions.some(d => !allowedDimensions.includes(d)))
+      throw commandLineError(`Invalid --dimensions. Use a comma-separated list from: ${allowedDimensions.join(', ')}.`)
     return [...new Set(dimensions)]
   }
 
-  const defaultDimensions = searchType === 'webMultimodal' ? ['page'] : ['page', 'query']
+  const defaultDimensions = aiDimensions || searchType === 'webMultimodal' ? ['page'] : ['page', 'query']
   if (args.interactive) {
     const selected = await multiselect({
       message: 'Select dimensions',
-      options: DIMENSIONS.filter(d => supportsQueryPromptDimension(d, searchType)).map(d => ({ value: d, label: d })),
+      options: allowedDimensions.filter(d => supportsQueryPromptDimension(d, searchType)).map(d => ({ value: d, label: d })),
       initialValues: defaultDimensions,
     })
     if (isCancel(selected)) {
@@ -484,13 +512,13 @@ function windowOrExit(flags: WindowFlags, anchor: string): { start: string, end:
 }
 
 // Interactive mode fills missing filter and data state flags in place.
-async function promptFilters(args: Record<string, unknown>, searchType: SearchType | undefined): Promise<void> {
+async function promptFilters(args: Record<string, unknown>, searchType: SearchType | undefined, aiDimensions?: readonly string[]): Promise<void> {
   if (!args.interactive)
     return
   for (const dim of FILTER_DIMS) {
     const brand = dim === 'brandedClassification'
     const flag = brand ? 'branded-classification' : dim
-    if (args[flag] || !supportsQueryPromptDimension(dim, searchType))
+    if (args[flag] || (aiDimensions ? !aiDimensions.includes(dim) : !supportsQueryPromptDimension(dim, searchType)))
       continue
     const v = await text({
       message: brand
@@ -685,12 +713,13 @@ async function writeOutput(opts: {
   format: 'json' | 'csv' | 'table'
   path: string | undefined
   quiet: boolean
+  includePosition?: boolean
 }): Promise<void> {
   const range = asRecord(opts.output.dateRange)
   const content = opts.format === 'table'
     ? renderQuery({ site: String(opts.output.siteUrl), start: String(range.start), end: String(range.end), dimensions: opts.output.dimensions, rows: opts.output.data }, terminalOutputOptions(Boolean(opts.path && opts.path !== '-')))
     : opts.format === 'csv'
-      ? toCSV(opts.output.data, [...opts.output.dimensions, 'clicks', 'impressions', 'ctr', 'position'])
+      ? toCSV(opts.output.data, [...opts.output.dimensions, 'clicks', 'impressions', 'ctr', ...(opts.includePosition === false ? [] : ['position'])])
       : JSON.stringify(opts.output, null, 2)
   // `--output -` is the conventional stdout sentinel; everything else is a path.
   if (opts.path && opts.path !== '-') {

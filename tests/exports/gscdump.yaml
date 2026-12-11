@@ -84,6 +84,7 @@
   isCanonicalMismatch: function
   isErr: function
   isFragmentUrl: function
+  isGscPlatformProperty: function
   isOk: function
   isPermissionDeniedError: function
   isValidGscDate: function
@@ -160,7 +161,10 @@
   hasGscReadScope: function
   hasGscWriteScope: function
   hasIndexingScope: function
-./contracts: {}
+./contracts:
+  GENERATIVE_AI_DIMENSIONS: object
+  GENERATIVE_AI_FIRST_DATE: string
+  GENERATIVE_AI_SEARCH_TYPES: object
 ./dates:
   addDays: function
   countDays: function

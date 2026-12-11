@@ -1,8 +1,9 @@
 // Pure helper for normalising GSC property identifiers. Safe in both server
-// and client bundles — no Node or H3 dependencies. GSC properties come in two
+// and client bundles — no Node or H3 dependencies. GSC properties come in three
 // shapes:
 //   - sc-domain:example.com   (Domain property)
 //   - https://example.com/    (URL-prefix property)
+//   - sc-creator-profile:…   (Platform property, opaque Google identifier)
 // Some hosts also store URL-prefix properties without a scheme (e.g. bare
 // `example.com`), so URL parsing is wrapped in try/catch — a malformed entry
 // must not 500 the whole sites list.
@@ -19,6 +20,11 @@ export interface ParsedGscSiteUrl {
 }
 
 const SCHEME_RE = /^(sc-domain:|https?:\/\/)/
+const PLATFORM_PROPERTY_PREFIX = 'sc-creator-profile:'
+
+export function isGscPlatformProperty(siteUrl: string | null | undefined): boolean {
+  return siteUrl?.startsWith(PLATFORM_PROPERTY_PREFIX) ?? false
+}
 
 export function parseGscSiteUrl(siteUrl: string): ParsedGscSiteUrl {
   const isDomain = siteUrl.startsWith('sc-domain:')
@@ -52,6 +58,8 @@ export function parseGscSiteUrl(siteUrl: string): ParsedGscSiteUrl {
  * returns in different shapes for the same site.
  */
 export function normalizeGscSiteUrl(siteUrl: string): string {
+  if (isGscPlatformProperty(siteUrl))
+    return siteUrl
   return siteUrl
     .replace(/^sc-domain:/, '')
     .replace(/^https?:\/\//, '')
@@ -66,7 +74,7 @@ export function normalizeGscSiteUrl(siteUrl: string): string {
  */
 export function normalizeRegistrationTarget(inputUrl: string): string | null {
   const trimmed = inputUrl.trim()
-  if (!trimmed)
+  if (!trimmed || isGscPlatformProperty(trimmed))
     return null
 
   const inputParsed = parseGscSiteUrl(trimmed)

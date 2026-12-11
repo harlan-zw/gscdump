@@ -42,6 +42,9 @@
   entitlementRefusalSchema: object
   entityDailySparkline: function
   entityDailyTimeseries: function
+  GENERATIVE_AI_DIMENSIONS: object
+  GENERATIVE_AI_FIRST_DATE: string
+  GENERATIVE_AI_SEARCH_TYPES: object
   GSC_SEARCH_TYPES: object
   gscAddAndVerifyResponseSchema: object
   gscApiRangeSchema: object
@@ -274,6 +277,9 @@
   WEBHOOK_SIGNATURE_HEADER: string
   WEBHOOK_TIMESTAMP_HEADER: string
 ./search-types:
+  GENERATIVE_AI_DIMENSIONS: object
+  GENERATIVE_AI_FIRST_DATE: string
+  GENERATIVE_AI_SEARCH_TYPES: object
   GSC_SEARCH_TYPES: object
 ./v1:
   AGENT_REQUEST_HEADERS: object
@@ -328,6 +334,11 @@
   fleetSummaryV1RequestSchema: object
   fleetSummaryV1SiteSchema: object
   fleetSummaryV1TotalsSchema: object
+  GENERATIVE_AI_DIMENSIONS: object
+  GENERATIVE_AI_FIRST_DATE: string
+  GENERATIVE_AI_SEARCH_TYPES: object
+  generativeAiReportDataV1Schema: object
+  generativeAiReportQueryV1Schema: object
   GOOGLE_INDEXING_API_PROJECT_DAILY_DEFAULT: number
   GOOGLE_RECEIPT_STATES: object
   GOOGLE_SUBMISSION_MAX_ATTEMPTS: number
@@ -480,6 +491,11 @@
   fleetSummaryV1RequestSchema: object
   fleetSummaryV1SiteSchema: object
   fleetSummaryV1TotalsSchema: object
+  GENERATIVE_AI_DIMENSIONS: object
+  GENERATIVE_AI_FIRST_DATE: string
+  GENERATIVE_AI_SEARCH_TYPES: object
+  generativeAiReportDataV1Schema: object
+  generativeAiReportQueryV1Schema: object
   GOOGLE_INDEXING_API_PROJECT_DAILY_DEFAULT: number
   GOOGLE_RECEIPT_STATES: object
   GOOGLE_SUBMISSION_MAX_ATTEMPTS: number

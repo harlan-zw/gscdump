@@ -103,6 +103,7 @@ import {
   GSCDUMP_V1_ANALYTICS_DIMENSIONS,
 } from './browser'
 import { fleetSummaryV1DataSchemas, fleetSummaryV1RequestSchema } from './fleet'
+import { generativeAiReportDataV1Schema, generativeAiReportQueryV1Schema } from './generative-ai'
 import { googleSubmissionReceiptV1Schemas, googleSubmitV1Schema, indexingApiGrantUpdateV1Schema, indexingApiGrantV1Schemas, siteIndexingApiGrantV1Schemas } from './google-indexing'
 import {
   defineHttpOperation,
@@ -955,6 +956,7 @@ export function createGscdumpV1Protocol() {
     'internal_error',
     'contract_violation',
   ] as const
+  const generativeAiReportErrors = [...partnerSiteErrors, 'service_unavailable'] as const
   const recordExportErrors = [...partnerSiteErrors, 'conflict', 'service_unavailable'] as const
   const recordExportRead = {
     visibility: 'public',
@@ -3028,6 +3030,53 @@ export function createGscdumpV1Protocol() {
             request: { params: { siteId: 's_01' }, query: { startDate: '2026-06-01', endDate: '2026-06-28' } },
             response: {
               data: { daily: [], total: 0, meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
+              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
+            },
+          },
+        },
+      }),
+      getSiteGenerativeAiReport: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.generative_ai.get'),
+        visibility: 'public',
+        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
+        auth: {
+          credentials: ['user_key', 'partner_key'],
+          scopes: ['analytics:read'],
+          ownership: [
+            { credential: 'user_key', rule: 'authorized_site' },
+            { credential: 'partner_key', rule: 'authorized_site' },
+          ],
+        },
+        request: {
+          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          query: generativeAiReportQueryV1Schema,
+          headers: requestHeaders,
+          body: null,
+        },
+        responses: { 200: defineSuccessResponse(defineResponseObject(generativeAiReportDataV1Schema.shape), partnerResponseMeta) },
+        errors: generativeAiReportErrors,
+        errorResponse: errorEnvelopeSchemas(generativeAiReportErrors, realtimeSchemas.publicRequestId),
+        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
+        lifecycle: { introduced: '8.2.0' },
+        docs: {
+          summary: 'Get generative AI performance',
+          description: 'Read clicks, impressions, and CTR from Google Search Console for this Site. Google provides data from May 18, 2026.',
+          tags: ['Analytics'],
+          examples: {
+            request: {
+              params: { siteId: 's_01' },
+              query: { startDate: '2026-11-01', endDate: '2026-11-30', searchType: 'web', dimension: 'page' },
+            },
+            response: {
+              data: {
+                source: 'google',
+                searchType: 'web',
+                startDate: '2026-11-01',
+                endDate: '2026-11-30',
+                dimension: 'page',
+                responseAggregationType: 'byPage',
+                rows: [{ keys: ['https://example.com/guide'], clicks: 2, impressions: 50, ctr: 0.04 }],
+              },
               meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
             },
           },
