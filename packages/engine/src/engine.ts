@@ -25,7 +25,7 @@ import { compileLogicalQueryPlan } from './parquet-plan'
 import { extractParquetPushdown } from './parquet-pushdown'
 import { currentSchemaVersion, SCHEMAS } from './schema'
 
-const URL_PURGE_TABLES: readonly TableName[] = ['pages', 'page_queries']
+const URL_PURGE_TABLES: readonly TableName[] = ['pages', 'page_queries', 'generative_ai_pages']
 
 export const MAX_DAY_BYTES = 100 * 1024 * 1024
 

@@ -578,9 +578,8 @@ export interface StorageEngine {
   /**
    * GDPR URL-matcher purge. Deletes rows whose `url` column matches one of
    * `urls` across every live parquet entry for the tenant in tables that
-   * carry a `url` column (`pages`, `page_queries`). Tables without a `url`
-   * column (`queries`, `countries`, `search_appearance`) are
-   * untouched — they never store per-URL data.
+   * store page data (`pages`, `page_queries`, `generative_ai_pages`).
+   * Pass the stored path for overall performance and the complete URL for AI pages.
    *
    * For each affected entry the engine reads the file, filters the matching
    * rows out, writes a replacement parquet at a new object key, and registers
