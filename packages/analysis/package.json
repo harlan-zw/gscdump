@@ -1,7 +1,7 @@
 {
   "name": "@gscdump/analysis",
   "type": "module",
-  "version": "7.35.0",
+  "version": "8.0.0",
   "description": "Run Analyzers and Reports over Google Search Console data. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
