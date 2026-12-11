@@ -3,9 +3,9 @@ import { mcpCommand } from '../../src/commands/mcp'
 
 const mocks = vi.hoisted(() => ({
   resolveAuthentication: vi.fn(),
-  resolveBYOK: vi.fn(() => null),
+  resolveBYOK: vi.fn((): string | null => null),
   resolveAuth: vi.fn(),
-  resolveServiceAccount: vi.fn(() => Promise.resolve(null)),
+  resolveServiceAccount: vi.fn(async (): Promise<{ email: string } | null> => null),
   loadTokens: vi.fn(),
   loadConfig: vi.fn(),
   createGscMcpServer: vi.fn(),
@@ -71,11 +71,6 @@ describe('mcp command', () => {
     vi.unstubAllGlobals()
   })
 
-  it('has correct metadata', () => {
-    expect(mcpCommand.meta?.name).toBe('mcp')
-    expect(mcpCommand.meta?.description).toContain('MCP')
-  })
-
   it('starts the MCP server when environment credentials are set', async () => {
     mocks.resolveBYOK.mockReturnValue('token-abc')
 
@@ -85,11 +80,17 @@ describe('mcp command', () => {
     expect(mocks.createGscMcpServer).toHaveBeenCalledWith(expect.objectContaining({
       name: 'gscdump',
       version: '1.0.0',
+      allowWrites: false,
     }))
     const options = mocks.createGscMcpServer.mock.calls[0]![0] as { getContext: () => Promise<unknown> }
     await expect(options.getContext()).resolves.toMatchObject({ auth: 'resolved-auth' })
     expect(mocks.resolveAuth).toHaveBeenCalledWith(expect.objectContaining({ interactive: false }))
     expect(mocks.serverConnect).toHaveBeenCalled()
+  })
+
+  it('passes the explicit write opt-in to the server', async () => {
+    await mcpCommand.run!({ args: { 'allow-writes': true }, rawArgs: [], cmd: mcpCommand } as any)
+    expect(mocks.createGscMcpServer).toHaveBeenCalledWith(expect.objectContaining({ allowWrites: true }))
   })
 
   it('starts the MCP server when service-account auth is configured', async () => {

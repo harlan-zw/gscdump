@@ -48,7 +48,7 @@ describe('mCP Site list cache', () => {
 
   beforeEach(async () => {
     account.verified = new Set(['sc-domain:example.com'])
-    server = createGscMcpServer({ getAuth: () => 'test-access-token' })
+    server = createGscMcpServer({ getAuth: () => 'test-access-token', allowWrites: true })
     client = new Client({ name: 'site-list-test', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])

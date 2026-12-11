@@ -99,7 +99,7 @@ export const doctorCommandMeta = {
 
 export const mcpCommandMeta = {
   name: 'mcp',
-  description: 'Start MCP server for AI assistants',
+  description: 'Start Google MCP tools in Local mode. Enable write tools with --allow-writes',
 }
 
 export const skillCommandMeta = {

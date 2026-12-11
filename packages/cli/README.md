@@ -16,6 +16,10 @@ npm install -g @gscdump/cli
 - [Command reference](../../docs/gscdump-cli/api/1.commands.md)
 - [AI integration and MCP](../../docs/gscdump-cli/guides/1.start/3.connect-an-agent.md)
 
+`gscdump mcp` excludes Google write tools by default.
+To enable Site changes, sitemap changes, verification changes, and Indexing API notifications, use `gscdump mcp --allow-writes`.
+Live sitemap discovery permits only public network destinations.
+
 ## License
 
 MIT

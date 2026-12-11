@@ -37,10 +37,11 @@ const MCP_RETRIES = 1
  * tools read the config dir and profile of this invocation. Transport events
  * (stdin data) arrive outside the async context that started the server.
  */
-export async function startMcpServer(transport: Transport, runtime: CliRuntime = useCliRuntime()): Promise<McpServer> {
+export async function startMcpServer(transport: Transport, runtime: CliRuntime = useCliRuntime(), options: { allowWrites?: boolean } = {}): Promise<McpServer> {
   const server = createGscMcpServer({
     name: 'gscdump',
     version: VERSION,
+    allowWrites: options.allowWrites,
     getContext: async () => {
       const probe = await probeAuth()
       if (probe === 'hosted')
@@ -66,7 +67,10 @@ export async function startMcpServer(transport: Transport, runtime: CliRuntime =
 
 export const mcpCommand = defineCommand({
   meta: mcpCommandMeta,
-  async run() {
-    await startMcpServer(new StdioServerTransport())
+  args: {
+    'allow-writes': { type: 'boolean', default: false, description: 'Enable Google write tools, including indexing notifications and Site Verification' },
+  },
+  async run({ args }) {
+    await startMcpServer(new StdioServerTransport(), useCliRuntime(), { allowWrites: !!args['allow-writes'] })
   },
 })

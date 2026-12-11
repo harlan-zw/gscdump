@@ -1,6 +1,8 @@
 import type { SitemapReadResult, SitemapWalkOptions } from 'sitemapd'
+import type { FetchDocumentLoaderOptions } from 'sitemapd/fetch'
 import { createSitemapReader, parseRobotsSitemaps } from 'sitemapd'
 import { createFetchDocumentLoader } from 'sitemapd/fetch'
+import { createPublicFetch } from './public-fetch'
 
 const COMMON_PATHS = [
   '/sitemap.xml',
@@ -39,7 +41,7 @@ function publicHttpTarget(url: string): { _tag: 'allow' } | { _tag: 'deny', reas
     : { _tag: 'deny', reason: 'only HTTP(S) sitemap targets are supported' }
 }
 
-function createLiveReader(fetch: typeof globalThis.fetch = globalThis.fetch): ReturnType<typeof createSitemapReader> {
+function createLiveReader(fetch: FetchDocumentLoaderOptions['fetch'] = globalThis.fetch): ReturnType<typeof createSitemapReader> {
   return createSitemapReader({
     loadDocument: createFetchDocumentLoader({ fetch }),
     authorizeTarget: ({ url }) => publicHttpTarget(url),
@@ -80,7 +82,7 @@ export async function loadSitemapUrls(
 
 export async function discoverLiveSitemap(
   input: string,
-  fetch: typeof globalThis.fetch = globalThis.fetch,
+  fetch?: typeof globalThis.fetch,
 ): Promise<DiscoverLiveSitemapResult> {
   let origin: string
   try {
@@ -89,7 +91,8 @@ export async function discoverLiveSitemap(
   catch {
     return { _tag: 'incomplete', failures: [`${input}: invalid site URL`] }
   }
-  const reader = createLiveReader(fetch)
+  const publicFetch = createPublicFetch(fetch)
+  const reader = createLiveReader(publicFetch)
   const failures: string[] = []
   for (const path of COMMON_PATHS) {
     const result = await reader.read(`${origin}${path}`)
@@ -100,8 +103,13 @@ export async function discoverLiveSitemap(
   }
 
   const robotsUrl = `${origin}/robots.txt`
-  const robots = await fetch(robotsUrl, { redirect: 'manual' })
-    .then(async response => response.ok ? response.text() : '')
+  const robots = await publicFetch(robotsUrl, { redirect: 'manual' })
+    .then(async (response) => {
+      if (response.ok)
+        return response.text()
+      await response.body?.cancel('Unused robots.txt response')
+      return ''
+    })
     .catch((error: unknown) => {
       failures.push(`${robotsUrl}: ${error instanceof Error ? error.message : String(error)}`)
       return ''

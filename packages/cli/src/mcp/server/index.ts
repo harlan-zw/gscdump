@@ -50,6 +50,7 @@ import {
 export type CreateGscMcpServerOptions = {
   name?: string
   version?: string
+  allowWrites?: boolean
 } & ({
   getAuth: () => Promise<Auth> | Auth
   getContext?: never
@@ -255,33 +256,37 @@ export function createGscMcpServer(options: CreateGscMcpServerOptions): McpServe
     },
   )
 
-  registerTool(
-    'submit-sitemap',
-    {
-      description: 'Submit a sitemap to Google Search Console',
-      inputSchema: sitemapInput.shape,
-    },
-    async (input) => {
-      const args = await withSite(input)
-      const client = await getClient()
-      await client.sitemaps.submit(args.siteUrl, args.feedpath)
-      return { content: [{ type: 'text', text: JSON.stringify({ success: true }, null, 2) }] }
-    },
-  )
+  if (options.allowWrites) {
+    registerTool(
+      'submit-sitemap',
+      {
+        description: 'Submit a sitemap to Google Search Console',
+        inputSchema: sitemapInput.shape,
+      },
+      async (input) => {
+        const args = await withSite(input)
+        const client = await getClient()
+        await client.sitemaps.submit(args.siteUrl, args.feedpath)
+        return { content: [{ type: 'text', text: JSON.stringify({ success: true }, null, 2) }] }
+      },
+    )
+  }
 
-  registerTool(
-    'delete-sitemap',
-    {
-      description: 'Delete a sitemap from Google Search Console',
-      inputSchema: sitemapInput.shape,
-    },
-    async (input) => {
-      const args = await withSite(input)
-      const client = await getClient()
-      await client.sitemaps.delete(args.siteUrl, args.feedpath)
-      return { content: [{ type: 'text', text: JSON.stringify({ success: true }, null, 2) }] }
-    },
-  )
+  if (options.allowWrites) {
+    registerTool(
+      'delete-sitemap',
+      {
+        description: 'Delete a sitemap from Google Search Console',
+        inputSchema: sitemapInput.shape,
+      },
+      async (input) => {
+        const args = await withSite(input)
+        const client = await getClient()
+        await client.sitemaps.delete(args.siteUrl, args.feedpath)
+        return { content: [{ type: 'text', text: JSON.stringify({ success: true }, null, 2) }] }
+      },
+    )
+  }
 
   registerTool(
     'list-reports',
@@ -383,17 +388,19 @@ export function createGscMcpServer(options: CreateGscMcpServerOptions): McpServe
     },
   )
 
-  registerTool(
-    'request-indexing',
-    {
-      description: 'Send a URL update or removal notification to Google. Acceptance does not confirm indexing or removal.',
-      inputSchema: requestIndexingInput.shape,
-    },
-    async (args) => {
-      const result = await requestIndexing(args, await getContext())
-      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
-    },
-  )
+  if (options.allowWrites) {
+    registerTool(
+      'request-indexing',
+      {
+        description: 'Send a URL update or removal notification to Google. Acceptance does not confirm indexing or removal.',
+        inputSchema: requestIndexingInput.shape,
+      },
+      async (args) => {
+        const result = await requestIndexing(args, await getContext())
+        return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+      },
+    )
+  }
 
   registerTool(
     'get-indexing-status',
@@ -407,17 +414,19 @@ export function createGscMcpServer(options: CreateGscMcpServerOptions): McpServe
     },
   )
 
-  registerTool(
-    'batch-request-indexing',
-    {
-      description: 'Send Google Indexing API notifications for multiple URLs with rate limiting. Acceptance does not confirm indexing.',
-      inputSchema: batchRequestIndexingInput.shape,
-    },
-    async (args) => {
-      const result = await batchRequestIndexing(args, await getContext())
-      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
-    },
-  )
+  if (options.allowWrites) {
+    registerTool(
+      'batch-request-indexing',
+      {
+        description: 'Send Google Indexing API notifications for multiple URLs with rate limiting. Acceptance does not confirm indexing.',
+        inputSchema: batchRequestIndexingInput.shape,
+      },
+      async (args) => {
+        const result = await batchRequestIndexing(args, await getContext())
+        return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+      },
+    )
+  }
 
   registerTool(
     'batch-inspect-urls',
@@ -443,68 +452,76 @@ export function createGscMcpServer(options: CreateGscMcpServerOptions): McpServe
     },
   )
 
-  registerTool(
-    'add-site',
-    {
-      description: 'Register a property in Search Console (unverified). Verify ownership separately.',
-      inputSchema: z.object({ siteUrl: z.string().describe('Property URL (https://example.com/ or sc-domain:example.com)') }).shape,
-    },
-    async ({ siteUrl }) => {
-      const client = await getClient()
-      await addSite(client, siteUrl as string)
-      siteList = undefined
-      return { content: [{ type: 'text', text: JSON.stringify({ siteUrl, status: 'added', verified: false }, null, 2) }] }
-    },
-  )
+  if (options.allowWrites) {
+    registerTool(
+      'add-site',
+      {
+        description: 'Register a property in Search Console (unverified). Verify ownership separately.',
+        inputSchema: z.object({ siteUrl: z.string().describe('Property URL (https://example.com/ or sc-domain:example.com)') }).shape,
+      },
+      async ({ siteUrl }) => {
+        const client = await getClient()
+        await addSite(client, siteUrl as string)
+        siteList = undefined
+        return { content: [{ type: 'text', text: JSON.stringify({ siteUrl, status: 'added', verified: false }, null, 2) }] }
+      },
+    )
+  }
 
-  registerTool(
-    'delete-site',
-    {
-      description: 'Remove a property from Search Console.',
-      inputSchema: z.object({ siteUrl: z.string().describe('Property URL') }).shape,
-    },
-    async ({ siteUrl }) => {
-      const client = await getClient()
-      await deleteSite(client, siteUrl as string)
-      siteList = undefined
-      return { content: [{ type: 'text', text: JSON.stringify({ siteUrl, status: 'deleted' }, null, 2) }] }
-    },
-  )
+  if (options.allowWrites) {
+    registerTool(
+      'delete-site',
+      {
+        description: 'Remove a property from Search Console.',
+        inputSchema: z.object({ siteUrl: z.string().describe('Property URL') }).shape,
+      },
+      async ({ siteUrl }) => {
+        const client = await getClient()
+        await deleteSite(client, siteUrl as string)
+        siteList = undefined
+        return { content: [{ type: 'text', text: JSON.stringify({ siteUrl, status: 'deleted' }, null, 2) }] }
+      },
+    )
+  }
 
   const verificationMethodSchema = z.enum(['META', 'FILE', 'DNS_TXT', 'DNS_CNAME', 'ANALYTICS', 'TAG_MANAGER'])
 
-  registerTool(
-    'get-verification-token',
-    {
-      description: 'Get a verification token to place on the site or in DNS.',
-      inputSchema: z.object({
-        siteUrl: z.string(),
-        method: verificationMethodSchema,
-      }).shape,
-    },
-    async ({ siteUrl, method }) => {
-      const client = await getClient()
-      const result = await getVerificationToken(client, siteUrl as string, method as VerificationMethod)
-      return { content: [{ type: 'text', text: JSON.stringify({ siteUrl, method, token: result.token, site: result.site }, null, 2) }] }
-    },
-  )
+  if (options.allowWrites) {
+    registerTool(
+      'get-verification-token',
+      {
+        description: 'Get a verification token to place on the site or in DNS.',
+        inputSchema: z.object({
+          siteUrl: z.string(),
+          method: verificationMethodSchema,
+        }).shape,
+      },
+      async ({ siteUrl, method }) => {
+        const client = await getClient()
+        const result = await getVerificationToken(client, siteUrl as string, method as VerificationMethod)
+        return { content: [{ type: 'text', text: JSON.stringify({ siteUrl, method, token: result.token, site: result.site }, null, 2) }] }
+      },
+    )
+  }
 
-  registerTool(
-    'verify-site',
-    {
-      description: 'Trigger Google to validate a placed verification token.',
-      inputSchema: z.object({
-        siteUrl: z.string(),
-        method: verificationMethodSchema,
-      }).shape,
-    },
-    async ({ siteUrl, method }) => {
-      const client = await getClient()
-      const resource = await verifySite(client, siteUrl as string, method as VerificationMethod)
-      siteList = undefined
-      return { content: [{ type: 'text', text: JSON.stringify({ siteUrl, method, resource }, null, 2) }] }
-    },
-  )
+  if (options.allowWrites) {
+    registerTool(
+      'verify-site',
+      {
+        description: 'Trigger Google to validate a placed verification token.',
+        inputSchema: z.object({
+          siteUrl: z.string(),
+          method: verificationMethodSchema,
+        }).shape,
+      },
+      async ({ siteUrl, method }) => {
+        const client = await getClient()
+        const resource = await verifySite(client, siteUrl as string, method as VerificationMethod)
+        siteList = undefined
+        return { content: [{ type: 'text', text: JSON.stringify({ siteUrl, method, resource }, null, 2) }] }
+      },
+    )
+  }
 
   registerTool(
     'list-verified-sites',
@@ -532,19 +549,21 @@ export function createGscMcpServer(options: CreateGscMcpServerOptions): McpServe
     },
   )
 
-  registerTool(
-    'unverify-site',
-    {
-      description: 'Drop the calling user\'s verified ownership of a WebResource. Remove the placed token first or Google may re-verify.',
-      inputSchema: z.object({ id: z.string().describe('WebResource id (from list-verified-sites)') }).shape,
-    },
-    async ({ id }) => {
-      const client = await getClient()
-      await unverifySite(client, id as string)
-      siteList = undefined
-      return { content: [{ type: 'text', text: JSON.stringify({ id, status: 'unverified' }, null, 2) }] }
-    },
-  )
+  if (options.allowWrites) {
+    registerTool(
+      'unverify-site',
+      {
+        description: 'Drop the calling user\'s verified ownership of a WebResource. Remove the placed token first or Google may re-verify.',
+        inputSchema: z.object({ id: z.string().describe('WebResource id (from list-verified-sites)') }).shape,
+      },
+      async ({ id }) => {
+        const client = await getClient()
+        await unverifySite(client, id as string)
+        siteList = undefined
+        return { content: [{ type: 'text', text: JSON.stringify({ id, status: 'unverified' }, null, 2) }] }
+      },
+    )
+  }
 
   registerTool(
     'discover-sitemap',

@@ -13,6 +13,7 @@ import { analysisNeeds, analyzerSources, analyzerTables, resolveAnalysisSource }
 import { resolveAuthentication } from '../auth-state'
 import { reportCommandMeta } from '../command-meta'
 import { runHostedReport } from '../hosted-report'
+import { cleanText } from '../render/layout'
 import { renderCliReport } from '../render/report'
 import { terminalOutputOptions } from '../render/terminal'
 import { logger, parseFetchBudget, setJsonOutput } from '../utils'
@@ -135,13 +136,13 @@ function makeReportCommand(report: DefinedReport): CommandDef<any> {
           console.log(JSON.stringify(result, null, 2))
           return
         }
-        console.log(`${report.id}: ${result.site}\n${result.window.start} to ${result.window.end}`)
+        console.log(`${report.id}: ${cleanText(result.site)}\n${cleanText(result.window.start)} to ${cleanText(result.window.end)}`)
         for (const section of result.sections) {
-          console.log(`\n${section.title}${section.dataUnavailable ? ' (unavailable)' : ''}`)
+          console.log(`\n${cleanText(section.title)}${section.dataUnavailable ? ' (unavailable)' : ''}`)
           for (const finding of section.findings)
-            console.log(`${finding.entity.value}: ${Object.entries(finding.metrics).map(([key, value]) => `${key}=${value}`).join(', ')}`)
+            console.log(`${cleanText(finding.entity.value)}: ${Object.entries(finding.metrics).map(([key, value]) => `${cleanText(key)}=${cleanText(value)}`).join(', ')}`)
           if (section.truncated)
-            logger.warn(`${section.id}: ${section.truncated.kept} of ${section.truncated.total} findings returned.`)
+            logger.warn(`${cleanText(section.id)}: ${cleanText(section.truncated.kept)} of ${cleanText(section.truncated.total)} findings returned.`)
         }
         if (result.meta.degraded)
           logger.warn('Report evidence is incomplete. Read section coverage before drawing conclusions.')
