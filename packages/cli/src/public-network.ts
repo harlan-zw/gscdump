@@ -1,5 +1,12 @@
-import { lookup } from 'node:dns/promises'
+import type { LookupAddress, LookupOptions } from 'node:dns'
+import type { IncomingMessage } from 'node:http'
+import type { LookupFunction } from 'node:net'
+import { lookup as lookupHost } from 'node:dns/promises'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import { BlockList, isIP } from 'node:net'
+import { pipeline, Readable } from 'node:stream'
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 
 /** Resolves a host name to every address the system would connect to. */
 export type HostLookup = (hostname: string) => Promise<string[]>
@@ -9,7 +16,7 @@ export type PublicTargetDecision
     | { _tag: 'deny', reason: string }
 
 export const systemHostLookup: HostLookup = async hostname =>
-  (await lookup(hostname, { all: true, verbatim: true })).map(entry => entry.address)
+  (await lookupHost(hostname, { all: true, verbatim: true })).map(entry => entry.address)
 
 // Special-purpose ranges from the IANA IPv4 and IPv6 registries. Loopback,
 // private, shared (CGNAT), link-local (cloud metadata), documentation,
@@ -73,14 +80,19 @@ export function isPublicAddress(address: string): boolean {
   return !NON_PUBLIC.check(address, family === 4 ? 'ipv4' : 'ipv6')
 }
 
+/** Decides whether the CLI may connect to one resolved address. */
+export type AddressPolicy = (address: string) => boolean
+
+export class PublicNetworkError extends Error {
+  override name = 'PublicNetworkError'
+}
+
 /**
- * Allow an HTTP(S) URL only when its host is on the public network. A host
- * name passes only when every address it resolves to is public.
- *
- * This check runs before each request. The request resolves the name again,
- * so a DNS answer that changes between the two lookups is not covered.
+ * Check what is knowable from the URL alone: the protocol, loopback names, and
+ * IP literals. A socket to an IP literal skips DNS lookup, so this check is the
+ * only one for literals. Host names are checked at connect time.
  */
-export async function authorizePublicHttpTarget(url: string, resolveHost: HostLookup = systemHostLookup): Promise<PublicTargetDecision> {
+export function checkPublicHttpUrl(url: string, isAllowedAddress: AddressPolicy = isPublicAddress): PublicTargetDecision {
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -93,22 +105,104 @@ export async function authorizePublicHttpTarget(url: string, resolveHost: HostLo
 
   // WHATWG URL parsing already turns `127.1`, `0x7f.0.0.1`, and `2130706433` into dotted IPv4.
   const host = parsed.hostname.replace(/^\[(.*)\]$/, '$1').toLowerCase()
-  const notPublic = (detail: string): PublicTargetDecision =>
-    ({ _tag: 'deny', reason: `${host} is not on the public network (${detail})` })
   if (host === 'localhost' || host.endsWith('.localhost'))
-    return notPublic('loopback name')
-  if (isIP(host) !== 0)
-    return isPublicAddress(host) ? { _tag: 'allow' } : notPublic(host)
+    return { _tag: 'deny', reason: `${host} is not on the public network (loopback name)` }
+  if (isIP(host) !== 0 && !isAllowedAddress(host))
+    return { _tag: 'deny', reason: `${host} is not on the public network` }
+  return { _tag: 'allow' }
+}
 
-  let addresses: string[]
-  try {
-    addresses = await resolveHost(host)
-  }
-  catch (error) {
-    return { _tag: 'deny', reason: `${host} did not resolve: ${error instanceof Error ? error.message : String(error)}` }
-  }
-  if (addresses.length === 0)
-    return { _tag: 'deny', reason: `${host} did not resolve to any address` }
-  const blocked = addresses.filter(address => !isPublicAddress(address))
-  return blocked.length === 0 ? { _tag: 'allow' } : notPublic(`resolves to ${blocked.join(', ')}`)
+type LookupCallback = (error: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void
+
+/**
+ * A `net` lookup that resolves the host and refuses it when any address is
+ * not allowed. The socket dials only an address this function returned, so
+ * the checked address is the dialed address.
+ */
+export function createPublicLookup(resolveHost: HostLookup, isAllowedAddress: AddressPolicy): LookupFunction {
+  return ((hostname: string, options: LookupOptions, callback: LookupCallback) => {
+    resolveHost(hostname).then((addresses) => {
+      const blocked = addresses.filter(address => !isAllowedAddress(address))
+      const family = typeof options.family === 'number' ? options.family : options.family === 'IPv6' ? 6 : options.family === 'IPv4' ? 4 : 0
+      const usable = addresses.filter(address => family === 0 || isIP(address) === family)
+      if (blocked.length > 0)
+        callback(new PublicNetworkError(`${hostname} is not on the public network (resolves to ${blocked.join(', ')})`), [])
+      else if (usable.length === 0)
+        callback(Object.assign(new Error(`${hostname} did not resolve to a usable address`), { code: 'ENOTFOUND' }), [])
+      else if (options.all)
+        callback(null, usable.map(address => ({ address, family: isIP(address) })))
+      else
+        callback(null, usable[0]!, isIP(usable[0]!))
+    }, (error: unknown) => {
+      callback(error instanceof Error ? error : new Error(String(error)), [])
+    })
+  }) as LookupFunction
+}
+
+/** The response fields the sitemap reader and robots.txt probe use. */
+export interface PublicFetchResponse {
+  ok: boolean
+  status: number
+  statusText: string
+  headers: Pick<Headers, 'get'>
+  body: ReadableStream<Uint8Array> | null
+}
+
+export type PublicFetch = (input: string, init?: { method?: string, headers?: HeadersInit, signal?: AbortSignal | null, redirect?: RequestRedirect }) => Promise<PublicFetchResponse>
+
+/**
+ * Decode a body the server compressed. The request sends no Accept-Encoding,
+ * but some servers compress anyway. `pipeline` passes a response error on to
+ * the decoder, so the reader sees it.
+ */
+function decodeBody(response: IncomingMessage): Readable {
+  const decoder = {
+    'gzip': createGunzip,
+    'x-gzip': createGunzip,
+    'deflate': createInflate,
+    'br': createBrotliDecompress,
+  }[String(response.headers['content-encoding'] ?? '').trim().toLowerCase()]
+  // The error also reaches the reader through the returned stream.
+  return decoder ? pipeline(response, decoder(), () => {}) : response
+}
+
+/**
+ * GET over `node:http` with a public-network policy on every connection. It
+ * never follows redirects: the caller sends each hop back through this check.
+ * Every failure rejects the promise; no response value can throw.
+ */
+export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowedAddress?: AddressPolicy } = {}): PublicFetch {
+  const isAllowedAddress = options.isAllowedAddress ?? isPublicAddress
+  const lookup = createPublicLookup(options.resolveHost ?? systemHostLookup, isAllowedAddress)
+  return (input, init = {}) => new Promise((resolve, reject) => {
+    const target = checkPublicHttpUrl(input, isAllowedAddress)
+    if (target._tag === 'deny') {
+      reject(new PublicNetworkError(target.reason))
+      return
+    }
+    const url = new URL(input)
+    const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
+      method: init.method ?? 'GET',
+      headers: Object.fromEntries(new Headers(init.headers)),
+      lookup,
+      ...(init.signal ? { signal: init.signal } : {}),
+    }, (response) => {
+      const headers = new Headers()
+      for (const [name, value] of Object.entries(response.headers)) {
+        for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value])
+          headers.append(name, item)
+      }
+      const status = response.statusCode ?? 0
+      const body = decodeBody(response)
+      resolve({
+        ok: status >= 200 && status < 300,
+        status,
+        statusText: response.statusMessage ?? '',
+        headers,
+        body: Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>,
+      })
+    })
+    request.on('error', reject)
+    request.end()
+  })
 }

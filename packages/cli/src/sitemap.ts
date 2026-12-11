@@ -1,8 +1,8 @@
 import type { SitemapReadResult, SitemapWalkOptions } from 'sitemapd'
-import type { HostLookup } from './public-network'
+import type { AddressPolicy, HostLookup, PublicFetch } from './public-network'
 import { createSitemapReader, parseRobotsSitemaps } from 'sitemapd'
 import { createFetchDocumentLoader } from 'sitemapd/fetch'
-import { authorizePublicHttpTarget, systemHostLookup } from './public-network'
+import { checkPublicHttpUrl, createPublicFetch, isPublicAddress, systemHostLookup } from './public-network'
 
 const COMMON_PATHS = [
   '/sitemap.xml',
@@ -28,21 +28,27 @@ export type DiscoverLiveSitemapResult
     | { _tag: 'not_found' }
     | { _tag: 'incomplete', failures: string[] }
 
-/** How live sitemap reads reach the network. Tests replace both parts. */
+/**
+ * How live sitemap reads reach the network. The default fetch checks every
+ * connection address against `isAllowedAddress`. Tests replace the parts.
+ */
 export interface LiveSitemapNetwork {
-  fetch: typeof globalThis.fetch
-  lookup: HostLookup
+  fetch: PublicFetch
+  resolveHost: HostLookup
+  isAllowedAddress: AddressPolicy
 }
 
 function liveNetwork(network: Partial<LiveSitemapNetwork>): LiveSitemapNetwork {
-  return { fetch: network.fetch ?? globalThis.fetch, lookup: network.lookup ?? systemHostLookup }
+  const resolveHost = network.resolveHost ?? systemHostLookup
+  const isAllowedAddress = network.isAllowedAddress ?? isPublicAddress
+  return { resolveHost, isAllowedAddress, fetch: network.fetch ?? createPublicFetch({ resolveHost, isAllowedAddress }) }
 }
 
-/** Every request, each redirect and index child included, must reach a public address. */
+/** Every request, each redirect and index child included, goes through the network policy. */
 function createLiveReader(network: LiveSitemapNetwork): ReturnType<typeof createSitemapReader> {
   return createSitemapReader({
     loadDocument: createFetchDocumentLoader({ fetch: network.fetch }),
-    authorizeTarget: ({ url }) => authorizePublicHttpTarget(url, network.lookup),
+    authorizeTarget: ({ url }) => checkPublicHttpUrl(url, network.isAllowedAddress),
   })
 }
 
@@ -91,8 +97,7 @@ export async function discoverLiveSitemap(
   catch {
     return { _tag: 'incomplete', failures: [`${input}: invalid site URL`] }
   }
-  // robots.txt is fetched outside the reader, so the origin is checked here first.
-  const originAccess = await authorizePublicHttpTarget(origin, live.lookup)
+  const originAccess = checkPublicHttpUrl(origin, live.isAllowedAddress)
   if (originAccess._tag === 'deny')
     return { _tag: 'incomplete', failures: [`${origin}: unauthorized: ${originAccess.reason}`] }
   const reader = createLiveReader(live)
@@ -107,7 +112,12 @@ export async function discoverLiveSitemap(
 
   const robotsUrl = `${origin}/robots.txt`
   const robots = await live.fetch(robotsUrl, { redirect: 'manual' })
-    .then(async response => response.ok ? response.text() : '')
+    .then(async (response) => {
+      if (response.ok)
+        return new Response(response.body).text()
+      await response.body?.cancel()
+      return ''
+    })
     .catch((error: unknown) => {
       failures.push(`${robotsUrl}: ${error instanceof Error ? error.message : String(error)}`)
       return ''
