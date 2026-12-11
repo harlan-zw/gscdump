@@ -2,7 +2,7 @@
   "name": "gscdump",
   "type": "module",
   "version": "7.34.0",
-  "description": "Direct Google Search Console and Bing Webmaster clients with typed queries and Indexing Evidence",
+  "description": "Call Google Search Console and Bing Webmaster Tools directly, with typed queries and Indexing Evidence. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
     "email": "harlan@harlanzw.com",
@@ -28,7 +28,6 @@
     "webmaster-tools",
     "query-builder",
     "indexing-api",
-    "keyword-analysis",
     "edge-compatible"
   ],
   "sideEffects": false,

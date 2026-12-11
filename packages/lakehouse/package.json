@@ -2,7 +2,7 @@
   "name": "@gscdump/lakehouse",
   "type": "module",
   "version": "7.34.0",
-  "description": "Dataset-agnostic Iceberg lakehouse layer + dataset registry for R2 Data Catalog producers (ADR-0021).",
+  "description": "Define Iceberg catalogs, schemas, and dataset registries for R2 Data Catalog producers. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
     "email": "harlan@harlanzw.com",

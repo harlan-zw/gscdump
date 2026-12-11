@@ -2,7 +2,7 @@
   "name": "@gscdump/cli",
   "type": "module",
   "version": "7.34.0",
-  "description": "CLI for Google Search Console and Bing with hosted or local authentication, data exports, and an MCP server",
+  "description": "Read Google Search Console and Bing Webmaster Tools data from your terminal, in Local or Hosted mode. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
     "email": "harlan@harlanzw.com",
@@ -21,6 +21,7 @@
   },
   "keywords": [
     "google-search-console",
+    "bing-webmaster-tools",
     "gsc",
     "seo",
     "cli",

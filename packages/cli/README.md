@@ -1,6 +1,6 @@
 # @gscdump/cli
 
-Google Search Console CLI and MCP server.
+Read Google Search Console and Bing Webmaster Tools data from your terminal. The CLI's MCP server reads live Google data only.
 
 Choose [Local or Hosted mode](../../docs/gscdump-cli/guides/1.start/2.choose-access.md) before login. Local mode calls Google with your own credentials: a service account or an OAuth client. Hosted mode opens gscdump.com, saves a CLI session, and reads your hosted record. Explicit `indexing inspect --yes` requests spend URL Inspections through the platform. `sitemaps inspect --engine google` reads one Sitemap live through the platform. It uses Google's API quota, without spending URL Inspections. Bing Sitemap inspection reads dated stored evidence.
 

@@ -2,7 +2,7 @@
   "name": "@gscdump/engine-gsc-api",
   "type": "module",
   "version": "7.34.0",
-  "description": "GSC live-API engine adapter — wraps the Search Analytics REST API as an AnalysisQuerySource for typed analyzer dispatch.",
+  "description": "Use the live Google Search Console API as an AnalysisQuerySource for Analyzers with row plans. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
     "email": "harlan@harlanzw.com",

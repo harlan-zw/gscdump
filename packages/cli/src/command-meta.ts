@@ -60,7 +60,7 @@ export const analyzeCommandMeta = {
 
 export const reportCommandMeta = {
   name: 'report',
-  description: 'Run a Report to find traffic changes, SEO opportunities, and risks',
+  description: 'Run a Report over Search Console data to find traffic changes, opportunities, and risks',
 }
 
 export const authCommandMeta = {
@@ -99,7 +99,7 @@ export const doctorCommandMeta = {
 
 export const mcpCommandMeta = {
   name: 'mcp',
-  description: 'Start MCP server for AI assistants',
+  description: 'Start the MCP server for agents. It reads live Google data and can add Sites and submit or delete Sitemaps',
 }
 
 export const skillCommandMeta = {
