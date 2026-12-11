@@ -29,6 +29,8 @@ describe('hosted generative AI reporting', () => {
     { startDate: '2026-12-01' },
     { limit: 25001 },
     { page: 'ftp://example.com/page' },
+    { page: 'https://user:token@example.com/page?v=video' },
+    { page: 'https://example.com/page?v=video#private' },
   ])('rejects an unsupported report request %o before fetching', async (overrides) => {
     const fetch = vi.fn<typeof globalThis.fetch>()
     const client = createGscdumpV1Client({ apiRoot: '/api/_gscdump', credential: 'user_secret', fetch })

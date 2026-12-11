@@ -61,7 +61,9 @@ export function parsePageRef(value: string): PageRef {
   if (!/^https?:\/\//i.test(value))
     return { path: value }
   const url = URL.parse(value)
-  return url ? { path: toPath(value), url: url.href } : { path: value }
+  if (!url)
+    throw commandLineError('Pass a valid HTTP or HTTPS URL to --page.')
+  return { path: toPath(value), url: `${url.origin}${url.pathname}${url.search}` }
 }
 
 export function parseFilterArg(dim: FilterDim, raw: string): ParsedFilter {

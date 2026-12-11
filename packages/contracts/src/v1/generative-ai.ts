@@ -11,7 +11,12 @@ export const generativeAiReportQueryV1Schema = z.strictObject({
   endDate: z.iso.date(),
   searchType: searchType.optional(),
   dimension: dimension.optional(),
-  page: z.url({ protocol: /^https?$/ }).optional(),
+  page: z.url({ protocol: /^https?$/ }).refine((value) => {
+    if (!URL.canParse(value))
+      return false
+    const url = new URL(value)
+    return !url.username && !url.password && !url.hash
+  }, 'Use a page URL without credentials or a fragment.').optional(),
   limit: z.coerce.number<string | number>().int().min(1).max(25000).optional(),
 }).refine(query => query.startDate <= query.endDate, {
   path: ['endDate'],

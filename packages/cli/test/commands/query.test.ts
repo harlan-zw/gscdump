@@ -313,6 +313,16 @@ describe('query command', () => {
     expect(JSON.parse(consoleOutput[0]!).data[0]).not.toHaveProperty('position')
   })
 
+  it('excludes URL credentials and fragments from an explained live page filter', async () => {
+    await runCommand(queryCommand, {
+      rawArgs: ['--live', '--scope', 'generativeAi', '--explain', '--page', 'https://user:token@example.com/watch?v=video#private'],
+    })
+
+    expect(JSON.parse(consoleOutput[0]!).body.dimensionFilterGroups).toEqual([
+      { filters: [{ dimension: 'page', operator: 'equals', expression: 'https://example.com/watch?v=video' }] },
+    ])
+  })
+
   it.each([
     [['--live', '--dimensions', 'query'], '--dimensions'],
     [['--live', '--query', 'brand'], 'query'],
