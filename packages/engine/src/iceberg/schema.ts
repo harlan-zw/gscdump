@@ -55,6 +55,7 @@ import type {
   PartitionKeyEncoding,
 } from '@gscdump/lakehouse/schema'
 import type { SearchType } from '../storage'
+import { GENERATIVE_AI_TABLES } from '@gscdump/contracts/search-types'
 import { defineIcebergDataset } from '@gscdump/lakehouse'
 import { DEFAULT_PARTITION_KEY_ENCODING } from '@gscdump/lakehouse/schema'
 import { SCHEMAS, TABLE_METADATA } from '../schema'
@@ -83,14 +84,16 @@ function mapColumnType(t: ColumnType): IcebergColumnType {
   }
 }
 
-/** The 9 fact tables that exist as global Iceberg tables. */
-export type IcebergTableName = Extract<
+/** Tables provisioned for the standard Search Analytics capture. */
+export type ClassicIcebergTableName = Extract<
   TableName,
   'pages' | 'queries' | 'countries' | 'page_queries' | 'dates' | 'search_appearance' | 'search_appearance_pages' | 'search_appearance_queries' | 'search_appearance_page_queries'
 >
 
+export type IcebergTableName = ClassicIcebergTableName | typeof GENERATIVE_AI_TABLES[number]
+
 /** The 9 Iceberg table names, in canonical order. */
-export const ICEBERG_TABLES: readonly IcebergTableName[] = [
+export const ICEBERG_TABLES: readonly ClassicIcebergTableName[] = [
   'pages',
   'queries',
   'countries',
@@ -101,6 +104,10 @@ export const ICEBERG_TABLES: readonly IcebergTableName[] = [
   'search_appearance_queries',
   'search_appearance_page_queries',
 ] as const
+
+/** Tables available for optional AI captures. Existing catalogs provision these on demand. */
+export const GENERATIVE_AI_ICEBERG_TABLES = GENERATIVE_AI_TABLES
+const ALL_ICEBERG_TABLES = [...ICEBERG_TABLES, ...GENERATIVE_AI_ICEBERG_TABLES]
 
 /**
  * Stable `search_type` enum → int map for `'int'`-encoded catalogs. Engine-owned
@@ -212,13 +219,13 @@ function gscDatasetDef(table: IcebergTableName, encoding: PartitionKeyEncoding):
 /** `IcebergDataset` instances for every `gsc.*` table, legacy `'string'` encoding. */
 export const GSC_DATASETS_STRING: Record<IcebergTableName, IcebergDataset>
   = Object.fromEntries(
-    ICEBERG_TABLES.map(t => [t, defineIcebergDataset(gscDatasetDef(t, 'string'))] as const),
+    ALL_ICEBERG_TABLES.map(t => [t, defineIcebergDataset(gscDatasetDef(t, 'string'))] as const),
   ) as Record<IcebergTableName, IcebergDataset>
 
 /** `IcebergDataset` instances for every `gsc.*` table, `'int'` encoding (default for new catalogs). */
 export const GSC_DATASETS_INT: Record<IcebergTableName, IcebergDataset>
   = Object.fromEntries(
-    ICEBERG_TABLES.map(t => [t, defineIcebergDataset(gscDatasetDef(t, 'int'))] as const),
+    ALL_ICEBERG_TABLES.map(t => [t, defineIcebergDataset(gscDatasetDef(t, 'int'))] as const),
   ) as Record<IcebergTableName, IcebergDataset>
 
 /**
@@ -246,13 +253,13 @@ export function icebergTableSpec(table: IcebergTableName, encoding: PartitionKey
 /** All Iceberg table specs in legacy `'string'` encoding, keyed by table name. */
 export const ICEBERG_SCHEMAS_STRING: Record<IcebergTableName, IcebergTableSpec>
   = Object.fromEntries(
-    ICEBERG_TABLES.map(t => [t, icebergTableSpec(t, 'string')] as const),
+    ALL_ICEBERG_TABLES.map(t => [t, icebergTableSpec(t, 'string')] as const),
   ) as Record<IcebergTableName, IcebergTableSpec>
 
 /** All Iceberg table specs in `'int'` encoding (INT site_id + INT search_type). */
 export const ICEBERG_SCHEMAS_INT: Record<IcebergTableName, IcebergTableSpec>
   = Object.fromEntries(
-    ICEBERG_TABLES.map(t => [t, icebergTableSpec(t, 'int')] as const),
+    ALL_ICEBERG_TABLES.map(t => [t, icebergTableSpec(t, 'int')] as const),
   ) as Record<IcebergTableName, IcebergTableSpec>
 
 /** All Iceberg table specs for the default new-catalog encoding. */
@@ -263,9 +270,15 @@ export function icebergSchemasFor(encoding: PartitionKeyEncoding = DEFAULT_PARTI
   return encoding === 'int' ? ICEBERG_SCHEMAS_INT : ICEBERG_SCHEMAS_STRING
 }
 
-const ICEBERG_TABLE_SET: ReadonlySet<string> = new Set(ICEBERG_TABLES)
+const CLASSIC_ICEBERG_TABLE_SET: ReadonlySet<string> = new Set(ICEBERG_TABLES)
+const ICEBERG_TABLE_SET: ReadonlySet<string> = new Set(ALL_ICEBERG_TABLES)
 
-/** True when `table` is one of the canonical {@link ICEBERG_TABLES}. */
+/** True for the original Search Console tables in {@link ICEBERG_TABLES}. */
+export function isClassicIcebergTable(table: string): table is ClassicIcebergTableName {
+  return CLASSIC_ICEBERG_TABLE_SET.has(table)
+}
+
+/** True for a classic or generative AI Iceberg table. */
 export function isIcebergTable(table: string): table is IcebergTableName {
   return ICEBERG_TABLE_SET.has(table)
 }
@@ -280,7 +293,7 @@ export function isIcebergTable(table: string): table is IcebergTableName {
 export function assertIcebergTable(table: string): IcebergTableName {
   if (!isIcebergTable(table)) {
     throw new Error(
-      `Unknown Iceberg table '${table}'. Expected one of: ${ICEBERG_TABLES.join(', ')}`,
+      `Unknown Iceberg table '${table}'. Expected one of: ${ALL_ICEBERG_TABLES.join(', ')}`,
     )
   }
   return table

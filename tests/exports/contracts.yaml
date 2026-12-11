@@ -45,6 +45,9 @@
   GENERATIVE_AI_DIMENSIONS: object
   GENERATIVE_AI_FIRST_DATE: string
   GENERATIVE_AI_SEARCH_TYPES: object
+  GENERATIVE_AI_TABLE_DIMENSIONS: object
+  GENERATIVE_AI_TABLES: object
+  generativeAiTableSupportsSearchType: function
   GSC_SEARCH_TYPES: object
   gscAddAndVerifyResponseSchema: object
   gscApiRangeSchema: object
@@ -139,6 +142,7 @@
   inspectionHistoryResponseSchema: object
   inspectionIndexSchema: object
   inspectionRecordRawSchema: object
+  isGenerativeAiTable: function
   legacyHistoryNoticeSchema: object
   lifecycleErrorCodes: object
   lifecycleErrorSchema: object
@@ -280,7 +284,11 @@
   GENERATIVE_AI_DIMENSIONS: object
   GENERATIVE_AI_FIRST_DATE: string
   GENERATIVE_AI_SEARCH_TYPES: object
+  GENERATIVE_AI_TABLE_DIMENSIONS: object
+  GENERATIVE_AI_TABLES: object
+  generativeAiTableSupportsSearchType: function
   GSC_SEARCH_TYPES: object
+  isGenerativeAiTable: function
 ./v1:
   AGENT_REQUEST_HEADERS: object
   agentRequestContextSchema: object
@@ -337,6 +345,8 @@
   GENERATIVE_AI_DIMENSIONS: object
   GENERATIVE_AI_FIRST_DATE: string
   GENERATIVE_AI_SEARCH_TYPES: object
+  generativeAiCoverageDataV1Schema: object
+  generativeAiCoverageQueryV1Schema: object
   generativeAiReportDataV1Schema: object
   generativeAiReportQueryV1Schema: object
   GOOGLE_INDEXING_API_PROJECT_DAILY_DEFAULT: number
@@ -494,6 +504,8 @@
   GENERATIVE_AI_DIMENSIONS: object
   GENERATIVE_AI_FIRST_DATE: string
   GENERATIVE_AI_SEARCH_TYPES: object
+  generativeAiCoverageDataV1Schema: object
+  generativeAiCoverageQueryV1Schema: object
   generativeAiReportDataV1Schema: object
   generativeAiReportQueryV1Schema: object
   GOOGLE_INDEXING_API_PROJECT_DAILY_DEFAULT: number

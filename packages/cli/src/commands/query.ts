@@ -11,7 +11,7 @@ import process from 'node:process'
 import { cancel, isCancel, multiselect, text } from '@clack/prompts'
 import { collectSpans } from '@gscdump/engine/profile'
 import { defineCommand } from 'citty'
-import { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_SEARCH_TYPES } from 'gscdump/contracts'
+import { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_SEARCH_TYPES, isGenerativeAiTable } from 'gscdump/contracts'
 import { getLatestGscDate, toIsoDate } from 'gscdump/dates'
 import { and, between, brandedClassification, country, date as dateCol, device, gsc, hour, page, query as queryCol, resolveToBody, searchAppearance } from 'gscdump/query'
 import { inferDataset, isDatasetResolvable } from 'gscdump/query/plan'
@@ -602,21 +602,29 @@ async function runSqlMode(opts: {
     ...(siteIds ? { siteIds } : {}),
     ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
   })
-  if (opts.mode.kind === 'sql') {
-    // Raw SQL reads the Store only. It stops when no view it names holds data.
-    const tables = referencedTables(opts.mode.sql, allTables())
-    if (tables.length > 0) {
-      const req: RouteRequest = { site, siteHint: opts.site, label: 'query --sql', localCapable: true, liveCapable: false, forceLive: opts.forceLive }
-      const routeState = await readRouteState({ store, site, needs: [], states: [] })
-      const stored = tables.some(table => !views.emptyTables.includes(table))
-      const route = decideRoute(req, { ...routeState, coverage: [{ kind: 'any', tables, stored }] })
-      if (route.kind === 'syncing' || route.kind === 'prompt') {
-        views.close()
-        stopAtRoute(route, req, routeState.auth)
+  try {
+    if (opts.mode.kind === 'sql') {
+      const tables = referencedTables(opts.mode.sql, allTables())
+      if (tables.length > 0) {
+        const emptyAiTables = tables.filter(table => isGenerativeAiTable(table) && views.emptyTables.includes(table))
+        const completed = await Promise.all(emptyAiTables.map(async (table) => {
+          const states = await store.engine.getSyncStates({
+            userId: store.userId,
+            siteId: siteIds?.[0],
+            searchType: opts.searchType,
+            table,
+          })
+          return states.some(state => state.state === 'done') ? table : undefined
+        }))
+        views.emptyTables = views.emptyTables.filter(table => !completed.includes(table))
+        const req: RouteRequest = { site, siteHint: opts.site, label: 'query --sql', localCapable: true, liveCapable: false, forceLive: opts.forceLive }
+        const routeState = await readRouteState({ store, site, needs: [], states: [] })
+        const stored = tables.some(table => !views.emptyTables.includes(table))
+        const route = decideRoute(req, { ...routeState, coverage: [{ kind: 'any', tables, stored }] })
+        if (route.kind === 'syncing' || route.kind === 'prompt')
+          stopAtRoute(route, req, routeState.auth)
       }
     }
-  }
-  try {
     const result = opts.mode.kind === 'schema'
       ? await describeViews(views)
       : await runSql(views, opts.mode.sql)
@@ -644,7 +652,7 @@ async function runSqlMode(opts: {
 
 async function runSql(views: SqlViews, sql: string): Promise<SqlResult & { warnings: string[] }> {
   const warnings = referencedTables(sql, views.emptyTables)
-    .map(table => `No synced data for table ${table}. Run gscdump sync --tables ${table} to fill it.`)
+    .map(table => `No synced data for table ${table}. Run gscdump sync${isGenerativeAiTable(table) ? ' --scope generativeAi' : ''} --tables ${table} to fill it.`)
   for (const warning of warnings)
     logger.warn(warning)
   const result = await views.run(sql).catch((e: Error) => {

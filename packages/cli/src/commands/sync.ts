@@ -14,12 +14,13 @@ import type { SyncRun } from '../sync-run'
 import { randomUUID } from 'node:crypto'
 import process from 'node:process'
 import { searchTypeSupportsQueries } from '@gscdump/contracts'
-import { runGscSearchAppearanceContextSlice, runGscSyncSlice } from '@gscdump/engine-gsc-api'
+import { readGscGenerativeAiDate, runGscSearchAppearanceContextSlice, runGscSyncSlice } from '@gscdump/engine-gsc-api'
 import { createEmptyTypesStore } from '@gscdump/engine/entities'
 import { createRowAccumulator } from '@gscdump/engine/ingest'
 import { DEFAULT_ROLLUPS, rebuildRollups } from '@gscdump/engine/rollups'
 import { defineCommand } from 'citty'
 import { isGscPlatformProperty, resolveSiteInput } from 'gscdump'
+import { GENERATIVE_AI_FIRST_DATE, GENERATIVE_AI_SEARCH_TYPES, GENERATIVE_AI_TABLES, isGenerativeAiTable } from 'gscdump/contracts'
 import { getLatestGscDate, getOldestGscDate, getPstDate, groupIntoRanges } from 'gscdump/dates'
 import { SearchTypes } from 'gscdump/query'
 import { syncCommandMeta } from '../command-meta'
@@ -37,9 +38,9 @@ import { isProcessAlive, readSyncRun, startSyncRun, syncRunStatus } from '../syn
 import { applyOutputMode, clearLine, displayPath, formatAge, logger, OUTPUT_ARGS, parseIntegerOption, parseNameList, progressBar, runWithConcurrency } from '../utils'
 
 const ALL_SEARCH_TYPES = Object.values(SearchTypes) as readonly SearchType[]
+const DEFAULT_TABLES = allTables().filter(table => !isGenerativeAiTable(table))
 // Every table and every search type. Stored empty-type markers skip types
 // with no data, and capability rules skip pairs Google cannot answer.
-const DEFAULT_TABLES: readonly TableName[] = allTables()
 const DEFAULT_TYPES: readonly SearchType[] = ALL_SEARCH_TYPES
 const GSC_ROW_LIMIT = 25_000
 const MAX_SLICE_ROWS = 5_000_000
@@ -263,6 +264,10 @@ async function runOneDate(
   date: string,
   latest: string,
 ): Promise<DateResult> {
+  if (isGenerativeAiTable(table)) {
+    const rows = await readGscGenerativeAiDate({ client, siteUrl, table, searchType, date })
+    return writeDayRows(store, siteUrl, table, searchType, date, rows, date <= latest)
+  }
   if (isSliceTable(table))
     return runSliceDate(store, client, siteUrl, table, searchType, date, latest)
   const apiRows = await fetchDateRows(client, siteUrl, searchType, dims, date)
@@ -378,6 +383,10 @@ const LEDGER_FETCH_OPTIONS: FetchOptions = {
 export const syncCommand = defineCommand({
   meta: syncCommandMeta,
   args: {
+    'scope': {
+      type: 'string',
+      description: 'Sync overall performance or generativeAi performance into the local Store.',
+    },
     'site': {
       type: 'string',
       alias: 's',
@@ -489,8 +498,13 @@ export const syncCommand = defineCommand({
       parseIntegerOption(args['inspect-limit'], '--inspect-limit', 0) ?? DEFAULT_INSPECT_LIMIT,
       INSPECTION_QPD_PER_PROPERTY,
     )
-    const tables = args.tables ? parseNameList(args.tables, allTables(), '--tables') : DEFAULT_TABLES
-    const requestedTypes = args.types ? parseNameList(args.types, ALL_SEARCH_TYPES, '--types') : DEFAULT_TYPES
+    if (args.scope != null && args.scope !== 'overall' && args.scope !== 'generativeAi')
+      throw new Error('Invalid --scope. Use overall or generativeAi.')
+    const generativeAi = args.scope === 'generativeAi'
+    const availableTables = generativeAi ? GENERATIVE_AI_TABLES : DEFAULT_TABLES
+    const availableTypes = generativeAi ? GENERATIVE_AI_SEARCH_TYPES : DEFAULT_TYPES
+    const tables = args.tables ? parseNameList(args.tables, availableTables, '--tables') : availableTables
+    const requestedTypes = args.types ? parseNameList(args.types, availableTypes, '--types') : availableTypes
     if (args.status) {
       const ctx = await createCommandContext()
       const siteUrl = args.site ? await resolveStatusSite(ctx, String(args.site)) : undefined
@@ -501,10 +515,10 @@ export const syncCommand = defineCommand({
     const ctx = await createCommandContext({ needsAuth: true, needsStore: true, fetchOptions: LEDGER_FETCH_OPTIONS, quota: false })
     const store = ctx.store!
     const requestedSites = args['all-sites']
-      ? (await ctx.loadSites()).map(site => site.siteUrl).filter(siteUrl => !isGscPlatformProperty(siteUrl))
+      ? (await ctx.loadSites()).map(site => site.siteUrl).filter(siteUrl => generativeAi || !isGscPlatformProperty(siteUrl))
       : [await ctx.resolveSite(args.site ? String(args.site) : undefined)]
-    if (requestedSites.some(isGscPlatformProperty))
-      throw new Error('Use gscdump query --live to read platform properties.')
+    if (!generativeAi && requestedSites.some(isGscPlatformProperty))
+      throw new Error('Use gscdump sync --scope generativeAi for platform properties.')
 
     // Claim every siteId before any API call. Two Sites can encode to one
     // siteId (http/https, paths). A single Site stops on a collision;
@@ -523,13 +537,14 @@ export const syncCommand = defineCommand({
     }
 
     const latest = getLatestGscDate()
+    const oldest = getOldestGscDate()
     const window = resolveWindow({
       start: args.start ? String(args.start) : undefined,
       end: args.end ? String(args.end) : undefined,
       days,
       full: Boolean(args.full),
       latest,
-      floor: getOldestGscDate(),
+      floor: generativeAi && oldest < GENERATIVE_AI_FIRST_DATE ? GENERATIVE_AI_FIRST_DATE : oldest,
     })
     // --force-types overrides the mode per type in buildSitePlan: only types
     // with an empty marker re-probe in force mode, everything else resumes.
@@ -625,6 +640,8 @@ interface SitePlan {
 
 async function resolveTypes(opts: SiteOptions, dryRun: boolean): Promise<{ types: SearchType[], skippedTypes: SearchType[], emptyTypes: readonly string[] }> {
   const { store, siteUrl, requestedTypes, quiet } = opts
+  if (opts.args.scope === 'generativeAi')
+    return { types: [...requestedTypes], skippedTypes: [], emptyTypes: [] }
   const scope = { userId: store.userId, siteId: store.siteIdFor(siteUrl) }
   const emptyTypesStore = createEmptyTypesStore({ dataSource: store.dataSource })
   let emptyTypesDoc = await emptyTypesStore.load(scope)
@@ -826,7 +843,7 @@ async function syncSite(opts: SiteOptions & { run: SyncRun }): Promise<SiteSyncR
 
   // Only fresh, complete probes can establish emptiness. Skipped dates
   // provide no evidence. Existing rows also rule out a site-wide marker.
-  if (!forceTypes && opts.tables.length > 0 && !control.stop) {
+  if (opts.args.scope !== 'generativeAi' && !forceTypes && opts.tables.length > 0 && !control.stop) {
     const toMark: SearchType[] = []
     for (const type of types) {
       if (EMPTY_TYPE_PROTECTED.includes(type))
@@ -861,7 +878,7 @@ async function syncSite(opts: SiteOptions & { run: SyncRun }): Promise<SiteSyncR
   // Post-sync rollups: rebuild aggregates so the dashboard's cached widgets
   // reflect the sync we just ran. Skipped on --no-rollups, on zero-row syncs
   // (nothing to aggregate), and on full-failure runs (would read stale data).
-  const noRollups = opts.args.rollups === false
+  const noRollups = opts.args.scope === 'generativeAi' || opts.args.rollups === false
   let rollupError: string | undefined
   const anyRowsSynced = Object.values(totals).some(t => t.rows > 0)
   if (!noRollups && anyRowsSynced) {
@@ -901,8 +918,8 @@ async function syncSite(opts: SiteOptions & { run: SyncRun }): Promise<SiteSyncR
     client,
     siteUrl,
     ledger: opts.ledger,
-    sitemaps: opts.args.sitemaps !== false,
-    inspections: opts.args.inspections !== false,
+    sitemaps: opts.args.scope !== 'generativeAi' && opts.args.sitemaps !== false,
+    inspections: opts.args.scope !== 'generativeAi' && opts.args.inspections !== false,
     inspectLimit: opts.inspectLimit,
     quiet,
   })

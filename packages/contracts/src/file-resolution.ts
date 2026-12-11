@@ -16,11 +16,11 @@
  * TYPES ONLY.
  */
 
-import type { GscSearchType } from './search-types'
+import type { GenerativeAiTable, GscSearchType } from './search-types'
 
-/** The 6 Iceberg fact tables — string-typed here to avoid an engine dep. */
+/** Iceberg fact tables that can be resolved for a query. */
 export type FileResolutionTable
-  = 'pages' | 'queries' | 'countries' | 'page_queries' | 'dates' | 'search_appearance' | 'search_appearance_pages' | 'search_appearance_queries' | 'search_appearance_page_queries'
+  = 'pages' | 'queries' | 'countries' | 'page_queries' | 'dates' | 'search_appearance' | 'search_appearance_pages' | 'search_appearance_queries' | 'search_appearance_page_queries' | GenerativeAiTable
 
 /** Request query params for `GET /api/sites/[siteId]/analysis-sources`. */
 export interface FileResolutionRequest {
@@ -30,8 +30,8 @@ export interface FileResolutionRequest {
   end: string
   searchType?: GscSearchType
   /**
-   * Restrict resolution to these tables. Omitted = all 5. The archetype the
-   * caller intends determines which tables it needs.
+   * Restrict resolution to these tables. Request generative AI tables by
+   * name. The default resolves the standard Search Analytics tables.
    */
   tables?: FileResolutionTable[]
   /** Client-derived browser attachment byte ceiling. */

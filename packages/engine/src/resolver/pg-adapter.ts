@@ -5,8 +5,8 @@
  * is absent.
  */
 
-import type { TableName } from '@gscdump/contracts'
 import type { SQL } from 'drizzle-orm'
+import type { LogicalDataset } from 'gscdump/query/plan'
 import type { ResolverAdapter } from './types'
 import { DEFAULT_PARTITION_KEY_ENCODING } from '@gscdump/lakehouse/schema'
 import { sql } from 'drizzle-orm'
@@ -16,7 +16,7 @@ import { pgTable } from 'drizzle-orm/pg-core/table'
 import { drizzleSchema } from '../drizzle-schema'
 import { createResolverAdapter } from './adapter'
 
-export type PgTableKey = TableName
+export type PgTableKey = LogicalDataset
 
 const pgDialect = new PgDialect()
 

@@ -103,7 +103,7 @@ import {
   GSCDUMP_V1_ANALYTICS_DIMENSIONS,
 } from './browser'
 import { fleetSummaryV1DataSchemas, fleetSummaryV1RequestSchema } from './fleet'
-import { generativeAiReportDataV1Schema, generativeAiReportQueryV1Schema } from './generative-ai'
+import { generativeAiCoverageDataV1Schema, generativeAiCoverageQueryV1Schema, generativeAiReportDataV1Schema, generativeAiReportQueryV1Schema } from './generative-ai'
 import { googleSubmissionReceiptV1Schemas, googleSubmitV1Schema, indexingApiGrantUpdateV1Schema, indexingApiGrantV1Schemas, siteIndexingApiGrantV1Schemas } from './google-indexing'
 import {
   defineHttpOperation,
@@ -3078,6 +3078,42 @@ export function createGscdumpV1Protocol() {
                 responseAggregationType: 'byPage',
                 rows: [{ keys: ['https://example.com/guide'], clicks: 2, impressions: 50, ctr: 0.04 }],
               },
+              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
+            },
+          },
+        },
+      }),
+      getSiteGenerativeAiCoverage: defineHttpOperation({
+        ...gscdumpV1OperationRoute('partner.sites.generative_ai.coverage.get'),
+        visibility: 'public',
+        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
+        auth: {
+          credentials: ['user_key', 'partner_key'],
+          scopes: ['analytics:read'],
+          ownership: [
+            { credential: 'user_key', rule: 'authorized_site' },
+            { credential: 'partner_key', rule: 'authorized_site' },
+          ],
+        },
+        request: {
+          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          query: generativeAiCoverageQueryV1Schema,
+          headers: requestHeaders,
+          body: null,
+        },
+        responses: { 200: defineSuccessResponse(defineResponseObject(generativeAiCoverageDataV1Schema.shape), partnerResponseMeta) },
+        errors: generativeAiReportErrors,
+        errorResponse: errorEnvelopeSchemas(generativeAiReportErrors, realtimeSchemas.publicRequestId),
+        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
+        lifecycle: { introduced: '8.3.0' },
+        docs: {
+          summary: 'Get saved generative AI coverage',
+          description: 'Read the inclusive dates captured for each generative AI table and search type. Captured dates can have zero rows.',
+          tags: ['Analytics'],
+          examples: {
+            request: { params: { siteId: 's_01' }, query: { searchType: 'web' } },
+            response: {
+              data: { searchType: 'web', tables: [{ table: 'generative_ai_dates', captures: [{ startDate: '2026-11-01', endDate: '2026-11-30' }] }] },
               meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
             },
           },

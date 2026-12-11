@@ -95,14 +95,14 @@ const cases: readonly TreeShakeCase[] = [
     // Include the optional agent journey and skill response schemas, IndexNow automatic sending and host switch, Submission summaries and outcomes, Bing keyword and Page totals, Fleet summary, and chart annotations.
     // The two Site record export operations include a column manifest and Parquet response.
     // The partner Bing authorization confirm adds its request and result schemas.
-    // The Site generative AI report adds its query and rows schemas.
-    maxBytes: 251_000,
+    // Generative AI reporting includes live rows and saved capture coverage.
+    maxBytes: 253_000,
     allowedImports: ['zod'],
   },
   {
     entry: 'packages/contracts/dist/v1/paths.mjs',
     exportName: 'createGscdumpV1Paths',
-    maxBytes: 14_000,
+    maxBytes: 14_200,
   },
   {
     entry: 'packages/sdk/dist/v1/http.mjs',

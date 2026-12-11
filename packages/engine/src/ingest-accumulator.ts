@@ -4,7 +4,7 @@
 // hook) as callbacks. Hosts compose this with their D1/queue/drizzle wiring.
 
 import type { Grain, Row, TableName } from '@gscdump/contracts'
-import type { GscApiRow, RowAccumulator, RowAccumulatorOptions } from './ingest'
+import type { RowAccumulator, RowAccumulatorOptions } from './ingest'
 import type { SearchType, TenantCtx } from './storage'
 import { createRowAccumulator } from './ingest'
 
@@ -76,7 +76,7 @@ export interface FinalizeResult {
 }
 
 export interface IngestAccumulator {
-  push: (table: TableName, rows: readonly GscApiRow[]) => boolean
+  push: RowAccumulator['push']
   finalize: (opts: FinalizeOptions) => Promise<FinalizeResult>
 }
 

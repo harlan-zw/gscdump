@@ -103,6 +103,18 @@ const FIXTURES: Record<TableName, Row[]> = {
     { url: '/a', hour: 8, date: '2025-01-01', clicks: 2, impressions: 12, sum_position: 18 },
     { url: '/a', hour: 9, date: '2025-01-01', clicks: 1, impressions: 6, sum_position: 9 },
   ],
+  generative_ai_dates: [
+    { date: '2026-11-01', clicks: 8, impressions: 100 },
+  ],
+  generative_ai_pages: [
+    { url: 'https://www.youtube.com/watch?v=video', date: '2026-11-01', clicks: 2, impressions: 9 },
+  ],
+  generative_ai_countries: [
+    { country: 'usa', date: '2026-11-01', clicks: 0, impressions: 3 },
+  ],
+  generative_ai_devices: [
+    { device: 'MOBILE', date: '2026-11-01', clicks: 3, impressions: 24 },
+  ],
 }
 
 describe('hyparquet codec', () => {

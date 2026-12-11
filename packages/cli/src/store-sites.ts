@@ -37,7 +37,7 @@ const siteMapSchema = z.object({
   sites: z.record(z.string(), z.string()),
 })
 
-const SITE_ID_DIR_RE = /^[dh]_[\w.-]+$/
+const SITE_ID_DIR_RE = /^(?:[dh]|sc-creator-profile)_[\w.-]+$/
 
 // A decodeSiteId result that is a clean https origin: no `_`, because a
 // collapsed path or port always leaves one behind. Only then does the

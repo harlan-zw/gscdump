@@ -148,6 +148,7 @@
   createIcebergAppendSink: function
   createIcebergTables: function
   dropIcebergTables: function
+  GENERATIVE_AI_ICEBERG_TABLES: object
   gscDataset: function
   ICEBERG_FIELD_ID_BASE: number
   ICEBERG_PARTITION_COLUMNS: object
@@ -163,6 +164,7 @@
   icebergSortOrderFor: function
   icebergTableSpec: function
   INT_SEARCH_TYPE: object
+  isClassicIcebergTable: function
   isIcebergTable: function
   listIcebergDataFiles: function
   SEARCH_TYPE_INT: object
@@ -279,6 +281,10 @@
   dedupeByNaturalKey: function
   dimensionToColumn: function
   drizzleSchema: object
+  generative_ai_countries: object
+  generative_ai_dates: object
+  generative_ai_devices: object
+  generative_ai_pages: object
   hourly_pages: object
   inferTable: function
   naturalKeyColumns: function

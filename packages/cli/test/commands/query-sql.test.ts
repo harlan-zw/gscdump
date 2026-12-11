@@ -117,6 +117,35 @@ describe('query --sql views', () => {
     expect(result.data).toEqual([{ page: '/x', query_impressions: 20, position: 3 }])
   })
 
+  it('queries synced AI facts without mixing them into overall traffic', async () => {
+    const store = state.store!
+    const date = '2026-11-07'
+    const siteId = store.siteIdFor(SITE_A)
+    await store.engine.writeDay({ userId: store.userId, siteId, table: 'generative_ai_dates', date }, [
+      { date, clicks: 2, impressions: 50 },
+    ])
+
+    const result = await sql(`
+      SELECT date, SUM(clicks)::DOUBLE / SUM(impressions) AS ctr,
+             (SELECT SUM(impressions) FROM pages) AS overall_impressions
+      FROM generative_ai_dates GROUP BY date`)
+    expect(result.data).toEqual([{ date, ctr: 0.04, overall_impressions: 27 }])
+  })
+
+  it('can query a completed AI partition with no Google rows', async () => {
+    const store = state.store!
+    await store.engine.setSyncState({
+      userId: store.userId,
+      siteId: store.siteIdFor(SITE_A),
+      table: 'generative_ai_dates',
+      searchType: 'discover',
+      date: '2026-11-07',
+    }, 'done')
+
+    const result = await sql('SELECT COUNT(*) AS rows FROM generative_ai_dates', '--site', SITE_A, '--type', 'discover')
+    expect(result).toEqual({ total: 1, data: [{ rows: 0 }] })
+  })
+
   it('renders dates as ISO strings', async () => {
     const result = await sql('SELECT DISTINCT date FROM pages')
 

@@ -234,6 +234,29 @@ describe('storageEngine.purgeUrls', () => {
     expect(bySlice.get('discover')!.rowCount).toBe(1)
   })
 
+  it('removes an exact AI page URL from every search type and preserves other origins', async () => {
+    let clock = 1000
+    const { engine } = makeEngine({ now: () => clock })
+    const ctx = { userId: 'u1', siteId: 's1' }
+    const table = 'generative_ai_pages'
+    const date = '2026-11-07'
+    const deleted = 'https://www.youtube.com/watch?v=remove'
+    const otherOrigin = 'https://other.example/watch?v=remove'
+    const otherVideo = 'https://www.youtube.com/watch?v=keep'
+    for (const searchType of ['web', 'discover'] as const) {
+      await engine.writeDay({ ...ctx, table, date, searchType }, [deleted, otherOrigin, otherVideo].map(url => (
+        { date, url, clicks: 1, impressions: 10 }
+      )))
+    }
+
+    clock = 2000
+    expect(await engine.purgeUrls(ctx, [deleted])).toMatchObject({ entriesRewritten: 2, rowsRemoved: 2 })
+    for (const searchType of ['web', 'discover'] as const) {
+      const result = await engine.runSQL({ ctx, searchType, sql: 'SELECT url FROM {{rows}}', fileSets: { rows: { table } } })
+      expect(result.rows.map(row => row.url).sort()).toEqual([otherOrigin, otherVideo])
+    }
+  })
+
   it('empty urls array is a no-op', async () => {
     const { engine, manifestStore } = makeEngine({ now: () => 1000 })
     await engine.writeDay(makeCtx(), [pageRow('/keep', '2026-04-10')])

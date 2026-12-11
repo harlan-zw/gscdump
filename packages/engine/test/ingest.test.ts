@@ -190,6 +190,20 @@ describe('assembleDatesRow', () => {
 })
 
 describe('createRowAccumulator', () => {
+  it.each([
+    ['generative_ai_dates', null, null],
+    ['generative_ai_pages', 'url', 'https://www.youtube.com/watch?v=abc'],
+    ['generative_ai_countries', 'country', 'usa'],
+    ['generative_ai_devices', 'device', 'MOBILE'],
+  ] as const)('captures %s with the exact dimensions and metrics', (table, column, key) => {
+    const date = '2026-11-07'
+    const accumulator = createRowAccumulator()
+    accumulator.push(table, [{ keys: key ? [key, date] : [date], clicks: 2, impressions: 30 }])
+    expect(accumulator.drain().get(table)?.get(date)).toEqual([
+      { date, clicks: 2, impressions: 30, ...(column ? { [column]: key } : {}) },
+    ])
+  })
+
   it('buckets rows by (table, date)', () => {
     const acc = createRowAccumulator()
     acc.push('pages', [

@@ -2,7 +2,7 @@ import type { UserAllowanceNoticeData } from './entitlements'
 import type { FileResolutionResponse } from './file-resolution'
 import type { CoverageStatesPoint, IndexingCapture } from './indexing-coverage'
 import type { AccountNextAction, AccountStatus, PartnerLifecycleSite } from './onboarding'
-import type { GscSearchType } from './search-types'
+import type { GenerativeAiTable, GscSearchType } from './search-types'
 
 export type {
   PartnerLifecycleAccount,
@@ -10,7 +10,7 @@ export type {
   PartnerLifecycleSite,
 } from './onboarding'
 
-export type TableName = 'pages' | 'queries' | 'countries' | 'page_queries' | 'dates' | 'search_appearance' | 'search_appearance_pages' | 'search_appearance_queries' | 'search_appearance_page_queries' | 'hourly_pages'
+export type TableName = 'pages' | 'queries' | 'countries' | 'page_queries' | 'dates' | 'search_appearance' | 'search_appearance_pages' | 'search_appearance_queries' | 'search_appearance_page_queries' | 'hourly_pages' | GenerativeAiTable
 /**
  * Temporal granularity axis. Daily callers (`'day'`, default) read/write rows
  *  keyed by `date`; hourly callers (`'hour'`) read/write rows that additionally

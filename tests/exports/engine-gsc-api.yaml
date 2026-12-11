@@ -4,12 +4,14 @@
   createLiveGscSource: function
   fetchGscDaily: function
   fetchGscTopN: function
+  GenerativeAiRowLimitError: function
   GSC_API_CAPABILITIES: object
   gscSyncFanout: function
   hostPagePattern: function
   ledgerTablesForGscSync: function
   planGscBackfillDates: function
   planGscSyncWork: function
+  readGscGenerativeAiDate: function
   requestAggregation: function
   runGscSearchAppearanceContextSlice: function
   runGscSyncSlice: function

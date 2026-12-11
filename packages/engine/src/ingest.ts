@@ -20,6 +20,7 @@
 //                    `transformGscRow`.
 
 import type { Row, TableName } from './storage'
+import { GENERATIVE_AI_TABLE_DIMENSIONS, isGenerativeAiTable } from '@gscdump/contracts/search-types'
 
 /**
  * Canonical GSC API dimension order per table. Consumers hitting the raw
@@ -44,6 +45,10 @@ export const TABLE_DIMS: Record<TableName, string[]> = {
   // GSC `hourly_all` dataState — keys arrive as `[hour, page]`; the calendar
   // date is derived from the leading hour timestamp at ingest.
   hourly_pages: ['hour', 'page'],
+  generative_ai_dates: ['date'],
+  generative_ai_pages: ['page', 'date'],
+  generative_ai_countries: ['country', 'date'],
+  generative_ai_devices: ['device', 'date'],
 }
 
 export interface GscApiRow {
@@ -54,6 +59,8 @@ export interface GscApiRow {
   ctr?: number
   position: number
 }
+
+type GscIngestRow = Omit<GscApiRow, 'position'> & { position?: number }
 
 export interface IngestOptions {
   /** Date for one-day `searchAppearance` total queries, whose keys omit date. */
@@ -160,7 +167,7 @@ export function toSumPosition(apiPosition: number, impressions: number): number 
  */
 export function transformGscRow(
   table: TableName,
-  apiRow: GscApiRow,
+  apiRow: GscIngestRow,
   options: IngestOptions = {},
 ): { date: string, row: Row } | null {
   const keys = apiRow.keys
@@ -169,6 +176,16 @@ export function transformGscRow(
 
   const clicks = apiRow.clicks || 0
   const impressions = apiRow.impressions || 0
+  if (isGenerativeAiTable(table)) {
+    const dimension = GENERATIVE_AI_TABLE_DIMENSIONS[table]
+    const column = dimension === 'page' ? 'url' : dimension
+    const date = keys.at(-1)
+    const key = keys[0]
+    if (!date || !key || keys.length !== (dimension === 'date' ? 1 : 2))
+      return null
+    return { date, row: { date, clicks, impressions, ...(dimension === 'date' ? {} : { [column]: key }) } }
+  }
+
   const sum_position = toSumPosition(apiRow.position || 0, impressions)
 
   if (table === 'pages') {
@@ -341,7 +358,7 @@ export interface RowAccumulator {
    * the batch pushed total row count past `maxRows`; subsequent pushes
    * become no-ops until `drain()` is called.
    */
-  push: (table: TableName, rows: readonly GscApiRow[]) => boolean
+  push: (table: TableName, rows: readonly GscIngestRow[]) => boolean
   /**
    * Consume accumulated rows, grouped by `table → date → rows`. Resets
    * internal state; subsequent pushes behave as on a fresh accumulator.
