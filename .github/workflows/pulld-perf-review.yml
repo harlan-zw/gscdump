@@ -21,10 +21,6 @@ on:
           - optimize
           - regression
 
-concurrency:
-  group: pulld-perf-review-${{ github.event_name == 'workflow_run' && 'regression' || inputs.mode || 'optimize' }}
-  cancel-in-progress: false
-
 permissions:
   id-token: write
   contents: write
@@ -34,7 +30,10 @@ permissions:
 
 jobs:
   perf-review:
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') }}
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    concurrency:
+      group: pulld-perf-review
+      cancel-in-progress: false
     uses: harlan-zw/pulld/.github/workflows/automations.yml@v0
     secrets:
       PULLD_APP_PRIVATE_KEY: ${{ secrets.PULLD_APP_PRIVATE_KEY }}
