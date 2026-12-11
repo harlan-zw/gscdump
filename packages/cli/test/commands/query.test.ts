@@ -296,15 +296,20 @@ describe('query command', () => {
 
   it('queries generative AI on the exact platform property without inventing position', async () => {
     const siteUrl = 'sc-creator-profile:youtube.com/channel/UCExample'
+    const pageUrl = 'https://www.youtube.com/watch?v=video'
     mocks.resolveSite.mockResolvedValue(siteUrl)
     mocks.rawQuery.mockResolvedValueOnce({
-      rows: [{ keys: ['https://www.youtube.com/watch?v=video'], clicks: 2, impressions: 50, ctr: 0.04 }],
+      rows: [{ keys: [pageUrl], clicks: 2, impressions: 50, ctr: 0.04 }],
     }).mockResolvedValueOnce({})
 
-    await runCommand(queryCommand, { rawArgs: ['--live', '--scope', 'generativeAi', '--site', siteUrl, '--quiet'] })
+    await runCommand(queryCommand, { rawArgs: ['--live', '--scope', 'generativeAi', '--site', siteUrl, '--page', pageUrl, '--quiet'] })
 
-    expect(mocks.rawQuery).toHaveBeenCalledWith(siteUrl, expect.objectContaining({ scope: 'generativeAi', dimensions: ['page'] }))
-    expect(JSON.parse(consoleOutput[0]!)).toMatchObject({ data: [{ page: 'https://www.youtube.com/watch?v=video', clicks: 2, impressions: 50, ctr: 0.04 }] })
+    expect(mocks.rawQuery).toHaveBeenCalledWith(siteUrl, expect.objectContaining({
+      scope: 'generativeAi',
+      dimensions: ['page'],
+      dimensionFilterGroups: [{ filters: [{ dimension: 'page', operator: 'equals', expression: pageUrl }] }],
+    }))
+    expect(JSON.parse(consoleOutput[0]!)).toMatchObject({ data: [{ page: pageUrl, clicks: 2, impressions: 50, ctr: 0.04 }] })
     expect(JSON.parse(consoleOutput[0]!).data[0]).not.toHaveProperty('position')
   })
 
