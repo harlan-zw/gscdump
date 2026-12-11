@@ -5,6 +5,7 @@ import { VERSION } from './utils'
 
 export const DEFAULT_PAPERCUT_BASE_URL = 'https://gscdump.com'
 export const PAPERCUT_PATH = '/api/cli/papercuts'
+const CLI_PAPERCUT_ROUTE = '/cli/papercuts'
 const REQUEST_TIMEOUT_MS = 10_000
 
 export const papercutBodySchema = cliPapercutBodySchema
@@ -39,7 +40,10 @@ export function buildPapercutBody(input: { command: unknown, comment: unknown, a
 }
 
 export function resolvePapercutUrl(environment: Record<string, string | undefined>): string {
-  const base = (environment.GSCDUMP_API_URL || DEFAULT_PAPERCUT_BASE_URL).replace(/\/+$/, '')
+  const apiRoot = environment.GSCDUMP_API_ROOT?.trim().replace(/\/+$/, '')
+  if (apiRoot)
+    return `${apiRoot}${CLI_PAPERCUT_ROUTE}`
+  const base = (environment.GSCDUMP_API_URL?.trim() || DEFAULT_PAPERCUT_BASE_URL).replace(/\/+$/, '').replace(/\/api$/, '')
   return `${base}${PAPERCUT_PATH}`
 }
 

@@ -107,6 +107,11 @@ export const skillCommandMeta = {
   description: 'Install the packaged coding agent skill',
 }
 
+export const feedbackCommandMeta = {
+  name: 'feedback',
+  description: 'Report a CLI problem or improvement to gscdump.com (alias of papercut)',
+}
+
 export const papercutCommandMeta = {
   name: 'papercut',
   description: 'Report a CLI problem to gscdump.com (anonymous, sanitized)',
