@@ -354,6 +354,8 @@ export const sitemapChangesCompletenessSchema = z.discriminatedUnion('_tag', [
     scannedUrls: z.number().int().nonnegative(),
     reasons: z.array(sitemapChangesTruncationReasonSchema).min(1),
     historyAvailableFrom: z.number().int().nonnegative().optional(),
+    /** The scan hit its wall-clock budget. Reasons still name what the result lacks. */
+    timed_out: z.literal(true).optional(),
     limits: z.object({
       scannedUrls: z.number().int().positive(),
       added: z.number().int().positive(),

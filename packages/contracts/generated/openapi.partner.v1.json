@@ -37166,6 +37166,10 @@
                                   "maximum": 9007199254740991,
                                   "minimum": 0,
                                   "type": "integer"
+                                },
+                                "timed_out": {
+                                  "const": true,
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
