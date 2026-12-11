@@ -16110,7 +16110,7 @@
     },
     "/api/partner/v1/sites/{siteId}/indexing/bing/authorization": {
       "post": {
-        "description": "Returns a Microsoft authorize URL valid until `expiresAt`. Send a gscdump.com path or allowed origin as `returnUrl`. Other origins get `400 invalid_request` with `return-url-not-allowed`. Use the Site owner's user credential. A server-held partner credential should send `browserChallenge`, the unpadded base64url SHA-256 of a fresh random verifier saved in the starting browser's session. The return URL must then use the partner's allowed origin, or the request fails with `partner-return-url-required`. The browser returns with `bing=confirm&handoff=<code>`. Confirm spends that handoff and saves the grant. Without a challenge, the callback completes directly and returns `bing=connected`, `bing=verification-required`, or `bing=error&reason=<reason>`. A later release will require the challenge. Since 7.36.0, the plain callback returns `account-mismatch` if the new grant would drop a linked Site.",
+        "description": "Returns a Microsoft authorize URL valid until `expiresAt`. Send a gscdump.com path or allowed origin as `returnUrl`. Other origins get `400 invalid_request` with `return-url-not-allowed`. Use the Site owner's user credential. A server-held partner credential should send `browserChallenge`, the unpadded base64url SHA-256 of a fresh cryptographically random verifier saved in the starting browser's session for this authorization. The return URL must then use the partner's allowed origin, or the request fails with `partner-return-url-required`. The browser returns with `bing=confirm&handoff=<code>`. Confirm spends that handoff and saves the grant. Without a challenge, the callback completes directly and returns `bing=connected`, `bing=verification-required`, or `bing=error&reason=<reason>`. A later release will require the challenge. Since 7.36.0, the plain callback returns `account-mismatch` if the new grant would drop a linked Site.",
         "operationId": "partner.sites.indexing.bing.authorization.create",
         "parameters": [
           {
@@ -16325,7 +16325,7 @@
     },
     "/api/partner/v1/sites/{siteId}/indexing/bing/authorization/confirm": {
       "post": {
-        "description": "Send the returned `handoff` and the `browserVerifier` from the starting browser's session. Delete the verifier when you send it. A handoff expires after 5 minutes. `handoff-invalid` covers unknown, spent, expired, or mismatched handoffs. Only the Site owner's server-held partner credential can confirm. Other callers receive `403 forbidden` with `partner-credential-required`. `linked` includes the new Site state. `failed` says if a new authorization can help. Since 7.36.0, send `reportAccountMismatch: true` to get `account-mismatch` with `retryable: false` when the new grant would drop a linked Site. The existing grant stays active. Older clients receive `sites-forbidden` for this refusal. To switch accounts, the owner disconnects Bing first.",
+        "description": "Send the returned `handoff` and the `browserVerifier` from the starting browser's session. Confirm only from the session the browser returned to. Delete its verifier when you send it. A handoff expires 5 minutes after the browser returns. `handoff-invalid` covers unknown, spent, expired, or mismatched handoffs. Only the Site owner's server-held partner credential can confirm. Other callers receive `403 forbidden` with `partner-credential-required`. `linked` includes the new Site state. `failed` says if a new authorization can help. Since 7.36.0, send `reportAccountMismatch: true` to get `account-mismatch` with `retryable: false` when the new grant would drop a linked Site. The existing grant stays active. Older clients receive `sites-forbidden` for this refusal. To switch accounts, the owner disconnects Bing first.",
         "operationId": "partner.sites.indexing.bing.authorization.confirm",
         "parameters": [
           {
@@ -16386,7 +16386,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "oneOf": [
+                      "anyOf": [
                         {
                           "additionalProperties": false,
                           "properties": {
@@ -17169,7 +17169,6 @@
                             "reason": {
                               "enum": [
                                 "handoff-invalid",
-                                "account-mismatch",
                                 "access-denied",
                                 "grant-rejected",
                                 "oauth-client-rejected",
@@ -17183,6 +17182,29 @@
                               "type": "string"
                             },
                             "retryable": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "reason",
+                            "retryable"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "_tag": {
+                              "const": "failed",
+                              "type": "string"
+                            },
+                            "reason": {
+                              "const": "account-mismatch",
+                              "type": "string"
+                            },
+                            "retryable": {
+                              "const": false,
                               "type": "boolean"
                             }
                           },

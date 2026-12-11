@@ -162,6 +162,9 @@ describe('bing link, authorization, and Sitemap submit v1', () => {
     const response = { data: { _tag: 'failed', reason: 'account-mismatch', retryable: false }, meta }
     expect(operation.responses[200].producer.parse(response)).toEqual(response)
     expect(operation.responses[200].client.parse(response)).toEqual(response)
+    const retryable = { ...response, data: { ...response.data, retryable: true } }
+    expect(operation.responses[200].producer.safeParse(retryable).success).toBe(false)
+    expect(operation.responses[200].client.safeParse(retryable).success).toBe(false)
   })
 
   it('accepts only an http or https Sitemap URL and names the submitted URL', () => {

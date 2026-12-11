@@ -310,7 +310,6 @@ const confirmFailedResult = defineResponseObject({
   _tag: z.literal('failed'),
   reason: z.enum([
     'handoff-invalid',
-    'account-mismatch',
     'access-denied',
     'grant-rejected',
     'oauth-client-rejected',
@@ -324,6 +323,12 @@ const confirmFailedResult = defineResponseObject({
   retryable: z.boolean(),
 })
 
+const confirmAccountMismatch = defineResponseObject({
+  _tag: z.literal('failed'),
+  reason: z.literal('account-mismatch'),
+  retryable: z.literal(false),
+})
+
 /**
  * `partner.sites.indexing.bing.authorization.confirm`. `linked` carries the
  * Site's new state. `failed` with `handoff-invalid` covers an unknown, spent,
@@ -334,8 +339,8 @@ const confirmFailedResult = defineResponseObject({
  * connected. Earlier clients receive `sites-forbidden` for the same refusal.
  */
 export const bingAuthorizationConfirmResultV1Schemas = {
-  producer: z.discriminatedUnion('_tag', [linkedResult.producer, confirmFailedResult.producer]),
-  client: z.discriminatedUnion('_tag', [linkedResult.client, confirmFailedResult.client]),
+  producer: z.union([linkedResult.producer, confirmFailedResult.producer, confirmAccountMismatch.producer]),
+  client: z.union([linkedResult.client, confirmFailedResult.client, confirmAccountMismatch.client]),
 }
 
 export const bingAuthorizationV1Schemas = defineResponseObject({
