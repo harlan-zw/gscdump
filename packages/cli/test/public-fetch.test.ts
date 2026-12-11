@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net'
 import { createServer } from 'node:http'
-import { gzipSync } from 'node:zlib'
+import { createServer as createTcpServer } from 'node:net'
+import { deflateRawSync, deflateSync, gzipSync } from 'node:zlib'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createPublicFetch, PublicNetworkError } from '../src/public-network'
 import { discoverLiveSitemap, loadSitemapUrls } from '../src/sitemap'
@@ -139,5 +140,38 @@ describe('public fetch connect-time policy', () => {
     const response = await createPublicFetch(network)(`${origin('site.test')}/`)
     await response.body?.cancel()
     expect(lastHeaders).toMatchObject({ 'accept': '*/*', 'accept-encoding': 'gzip, deflate, br', 'user-agent': expect.stringContaining('gscdump') })
+  })
+
+  it('rejects a protocol upgrade instead of waiting for a response', async () => {
+    const raw = createTcpServer(socket => socket.once('data', () => socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: other\r\n\r\n')))
+    await new Promise<void>(resolve => raw.listen(0, ALLOWED, resolve))
+    try {
+      const fetch = createPublicFetch({ ...network, idleTimeoutMs: 10_000 })
+      await expect(fetch(`http://site.test:${(raw.address() as AddressInfo).port}/`)).rejects.toThrow('101')
+    }
+    finally {
+      raw.close()
+    }
+  }, 3_000)
+
+  it('times out a host name that never resolves', async () => {
+    const fetch = createPublicFetch({ ...network, resolveHost: () => new Promise(() => {}), idleTimeoutMs: 50 })
+    await expect(fetch(`${origin('site.test')}/`)).rejects.toMatchObject({ name: 'TimeoutError' })
+  }, 3_000)
+
+  it.each([
+    ['deflate', (text: string) => deflateSync(text)],
+    ['deflate', (text: string) => deflateRawSync(text)],
+    ['deflate, gzip', (text: string) => gzipSync(deflateSync(text))],
+    ['gzip, identity', (text: string) => gzipSync(text)],
+  ])('decodes a %s body', async (encoding, encode) => {
+    routes['/'] = res => res.writeHead(200, { 'content-encoding': encoding }).end(encode('Sitemap: https://site.test/a.xml'))
+    const response = await createPublicFetch(network)(`${origin('site.test')}/`)
+    await expect(new Response(response.body).text()).resolves.toBe('Sitemap: https://site.test/a.xml')
+  })
+
+  it('rejects a content encoding it cannot decode', async () => {
+    routes['/'] = res => res.writeHead(200, { 'content-encoding': 'zstd' }).end('x')
+    await expect(createPublicFetch(network)(`${origin('site.test')}/`)).rejects.toThrow('zstd')
   })
 })

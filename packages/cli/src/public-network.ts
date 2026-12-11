@@ -1,13 +1,14 @@
 import type { LookupAddress, LookupOptions } from 'node:dns'
 import type { IncomingMessage } from 'node:http'
 import type { LookupFunction } from 'node:net'
+import { Buffer } from 'node:buffer'
 import { lookup as lookupHost } from 'node:dns/promises'
 import { Agent as HttpAgent, request as httpRequest } from 'node:http'
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https'
 import { BlockList, isIP } from 'node:net'
 import process from 'node:process'
-import { pipeline, Readable } from 'node:stream'
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
+import { pipeline, Readable, Transform } from 'node:stream'
+import { createBrotliDecompress, createGunzip, createInflate, createInflateRaw } from 'node:zlib'
 
 /** Resolves a host name to every address the system would connect to. */
 export type HostLookup = (hostname: string) => Promise<string[]>
@@ -155,19 +156,65 @@ export interface PublicFetchResponse {
 export type PublicFetch = (input: string, init?: { method?: string, headers?: HeadersInit, signal?: AbortSignal | null, redirect?: RequestRedirect }) => Promise<PublicFetchResponse>
 
 /**
- * Decode a body the server compressed. The request sends no Accept-Encoding,
- * but some servers compress anyway. `pipeline` passes a response error on to
- * the decoder, so the reader sees it.
+ * HTTP `deflate` is zlib-wrapped, but some servers send raw deflate. Pick the
+ * decoder from the first two bytes: a zlib header has compression method 8
+ * and a 16-bit value divisible by 31.
+ */
+function createDeflateDecoder(): Transform {
+  let inner: Transform | undefined
+  let head = Buffer.alloc(0)
+  const start = (self: Transform, chunk: Buffer): Transform => {
+    const zlib = chunk.length >= 2 && (chunk[0]! & 0x0F) === 8 && ((chunk[0]! << 8) | chunk[1]!) % 31 === 0
+    const decoder = zlib ? createInflate() : createInflateRaw()
+    decoder.on('data', (data: Buffer) => self.push(data))
+    decoder.on('error', error => self.destroy(error))
+    return decoder
+  }
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      if (!inner) {
+        head = Buffer.concat([head, chunk])
+        if (head.length < 2)
+          return callback()
+        inner = start(this, head)
+        chunk = head
+      }
+      inner.write(chunk, () => callback())
+    },
+    flush(callback) {
+      inner ??= start(this, head)
+      inner.once('end', () => callback())
+      if (!inner.writableEnded && head.length < 2 && head.length > 0)
+        inner.write(head)
+      inner.end()
+    },
+  })
+}
+
+const DECODERS: Record<string, () => Transform> = {
+  'gzip': createGunzip,
+  'x-gzip': createGunzip,
+  'deflate': createDeflateDecoder,
+  'br': createBrotliDecompress,
+}
+
+/**
+ * Undo each content coding, last applied first. An unknown coding throws, so
+ * the reader never parses bytes it cannot decode. `pipeline` passes a
+ * response error on to the decoders, so the reader sees it.
  */
 function decodeBody(response: IncomingMessage): Readable {
-  const decoder = {
-    'gzip': createGunzip,
-    'x-gzip': createGunzip,
-    'deflate': createInflate,
-    'br': createBrotliDecompress,
-  }[String(response.headers['content-encoding'] ?? '').trim().toLowerCase()]
-  // The error also reaches the reader through the returned stream.
-  return decoder ? pipeline(response, decoder(), () => {}) : response
+  const codings = String(response.headers['content-encoding'] ?? '')
+    .split(',')
+    .map(coding => coding.trim().toLowerCase())
+    .filter(coding => coding !== '' && coding !== 'identity')
+  const decoders = codings.reverse().map((coding) => {
+    const create = DECODERS[coding]
+    if (!create)
+      throw new Error(`Unsupported content encoding: ${coding}`)
+    return create()
+  })
+  return decoders.length === 0 ? response : pipeline([response, ...decoders], () => {}) as unknown as Readable
 }
 
 /** Idle time on a connection before the request fails, in milliseconds. */
@@ -231,8 +278,21 @@ export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowed
         reject(error)
       }
     })
-    // An idle socket, before or during the body, ends the request. sitemapd maps `TimeoutError` to its `timeout` code.
+    // The socket timer starts only after connect, so a separate deadline
+    // covers DNS and connect. sitemapd maps `TimeoutError` to its `timeout` code.
+    const connectDeadline = setTimeout(() => request.destroy(timeoutError(input, idleTimeoutMs)), idleTimeoutMs)
+    request.once('response', () => clearTimeout(connectDeadline))
     request.setTimeout(idleTimeoutMs, () => request.destroy(timeoutError(input, idleTimeoutMs)))
+    // A 101 detaches the socket from the request and emits no response.
+    request.once('upgrade', (response, socket) => {
+      socket.destroy()
+      reject(new Error(`${input} answered ${response.statusCode} ${response.statusMessage ?? ''}`.trim()))
+    })
+    // Any close before a response settles the promise. After a response, `reject` does nothing.
+    request.once('close', () => {
+      clearTimeout(connectDeadline)
+      reject(new Error(`${input} closed before a response`))
+    })
     request.on('error', reject)
     request.end()
   })
