@@ -4,6 +4,7 @@
   createLiveGscSource: function
   fetchGscDaily: function
   fetchGscTopN: function
+  GenerativeAiRowLimitError: function
   GSC_API_CAPABILITIES: object
   gscSyncFanout: function
   hostPagePattern: function

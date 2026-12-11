@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_SEARCH_TYPES } from '../search-types'
+import { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_SEARCH_TYPES, GENERATIVE_AI_TABLES } from '../search-types'
 
 export { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_FIRST_DATE, GENERATIVE_AI_SEARCH_TYPES } from '../search-types'
 
@@ -43,3 +43,26 @@ export const generativeAiReportDataV1Schema = z.strictObject({
 
 export type GenerativeAiReportQueryV1 = z.output<typeof generativeAiReportQueryV1Schema>
 export type GenerativeAiReportDataV1 = z.output<typeof generativeAiReportDataV1Schema>
+
+const capturedDates = z.strictObject({
+  startDate: z.iso.date(),
+  endDate: z.iso.date(),
+}).refine(range => range.startDate <= range.endDate, {
+  path: ['endDate'],
+  message: 'End date must be on or after start date.',
+})
+
+export const generativeAiCoverageQueryV1Schema = z.strictObject({
+  searchType: searchType.default('web'),
+})
+
+export const generativeAiCoverageDataV1Schema = z.strictObject({
+  searchType,
+  tables: z.array(z.strictObject({
+    table: z.enum(GENERATIVE_AI_TABLES),
+    captures: z.array(capturedDates),
+  })),
+})
+
+export type GenerativeAiCoverageQueryV1 = z.output<typeof generativeAiCoverageQueryV1Schema>
+export type GenerativeAiCoverageDataV1 = z.output<typeof generativeAiCoverageDataV1Schema>

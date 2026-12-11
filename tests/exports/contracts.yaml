@@ -345,6 +345,8 @@
   GENERATIVE_AI_DIMENSIONS: object
   GENERATIVE_AI_FIRST_DATE: string
   GENERATIVE_AI_SEARCH_TYPES: object
+  generativeAiCoverageDataV1Schema: object
+  generativeAiCoverageQueryV1Schema: object
   generativeAiReportDataV1Schema: object
   generativeAiReportQueryV1Schema: object
   GOOGLE_INDEXING_API_PROJECT_DAILY_DEFAULT: number
@@ -502,6 +504,8 @@
   GENERATIVE_AI_DIMENSIONS: object
   GENERATIVE_AI_FIRST_DATE: string
   GENERATIVE_AI_SEARCH_TYPES: object
+  generativeAiCoverageDataV1Schema: object
+  generativeAiCoverageQueryV1Schema: object
   generativeAiReportDataV1Schema: object
   generativeAiReportQueryV1Schema: object
   GOOGLE_INDEXING_API_PROJECT_DAILY_DEFAULT: number

@@ -19,6 +19,13 @@ export interface ReadGscGenerativeAiDateOptions {
 const GSC_PAGE_SIZE = 25_000
 const MAX_DAY_ROWS = 500_000
 
+export class GenerativeAiRowLimitError extends RangeError {
+  constructor(table: GenerativeAiTable, date: string, limit: number) {
+    super(`${table} ${date} exceeds the limit of ${limit} rows for one day.`)
+    this.name = 'GenerativeAiRowLimitError'
+  }
+}
+
 /** Read one finalized day. Only a terminal empty page completes the partition. */
 export async function readGscGenerativeAiDate(options: ReadGscGenerativeAiDateOptions): Promise<Row[]> {
   const { client, siteUrl, searchType, table, date, registeredHost, signal } = options
@@ -58,7 +65,7 @@ export async function readGscGenerativeAiDate(options: ReadGscGenerativeAiDateOp
       return [...rows.values()]
     startRow += batch.length
     if (startRow > maxRows)
-      throw new RangeError(`${table} ${date} exceeds the limit of ${maxRows} rows for one day.`)
+      throw new GenerativeAiRowLimitError(table, date, maxRows)
 
     for (const item of batch) {
       const keys = item.keys

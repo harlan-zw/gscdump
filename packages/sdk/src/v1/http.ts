@@ -852,6 +852,7 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
     queryKeywordSparklines: (input, executeOptions) => execute('partner.sites.keyword.sparklines.query' satisfies MethodId<'queryKeywordSparklines'>, input, executeOptions),
     getQueryTrend: (input, executeOptions) => execute('partner.sites.query.trend.get' satisfies MethodId<'getQueryTrend'>, input, executeOptions),
     getSiteGenerativeAiReport: (input, executeOptions) => execute('partner.sites.generative_ai.get' satisfies MethodId<'getSiteGenerativeAiReport'>, input, executeOptions),
+    getSiteGenerativeAiCoverage: (input, executeOptions) => execute('partner.sites.generative_ai.coverage.get' satisfies MethodId<'getSiteGenerativeAiCoverage'>, input, executeOptions),
     getPageTrend: (input, executeOptions) => execute('partner.sites.page.trend.get' satisfies MethodId<'getPageTrend'>, input, executeOptions),
     getContentVelocity: (input, executeOptions) => execute('partner.sites.content.velocity.get' satisfies MethodId<'getContentVelocity'>, input, executeOptions),
     getCtrCurve: (input, executeOptions) => execute('partner.sites.ctr.curve.get' satisfies MethodId<'getCtrCurve'>, input, executeOptions),

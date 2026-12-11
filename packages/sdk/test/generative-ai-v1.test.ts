@@ -5,6 +5,23 @@ const params = { siteId: 's_example' }
 const query = { startDate: '2026-11-01', endDate: '2026-11-30', searchType: 'web' as const, dimension: 'page' as const }
 
 describe('hosted generative AI reporting', () => {
+  it('reads the captured dates of each table independently', async () => {
+    const data = {
+      searchType: 'web',
+      tables: [
+        { table: 'generative_ai_dates', captures: [{ startDate: '2026-11-01', endDate: '2026-11-30' }] },
+        { table: 'generative_ai_pages', captures: [] },
+      ],
+    }
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
+      expect(String(url)).toContain('/partner/v1/sites/s_example/generative-ai/coverage')
+      return Response.json({ data, meta: { requestId: 'req_test', surface: 'partner', version: '1.0' } })
+    })
+    const client = createGscdumpV1Client({ apiRoot: '/api/_gscdump', credential: 'user_secret', fetch })
+
+    await expect(client.getSiteGenerativeAiCoverage({ params, query: { searchType: 'web' } })).resolves.toMatchObject({ data })
+  })
+
   it('returns Google metrics without average position', async () => {
     const data = {
       ...query,

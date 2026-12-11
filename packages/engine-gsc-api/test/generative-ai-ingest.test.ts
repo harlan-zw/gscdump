@@ -1,5 +1,5 @@
 import type { GoogleSearchConsoleClient } from 'gscdump/client'
-import { readGscGenerativeAiDate } from '@gscdump/engine-gsc-api'
+import { GenerativeAiRowLimitError, readGscGenerativeAiDate } from '@gscdump/engine-gsc-api'
 import { describe, expect, it, vi } from 'vitest'
 
 const date = '2026-11-07'
@@ -43,5 +43,13 @@ describe('generative AI ingestion', () => {
     await expect(readGscGenerativeAiDate({ client, siteUrl, searchType: 'web', date, table: 'generative_ai_dates' }))
       .rejects
       .toThrow(/2026-11-07/)
+  })
+
+  it('distinguishes a day over the row limit from a completed capture', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ keys: [date], clicks: 1, impressions: 5 }] })
+    const client = { searchAnalytics: { query } } as unknown as GoogleSearchConsoleClient
+    await expect(readGscGenerativeAiDate({ client, siteUrl, searchType: 'web', date, table: 'generative_ai_dates', maxRows: 1 }))
+      .rejects
+      .toBeInstanceOf(GenerativeAiRowLimitError)
   })
 })
