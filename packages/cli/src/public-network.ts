@@ -270,7 +270,8 @@ export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowed
           status,
           statusText: response.statusMessage ?? '',
           headers,
-          body: Readable.toWeb(decodeBody(response)) as unknown as ReadableStream<Uint8Array>,
+          // Only a success body is read. Redirect and error bodies pass through undecoded.
+          body: Readable.toWeb(status >= 200 && status < 300 ? decodeBody(response) : response) as unknown as ReadableStream<Uint8Array>,
         })
       }
       catch (error) {

@@ -174,4 +174,10 @@ describe('public fetch connect-time policy', () => {
     routes['/'] = res => res.writeHead(200, { 'content-encoding': 'zstd' }).end('x')
     await expect(createPublicFetch(network)(`${origin('site.test')}/`)).rejects.toThrow('zstd')
   })
+
+  it('follows a redirect whose unused body has an unknown encoding', async () => {
+    routes['/sitemap.xml'] = res => res.writeHead(302, { 'location': '/real.xml', 'content-encoding': 'zstd' }).end('x')
+    routes['/real.xml'] = res => res.writeHead(200, { 'content-type': 'application/xml' }).end(urlset(`${origin('site.test')}/a`))
+    await expect(loadSitemapUrls(`${origin('site.test')}/sitemap.xml`, {}, network)).resolves.toMatchObject({ _tag: 'ok', value: { urls: [`${origin('site.test')}/a`] } })
+  })
 })

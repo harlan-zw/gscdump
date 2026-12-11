@@ -65,6 +65,23 @@ export async function startMcpServer(transport: Transport, runtime: CliRuntime =
   return server
 }
 
+/**
+ * Read `--allow-writes` strictly. The parser treats `--allow-writes false`
+ * as the flag plus a stray argument, and `--allow-writes=0` as true. Both
+ * would enable writes, so `mcp` refuses stray arguments and any value other
+ * than `true` or `false`.
+ */
+function resolveAllowWrites(args: { '_'?: unknown[], 'allow-writes'?: unknown }, rawArgs: string[]): boolean {
+  if ((args._ ?? []).length > 0)
+    throw new Error(`gscdump mcp takes no arguments. Remove ${JSON.stringify(String(args._![0]))}, or use --allow-writes or --no-allow-writes.`)
+  for (const arg of rawArgs) {
+    const value = /^--allow-writes=(.*)$/.exec(arg)?.[1]
+    if (value !== undefined && value !== 'true' && value !== 'false')
+      throw new Error(`gscdump mcp accepts --allow-writes, --allow-writes=true, or --allow-writes=false. It got ${JSON.stringify(arg)}.`)
+  }
+  return args['allow-writes'] === true
+}
+
 export const mcpCommand = defineCommand({
   meta: mcpCommandMeta,
   args: {
@@ -74,7 +91,7 @@ export const mcpCommand = defineCommand({
       description: 'Register tools that add, delete, or verify Sites, submit or delete Sitemaps, and send Indexing API notifications',
     },
   },
-  async run({ args }) {
-    await startMcpServer(new StdioServerTransport(), useCliRuntime(), { allowWrites: args['allow-writes'] === true })
+  async run({ args, rawArgs }) {
+    await startMcpServer(new StdioServerTransport(), useCliRuntime(), { allowWrites: resolveAllowWrites(args, rawArgs) })
   },
 })
