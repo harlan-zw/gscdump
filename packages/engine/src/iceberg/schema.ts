@@ -270,9 +270,15 @@ export function icebergSchemasFor(encoding: PartitionKeyEncoding = DEFAULT_PARTI
   return encoding === 'int' ? ICEBERG_SCHEMAS_INT : ICEBERG_SCHEMAS_STRING
 }
 
+const CLASSIC_ICEBERG_TABLE_SET: ReadonlySet<string> = new Set(ICEBERG_TABLES)
 const ICEBERG_TABLE_SET: ReadonlySet<string> = new Set(ALL_ICEBERG_TABLES)
 
-/** True when `table` is one of the canonical {@link ICEBERG_TABLES}. */
+/** True for the original Search Console tables in {@link ICEBERG_TABLES}. */
+export function isClassicIcebergTable(table: string): table is ClassicIcebergTableName {
+  return CLASSIC_ICEBERG_TABLE_SET.has(table)
+}
+
+/** True for a classic or generative AI Iceberg table. */
 export function isIcebergTable(table: string): table is IcebergTableName {
   return ICEBERG_TABLE_SET.has(table)
 }

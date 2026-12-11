@@ -18,7 +18,7 @@ import {
   sitemapNextActions,
   sitemapStatuses,
 } from './onboarding'
-import { GSC_SEARCH_TYPES } from './search-types'
+import { GENERATIVE_AI_TABLES, GSC_SEARCH_TYPES } from './search-types'
 import {
   CANONICAL_WEBHOOK_EVENTS,
   WEBHOOK_CONTRACT_VERSION,
@@ -1227,7 +1227,7 @@ export const gscdumpAnalysisSourcesResponseSchema = z.object({
   snapshotVersion: z.string(),
   generatedAt: z.string(),
   tables: z.array(z.object({
-    table: z.enum(['pages', 'queries', 'countries', 'page_queries', 'dates', 'search_appearance', 'search_appearance_pages', 'search_appearance_queries', 'search_appearance_page_queries']),
+    table: z.enum(['pages', 'queries', 'countries', 'page_queries', 'dates', 'search_appearance', 'search_appearance_pages', 'search_appearance_queries', 'search_appearance_page_queries', ...GENERATIVE_AI_TABLES]),
     mode: z.enum(['browser', 'server']),
     files: z.array(z.object({
       url: z.string(),

@@ -46,6 +46,7 @@ export {
   icebergSchemasFor,
   icebergTableSpec,
   INT_SEARCH_TYPE,
+  isClassicIcebergTable,
   isIcebergTable,
   SEARCH_TYPE_INT,
 } from './schema'

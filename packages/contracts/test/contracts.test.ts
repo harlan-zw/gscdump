@@ -133,6 +133,20 @@ describe('@gscdump/contracts', () => {
     })).toMatchObject({ file: { contentHash: 'query-dim-1' } })
   })
 
+  it('accepts a generative AI table in single and bulk source manifests', () => {
+    const source: FileResolutionResponse = {
+      ...analysisSourcesResponse,
+      tables: [{ ...analysisSourcesResponse.tables[0]!, table: 'generative_ai_dates' }],
+    }
+    expect(partnerEndpointSchemas.getAnalysisSources.response.parse(source)).toEqual(source)
+    expect(analyticsSurfaceSchemas.analyticsBulkSources.response.parse({
+      generatedAt: source.generatedAt,
+      siteCount: 1,
+      maxSites: 20,
+      results: { site_1: source },
+    }).results.site_1).toEqual(source)
+  })
+
   it('exposes focused hosted contract subpaths', () => {
     expect(partnerSurfaceRoutes.users.register).toBe(partnerRoutes.users.register)
     expect(partnerSurfaceSchemas.registerSite).toBe(partnerEndpointSchemas.registerSite)
