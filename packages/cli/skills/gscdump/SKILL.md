@@ -316,6 +316,7 @@ A routing stop also has `siteUrl`. `STORE_RANGE_NOT_COVERED` adds `missingDates`
 
 `gscdump login`, `gscdump logout`, and `gscdump status` are top-level aliases of
 the matching `auth` subcommands.
+`gscdump feedback` and `gscdump feedback submit` are aliases of `gscdump papercut`.
 The local `gscdump mcp` server has no Bing tools. Use `gscdump bing` commands through this skill.
 Hosted MCP reads Bing for Sites linked to Bing, with `list-bing-sites`, `get-bing-data`, and `get-bing-totals`.
 `gscdump mcp` starts without authentication. Its Google tools then return an error with the command to run.
@@ -432,6 +433,8 @@ gscdump papercut --command "report triage" --agent "Claude Code" \
   --comment "Agent report by Claude Code. Expected --target-kind in --help. Received an unknown flag error. Used --explain to find the flag." \
   --yes --json
 ```
+
+`gscdump feedback` and `gscdump feedback submit` accept the same flags.
 
 - Use your real agent name. Start the comment with an agent disclosure.
 - Include what you ran, what you expected, what happened, and any workaround.

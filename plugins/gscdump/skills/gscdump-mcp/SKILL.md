@@ -64,7 +64,22 @@ Read saved `Indexing Evidence` first; saved reads spend no URL Inspection allowa
 2. Add `includeIndexing: true` or `includeTrajectory: true` when the Fleet question needs that context.
 3. Interactive dashboard: call `open-explorer`. Omit `siteUrl` for Fleet overview, or pass `siteUrl`, `tab` (`"overview"`, `"pages"`, `"queries"`, `"indexing"`), `period`, and `comparison`.
 
-## 6. Guardrails and evidence honesty
+## 6. Report tool issues and workflow outcomes
+
+OAuth connections require the `feedback:write` scope for both reporting tools. Respect any user instruction that forbids reporting.
+
+1. **`submit-feedback`:** Call once per distinct tool problem, unexpected failure, confusing output, or useful workaround, then continue the user's task.
+   - Required fields: `operation` (tool or operation name), `comment` (expected behavior, actual behavior, and workaround), and `agent` (your agent or client name).
+   - Optional fields: `intent` (`"bug"` default, or `"improvement"`), `requestId`, `parentRequestId`, `workflowId`, `origin`, `product`, `surface` (`cli`, `mcp`, `api`, `skill`, or `browser`), `skillDigest`, and `skillVersion`.
+   - Returns `{ id, status }`. Save the receipt ID and continue. Rate limit: 10 reports per hour.
+2. **`record-agent-outcome`:** Call once when a workflow finishes to record declared task quality. This records an explicit agent claim, never verified proof.
+   - Required fields: `eventId`, `workflowId`, `surface`, `operation`, `step` (`setup`, `read`, `diagnose`, `fix`, `verify`, or `complete`), and `outcome` (`success`, `failure`, `blocked`, or `cancelled`).
+   - Optional fields: `product` (default `"gscdump"`), `quality` (`useful`, `unusable`, `incorrect`, or `unknown`), `semanticFlags` (`empty`, `unavailable`, `refused`, `provisional`, `partial`, `stale`, or `truncated`), `rowCount`, `durationMs`, `errorCode`, `requestId`, `parentRequestId`, `cliVersion`, `skillDigest`, and `skillVersion`.
+   - Returns `{ id, evidenceClass, duplicate }`. Reuse `eventId` only with identical fields to deduplicate; reusing `eventId` with different fields returns a conflict error.
+3. **Sanitize every report:** Never include secrets, tokens, cookies, emails, private URLs, prompts, raw arguments, or customer rows. Use placeholder arguments and opaque IDs.
+4. **Never retry uncertain reports:** If reporting fails, mention the failure and continue the user's task. Never retry an uncertain submission.
+
+## 7. Guardrails and evidence honesty
 
 - **Search Console lag:** State Google Search Console's 2 to 3 day delay whenever recent dates affect the answer.
 - **Sync boundaries:** Check `syncStatus`, `oldestDateSynced`, and `newestDateSynced` in metadata. Never estimate past synced dates or treat unsynced days as zero traffic.
@@ -73,4 +88,7 @@ Read saved `Indexing Evidence` first; saved reads spend no URL Inspection allowa
   - `connect-site` (`sites:connect`): connects one exact host in gscdump and starts Backfill; never writes to Google.
   - `manage-annotations` (`annotations:write`): creates, updates, or deletes custom chart annotations; use `list-annotations` for reads.
   - `submit-indexnow` (`indexnow:write`): sends up to 100 changed URLs on the Site host to IndexNow (Bing and Yandex; never Google). Call only when the user asks, with a unique `idempotencyKey`.
-- **No silent retries:** Never retry an uncertain `submit-indexnow` call or an `inspect-url` unknown outcome without asking the user.
+- **Sanitized reporting writes:** Only send sanitized metadata with no secrets, emails, private URLs, prompts, or customer rows, and respect user reporting restrictions:
+  - `submit-feedback` (`feedback:write`): sends one sanitized bug report or improvement (10 reports per hour).
+  - `record-agent-outcome` (`feedback:write`): records one declared workflow outcome and quality rating.
+- **No silent retries:** Never retry an uncertain `submit-indexnow`, `submit-feedback`, or `record-agent-outcome` call, or an `inspect-url` unknown outcome without asking the user.

@@ -8,6 +8,7 @@ import {
   doctorCommandMeta,
   dumpCommandMeta,
   entitiesCommandMeta,
+  feedbackCommandMeta,
   fleetCommandMeta,
   indexingCommandMeta,
   initCommandMeta,
@@ -263,6 +264,10 @@ export const CLI_SUBCOMMANDS = {
   skill: shallowCommand(
     skillCommandMeta,
     () => import('./commands/skill').then(module => module.skillCommand),
+  ),
+  feedback: shallowCommand(
+    feedbackCommandMeta,
+    () => import('./commands/papercut').then(module => module.feedbackCommand),
   ),
   papercut: shallowCommand(
     papercutCommandMeta,

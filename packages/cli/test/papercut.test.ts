@@ -52,9 +52,16 @@ describe('buildPapercutBody', () => {
 })
 
 describe('resolvePapercutUrl', () => {
-  it('defaults to gscdump.com and honours GSCDUMP_API_URL without a doubled slash', () => {
+  it('defaults to gscdump.com and honours GSCDUMP_API_ROOT and GSCDUMP_API_URL without a doubled slash', () => {
     expect(resolvePapercutUrl({})).toBe('https://gscdump.com/api/cli/papercuts')
+    expect(resolvePapercutUrl({ GSCDUMP_API_ROOT: 'https://staging.gscdump.com/api' })).toBe('https://staging.gscdump.com/api/cli/papercuts')
+    expect(resolvePapercutUrl({ GSCDUMP_API_ROOT: 'https://staging.gscdump.com/api/' })).toBe('https://staging.gscdump.com/api/cli/papercuts')
     expect(resolvePapercutUrl({ GSCDUMP_API_URL: 'http://localhost:3000/' })).toBe('http://localhost:3000/api/cli/papercuts')
+    expect(resolvePapercutUrl({ GSCDUMP_API_URL: 'http://localhost:3000/api/' })).toBe('http://localhost:3000/api/cli/papercuts')
+    expect(resolvePapercutUrl({
+      GSCDUMP_API_ROOT: 'https://staging.gscdump.com/api',
+      GSCDUMP_API_URL: 'http://localhost:3000',
+    })).toBe('https://staging.gscdump.com/api/cli/papercuts')
   })
 })
 
