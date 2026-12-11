@@ -108,6 +108,10 @@ describe('mcp command', () => {
     [['--allow-writes', 'false']],
     [['--allow-writes=0']],
     [['--allow-writes=no']],
+    [['--allowWrites=0']],
+    [['--allowWrites=no']],
+    [['--no-allow-writes=true']],
+    [['--no-allowWrites=false']],
     [['extra']],
   ])('refuses ambiguous MCP arguments %j before it starts', async (rawArgs) => {
     mocks.resolveBYOK.mockReturnValue('token-abc')
@@ -120,6 +124,8 @@ describe('mcp command', () => {
     [['--allow-writes=true'], true],
     [['--allow-writes=false'], false],
     [['--no-allow-writes'], false],
+    [['--allowWrites'], true],
+    [['--allowWrites=false'], false],
     [[], false],
   ])('reads %j as allowWrites %s', async (rawArgs, allowWrites) => {
     mocks.resolveBYOK.mockReturnValue('token-abc')

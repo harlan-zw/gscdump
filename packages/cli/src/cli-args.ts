@@ -45,6 +45,13 @@ export async function checkCliArgs(command: CommandDef, rawArgs: string[], path 
     }
     if (option.type === 'string' && (token.value === undefined || (!token.inlineValue && token.value.startsWith('-'))))
       return `${token.rawName} requires a value. Use ${token.rawName}=VALUE.`
+    // citty reads any inline value except `false` as true, so `--flag=0` would enable it.
+    if (option.type === 'boolean' && token.inlineValue) {
+      if (token.name.startsWith('no-'))
+        return `${token.rawName} takes no value. Run ${path} --help.`
+      if (token.value !== 'true' && token.value !== 'false')
+        return `${token.rawName} takes no value or =true or =false. It got ${JSON.stringify(token.value)}.`
+    }
   }
   if (hasSubCommands && positional?.kind === 'positional') {
     let selected = subCommands[positional.value]

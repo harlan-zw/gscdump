@@ -39,4 +39,21 @@ describe('global CLI flags', () => {
     expect(await runCli({ rawArgs, environment: {} })).toBe(1)
     expect(errors.join('\n')).toMatch(/requires a value/)
   })
+
+  it.each([
+    ['query', '--quiet=0'],
+    ['query', '--quiet=no'],
+    ['query', '--no-quiet=true'],
+  ])('rejects a boolean flag with a value other than true or false: %j', async (...rawArgs) => {
+    const errors: string[] = []
+    vi.spyOn(console, 'error').mockImplementation((...args) => errors.push(args.map(String).join(' ')))
+    expect(await runCli({ rawArgs, environment: {} })).toBe(1)
+    expect(errors.join('\n')).toMatch(/takes no value/)
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('accepts an explicit true or false on a boolean flag', async () => {
+    await runCli({ rawArgs: ['query', '--quiet=false'], environment: {} })
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ args: expect.objectContaining({ quiet: false }) }))
+  })
 })

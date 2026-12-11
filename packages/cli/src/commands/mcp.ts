@@ -67,17 +67,21 @@ export async function startMcpServer(transport: Transport, runtime: CliRuntime =
 
 /**
  * Read `--allow-writes` strictly. The parser treats `--allow-writes false`
- * as the flag plus a stray argument, and `--allow-writes=0` as true. Both
- * would enable writes, so `mcp` refuses stray arguments and any value other
- * than `true` or `false`.
+ * as the flag plus a stray argument, and reads `--allow-writes=0` or
+ * `--allowWrites=no` as true. Each would enable writes, so `mcp` refuses stray
+ * arguments and any inline value other than `true` or `false`, in every
+ * spelling the parser accepts.
  */
 function resolveAllowWrites(args: { '_'?: unknown[], 'allow-writes'?: unknown }, rawArgs: string[]): boolean {
   if ((args._ ?? []).length > 0)
     throw new Error(`gscdump mcp takes no arguments. Remove ${JSON.stringify(String(args._![0]))}, or use --allow-writes or --no-allow-writes.`)
   for (const arg of rawArgs) {
-    const value = /^--allow-writes=(.*)$/.exec(arg)?.[1]
-    if (value !== undefined && value !== 'true' && value !== 'false')
-      throw new Error(`gscdump mcp accepts --allow-writes, --allow-writes=true, or --allow-writes=false. It got ${JSON.stringify(arg)}.`)
+    const match = /^--(no-)?([^=]+)(=.*)?$/.exec(arg)
+    const name = match?.[2]?.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)
+    if (name !== 'allow-writes' || match?.[3] === undefined)
+      continue
+    if (match[1] || (match[3] !== '=true' && match[3] !== '=false'))
+      throw new Error(`gscdump mcp accepts --allow-writes, --allow-writes=true, --allow-writes=false, or --no-allow-writes. It got ${JSON.stringify(arg)}.`)
   }
   return args['allow-writes'] === true
 }
