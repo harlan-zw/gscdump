@@ -1,7 +1,7 @@
 {
   "name": "@gscdump/cloudflare",
   "type": "module",
-  "version": "8.4.0",
+  "version": "8.4.1",
   "description": "Run server-tail queries and deduplicate concurrent requests on Cloudflare Workers. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
