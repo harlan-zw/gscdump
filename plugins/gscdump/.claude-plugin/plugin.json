@@ -2,7 +2,7 @@
   "name": "gscdump",
   "displayName": "gscdump",
   "version": "0.2.1",
-  "description": "Google Search Console data for your agents. Unofficial: gscdump is not affiliated with Google. Start free. Open-source engine (MIT).",
+  "description": "Google Search Console data for agents. Unofficial: gscdump is not affiliated with Google. Start free. Open-source engine (MIT).",
   "author": {
     "name": "Harlan Wilton",
     "url": "https://gscdump.com"
