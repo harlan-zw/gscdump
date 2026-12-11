@@ -2,7 +2,7 @@ import type { SitemapReadResult, SitemapWalkOptions } from 'sitemapd'
 import type { AddressPolicy, HostLookup, PublicFetch } from './public-network'
 import { createSitemapReader, parseRobotsSitemaps } from 'sitemapd'
 import { createFetchDocumentLoader } from 'sitemapd/fetch'
-import { checkPublicHttpUrl, createPublicFetch, isPublicAddress, systemHostLookup } from './public-network'
+import { checkPublicHttpUrl, createPublicFetch, isPublicAddress, redactCredentials, systemHostLookup } from './public-network'
 
 const COMMON_PATHS = [
   '/sitemap.xml',
@@ -61,8 +61,30 @@ function createLiveReader(network: LiveSitemapNetwork): ReturnType<typeof create
 
 function readFailure(result: Exclude<SitemapReadResult, { _tag: 'ok' }>): string {
   if (result._tag === 'not_found')
-    return `${result.url}: HTTP ${result.status}`
-  return `${result.url}: ${result.code ?? result.reason}: ${result.detail}`
+    return redactCredentials(`${result.url}: HTTP ${result.status}`)
+  return redactCredentials(`${result.url}: ${result.code ?? result.reason}: ${result.detail}`)
+}
+
+/** Google reads the first 500 KiB of robots.txt. Read a little more and ignore the rest. */
+export const ROBOTS_MAX_BYTES = 512 * 1024
+
+async function readCappedText(body: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<string> {
+  if (!body)
+    return ''
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  let read = 0
+  while (read < maxBytes) {
+    const { done, value } = await reader.read()
+    if (done)
+      return text + decoder.decode()
+    const chunk = value.subarray(0, maxBytes - read)
+    read += chunk.length
+    text += decoder.decode(chunk, { stream: true })
+  }
+  await reader.cancel('robots.txt size cap reached')
+  return text + decoder.decode()
 }
 
 export async function loadSitemapUrls(
@@ -102,7 +124,7 @@ export async function discoverLiveSitemap(
     origin = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`).origin
   }
   catch {
-    return { _tag: 'incomplete', failures: [`${input}: invalid site URL`] }
+    return { _tag: 'incomplete', failures: [redactCredentials(`${input}: invalid site URL`)] }
   }
   const originAccess = checkPublicHttpUrl(origin, live.isAllowedAddress)
   if (originAccess._tag === 'deny')
@@ -121,12 +143,12 @@ export async function discoverLiveSitemap(
   const robots = await live.fetch(robotsUrl, { redirect: 'manual' })
     .then(async (response) => {
       if (response.ok)
-        return new Response(response.body).text()
+        return readCappedText(response.body, ROBOTS_MAX_BYTES)
       await response.body?.cancel()
       return ''
     })
     .catch((error: unknown) => {
-      failures.push(`${robotsUrl}: ${error instanceof Error ? error.message : String(error)}`)
+      failures.push(redactCredentials(`${robotsUrl}: ${error instanceof Error ? error.message : String(error)}`))
       return ''
     })
   for (const reference of parseRobotsSitemaps(robots, robotsUrl)) {

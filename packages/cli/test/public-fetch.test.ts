@@ -155,7 +155,7 @@ describe('public fetch connect-time policy', () => {
   }, 3_000)
 
   it('times out a host name that never resolves', async () => {
-    const fetch = createPublicFetch({ ...network, resolveHost: () => new Promise(() => {}), idleTimeoutMs: 50 })
+    const fetch = createPublicFetch({ ...network, resolveHost: () => new Promise(() => {}), deadlineMs: 50 })
     await expect(fetch(`${origin('site.test')}/`)).rejects.toMatchObject({ name: 'TimeoutError' })
   }, 3_000)
 
@@ -180,4 +180,14 @@ describe('public fetch connect-time policy', () => {
     routes['/real.xml'] = res => res.writeHead(200, { 'content-type': 'application/xml' }).end(urlset(`${origin('site.test')}/a`))
     await expect(loadSitemapUrls(`${origin('site.test')}/sitemap.xml`, {}, network)).resolves.toMatchObject({ _tag: 'ok', value: { urls: [`${origin('site.test')}/a`] } })
   })
+
+  it('fails a body that never finishes once the whole-request deadline passes', async () => {
+    routes['/drip'] = (res) => {
+      res.writeHead(200)
+      const timer = setInterval(() => res.write('x'), 10)
+      res.on('close', () => clearInterval(timer))
+    }
+    const response = await createPublicFetch({ ...network, idleTimeoutMs: 5_000, deadlineMs: 150 })(`${origin('site.test')}/drip`)
+    await expect(new Response(response.body).text()).rejects.toMatchObject({ name: 'TimeoutError' })
+  }, 3_000)
 })

@@ -1,5 +1,5 @@
 import type { LookupAddress, LookupOptions } from 'node:dns'
-import type { IncomingMessage } from 'node:http'
+import type { ClientRequest, IncomingMessage } from 'node:http'
 import type { LookupFunction } from 'node:net'
 import { Buffer } from 'node:buffer'
 import { lookup as lookupHost } from 'node:dns/promises'
@@ -38,6 +38,8 @@ for (const [network, prefix] of [
   ['198.18.0.0', 15],
   ['198.51.100.0', 24],
   ['203.0.113.0', 24],
+  // Azure WireServer and its instance metadata host.
+  ['168.63.129.16', 32],
   ['224.0.0.0', 4],
   ['240.0.0.0', 4],
 ] as const)
@@ -51,12 +53,17 @@ for (const [network, prefix] of [
   ['2001::', 23],
   ['2001:db8::', 32],
   ['2002::', 16],
+  ['3fff::', 20],
   ['fc00::', 7],
   ['fe80::', 10],
   ['fec0::', 10],
   ['ff00::', 8],
 ] as const)
   NON_PUBLIC.addSubnet(network, prefix, 'ipv6')
+// Only global unicast IPv6 (2000::/3) can be public. Everything outside it is
+// unspecified, loopback, translated, unique local, link-local, or multicast.
+const GLOBAL_UNICAST_IPV6 = new BlockList()
+GLOBAL_UNICAST_IPV6.addSubnet('2000::', 3, 'ipv6')
 // `::ffff:0:0/96` is not listed: BlockList matches every IPv4 address against
 // it. `mappedIpv4` checks the embedded IPv4 address instead.
 
@@ -79,11 +86,18 @@ export function isPublicAddress(address: string): boolean {
   const family = isIP(address)
   if (family === 0)
     return false
+  if (family === 6 && !GLOBAL_UNICAST_IPV6.check(address, 'ipv6'))
+    return false
   return !NON_PUBLIC.check(address, family === 4 ? 'ipv4' : 'ipv6')
 }
 
 /** Decides whether the CLI may connect to one resolved address. */
 export type AddressPolicy = (address: string) => boolean
+
+/** Remove user names and passwords from URLs in a message. */
+export function redactCredentials(text: string): string {
+  return text.replace(/\b(https?:\/\/)[^\s/?#@]*@/gi, '$1')
+}
 
 export class PublicNetworkError extends Error {
   override name = 'PublicNetworkError'
@@ -104,6 +118,8 @@ export function checkPublicHttpUrl(url: string, isAllowedAddress: AddressPolicy 
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
     return { _tag: 'deny', reason: 'only HTTP(S) sitemap targets are supported' }
+  if (parsed.username || parsed.password)
+    return { _tag: 'deny', reason: 'URLs with a user name or password are not supported' }
 
   // WHATWG URL parsing already turns `127.1`, `0x7f.0.0.1`, and `2130706433` into dotted IPv4.
   const host = parsed.hostname.replace(/^\[(.*)\]$/, '$1').toLowerCase()
@@ -220,6 +236,9 @@ function decodeBody(response: IncomingMessage): Readable {
 /** Idle time on a connection before the request fails, in milliseconds. */
 export const PUBLIC_FETCH_IDLE_TIMEOUT_MS = 30_000
 
+/** Time for one request from DNS lookup to the last body byte, in milliseconds. */
+export const PUBLIC_FETCH_DEADLINE_MS = 120_000
+
 const DEFAULT_HEADERS = {
   'accept': '*/*',
   'accept-encoding': 'gzip, deflate, br',
@@ -227,7 +246,7 @@ const DEFAULT_HEADERS = {
 }
 
 function timeoutError(url: string, ms: number): Error {
-  const error = new Error(`${url} sent no data for ${ms}ms`)
+  const error = new Error(`${url} did not finish within ${ms}ms`)
   error.name = 'TimeoutError'
   return error
 }
@@ -237,9 +256,10 @@ function timeoutError(url: string, ms: number): Error {
  * never follows redirects: the caller sends each hop back through this check.
  * Every failure rejects the promise or errors the body stream; none throws.
  */
-export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowedAddress?: AddressPolicy, idleTimeoutMs?: number } = {}): PublicFetch {
+export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowedAddress?: AddressPolicy, idleTimeoutMs?: number, deadlineMs?: number } = {}): PublicFetch {
   const isAllowedAddress = options.isAllowedAddress ?? isPublicAddress
   const idleTimeoutMs = options.idleTimeoutMs ?? PUBLIC_FETCH_IDLE_TIMEOUT_MS
+  const deadlineMs = options.deadlineMs ?? PUBLIC_FETCH_DEADLINE_MS
   const lookup = createPublicLookup(options.resolveHost ?? systemHostLookup, isAllowedAddress)
   // Own agents, so a pooled socket was always opened through this lookup.
   const agents = { http: new HttpAgent({ keepAlive: true, lookup }), https: new HttpsAgent({ keepAlive: true, lookup }) }
@@ -251,6 +271,20 @@ export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowed
     }
     const url = new URL(input)
     const secure = url.protocol === 'https:'
+    let received: IncomingMessage | undefined
+    let sent: ClientRequest | undefined
+    // After headers arrive, fail the body stream itself so the reader sees
+    // the `TimeoutError`. sitemapd maps that name to its `timeout` code.
+    const fail = (error: Error): void => {
+      if (received)
+        received.destroy(error)
+      else
+        sent?.destroy(error)
+    }
+    // One deadline covers DNS, connect, headers, and body. The socket idle
+    // timer starts only after connect, so it cannot cover DNS on its own.
+    const deadline = setTimeout(() => fail(timeoutError(input, deadlineMs)), deadlineMs)
+    deadline.unref()
     const request = (secure ? httpsRequest : httpRequest)(url, {
       method: init.method ?? 'GET',
       headers: { ...DEFAULT_HEADERS, ...Object.fromEntries(new Headers(init.headers)) },
@@ -258,6 +292,8 @@ export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowed
       lookup,
       ...(init.signal ? { signal: init.signal } : {}),
     }, (response) => {
+      received = response
+      response.once('close', () => clearTimeout(deadline))
       try {
         const headers = new Headers()
         for (const [name, value] of Object.entries(response.headers)) {
@@ -275,15 +311,12 @@ export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowed
         })
       }
       catch (error) {
-        request.destroy()
+        response.destroy()
         reject(error)
       }
     })
-    // The socket timer starts only after connect, so a separate deadline
-    // covers DNS and connect. sitemapd maps `TimeoutError` to its `timeout` code.
-    const connectDeadline = setTimeout(() => request.destroy(timeoutError(input, idleTimeoutMs)), idleTimeoutMs)
-    request.once('response', () => clearTimeout(connectDeadline))
-    request.setTimeout(idleTimeoutMs, () => request.destroy(timeoutError(input, idleTimeoutMs)))
+    sent = request
+    request.setTimeout(idleTimeoutMs, () => fail(timeoutError(input, idleTimeoutMs)))
     // A 101 detaches the socket from the request and emits no response.
     request.once('upgrade', (response, socket) => {
       socket.destroy()
@@ -291,7 +324,8 @@ export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowed
     })
     // Any close before a response settles the promise. After a response, `reject` does nothing.
     request.once('close', () => {
-      clearTimeout(connectDeadline)
+      if (!received)
+        clearTimeout(deadline)
       reject(new Error(`${input} closed before a response`))
     })
     request.on('error', reject)

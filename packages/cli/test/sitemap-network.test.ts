@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { discoverLiveSitemap, loadSitemapUrls } from '../src/sitemap'
+import { isPublicAddress } from '../src/public-network'
+import { discoverLiveSitemap, loadSitemapUrls, ROBOTS_MAX_BYTES } from '../src/sitemap'
 
 function urlset(...locs: string[]): string {
   return `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${locs.map(loc => `<url><loc>${loc}</loc></url>`).join('')}</urlset>`
@@ -43,6 +44,10 @@ describe('live sitemap network policy', () => {
     'http://[fe80::1]',
     'http://localhost',
     'http://app.localhost',
+    'http://168.63.129.16',
+    'http://[3fff::1]',
+    'http://[4000::1]',
+    'http://[2001:db8::1]',
   ])('refuses to probe %s', async (input) => {
     const net = network({})
     const result = await discoverLiveSitemap(input, net)
@@ -87,5 +92,37 @@ describe('live sitemap network policy', () => {
     const result = await loadSitemapUrls('https://site.example/sitemap.xml', {}, net)
     expect(net.requested()).not.toContain('http://192.168.0.10/b.xml')
     expect(result).toMatchObject({ _tag: 'ok', value: { urls: ['https://site.example/a'], complete: false } })
+  })
+
+  it.each([
+    ['93.184.215.14', true],
+    ['2606:4700:4700::1111', true],
+    ['168.63.129.16', false],
+    ['3fff:0:1::1', false],
+    ['4000::1', false],
+    ['ff02::1', false],
+    ['2001:db8::1', false],
+  ])('treats %s as public: %s', (address, expected) => {
+    expect(isPublicAddress(address)).toBe(expected)
+  })
+
+  it('refuses a URL with credentials and keeps them out of the result', async () => {
+    const net = network({
+      'https://site.example/robots.txt': { status: 200, body: 'Sitemap: https://user:secret@cdn.example/sitemap.xml\n' },
+    })
+    const result = await discoverLiveSitemap('site.example', net)
+    expect(net.requested().some(url => url.includes('cdn.example'))).toBe(false)
+    expect(JSON.stringify(result)).toContain('user name or password')
+    expect(JSON.stringify(result)).not.toContain('secret')
+    await expect(loadSitemapUrls('https://user:secret@cdn.example/sitemap.xml', {}, net)).resolves.toMatchObject({ _tag: 'error' })
+  })
+
+  it('reads robots.txt only up to its size cap', async () => {
+    const net = network({
+      'https://site.example/robots.txt': { status: 200, body: `Sitemap: https://site.example/early.xml\n${'#'.repeat(ROBOTS_MAX_BYTES)}\nSitemap: https://site.example/late.xml\n` },
+    })
+    await discoverLiveSitemap('site.example', net)
+    expect(net.requested()).toContain('https://site.example/early.xml')
+    expect(net.requested()).not.toContain('https://site.example/late.xml')
   })
 })
