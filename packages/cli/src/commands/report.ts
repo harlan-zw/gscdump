@@ -12,7 +12,7 @@ import { unwrapResult } from 'gscdump/result'
 import { analysisNeeds, analyzerSources, analyzerTables, resolveAnalysisSource } from '../analysis-local'
 import { resolveAuthentication } from '../auth-state'
 import { reportCommandMeta } from '../command-meta'
-import { runHostedReport } from '../hosted-report'
+import { formatHostedReport, runHostedReport } from '../hosted-report'
 import { renderCliReport } from '../render/report'
 import { terminalOutputOptions } from '../render/terminal'
 import { logger, parseFetchBudget, setJsonOutput } from '../utils'
@@ -135,16 +135,10 @@ function makeReportCommand(report: DefinedReport): CommandDef<any> {
           console.log(JSON.stringify(result, null, 2))
           return
         }
-        console.log(`${report.id}: ${result.site}\n${result.window.start} to ${result.window.end}`)
-        for (const section of result.sections) {
-          console.log(`\n${section.title}${section.dataUnavailable ? ' (unavailable)' : ''}`)
-          for (const finding of section.findings)
-            console.log(`${finding.entity.value}: ${Object.entries(finding.metrics).map(([key, value]) => `${key}=${value}`).join(', ')}`)
-          if (section.truncated)
-            logger.warn(`${section.id}: ${section.truncated.kept} of ${section.truncated.total} findings returned.`)
-        }
-        if (result.meta.degraded)
-          logger.warn('Report evidence is incomplete. Read section coverage before drawing conclusions.')
+        const { lines, warnings } = formatHostedReport(report.id, result)
+        console.log(lines.join('\n'))
+        for (const warning of warnings)
+          logger.warn(warning)
         return
       }
 

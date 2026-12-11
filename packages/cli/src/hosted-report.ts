@@ -1,6 +1,7 @@
 import type { RunReportV1Data, RunReportV1Request } from '@gscdump/contracts/v1'
 import { runReportV1RequestSchema } from '@gscdump/contracts/v1'
 import { resolveHostedSite } from './hosted-site'
+import { cleanText } from './render/layout'
 
 type HostedReport = Omit<RunReportV1Data, 'meta'> & { meta: RunReportV1Data['meta'] & { requestId: string, source: 'hosted' } }
 
@@ -30,4 +31,23 @@ export async function runHostedReport(reportId: string, args: Record<string, unk
   const { client, site } = await resolveHostedSite(args, { name: `report ${reportId}`, localAlternative: 'run the report against your Store' })
   const response = await client.runReport({ params: { siteId: site.siteId }, body })
   return { ...response.data, meta: { ...response.data.meta, requestId: response.meta.requestId, source: 'hosted' } }
+}
+
+/**
+ * Text lines and warnings for a Hosted report. Every response value passes
+ * through `cleanText`, so it cannot send terminal control sequences or add rows.
+ */
+export function formatHostedReport(reportId: string, result: Pick<RunReportV1Data, 'site' | 'window' | 'sections' | 'meta'>): { lines: string[], warnings: string[] } {
+  const lines = [`${reportId}: ${cleanText(result.site)}`, `${cleanText(result.window.start)} to ${cleanText(result.window.end)}`]
+  const warnings: string[] = []
+  for (const section of result.sections) {
+    lines.push('', `${cleanText(section.title)}${section.dataUnavailable ? ' (unavailable)' : ''}`)
+    for (const finding of section.findings)
+      lines.push(`${cleanText(finding.entity.value)}: ${Object.entries(finding.metrics).map(([key, value]) => `${cleanText(key)}=${cleanText(value)}`).join(', ')}`)
+    if (section.truncated)
+      warnings.push(`${cleanText(section.id)}: ${cleanText(section.truncated.kept)} of ${cleanText(section.truncated.total)} findings returned.`)
+  }
+  if (result.meta.degraded)
+    warnings.push('Report evidence is incomplete. Read section coverage before drawing conclusions.')
+  return { lines, warnings }
 }

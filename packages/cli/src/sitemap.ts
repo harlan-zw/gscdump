@@ -1,6 +1,8 @@
 import type { SitemapReadResult, SitemapWalkOptions } from 'sitemapd'
+import type { HostLookup } from './public-network'
 import { createSitemapReader, parseRobotsSitemaps } from 'sitemapd'
 import { createFetchDocumentLoader } from 'sitemapd/fetch'
+import { authorizePublicHttpTarget, systemHostLookup } from './public-network'
 
 const COMMON_PATHS = [
   '/sitemap.xml',
@@ -26,23 +28,21 @@ export type DiscoverLiveSitemapResult
     | { _tag: 'not_found' }
     | { _tag: 'incomplete', failures: string[] }
 
-function publicHttpTarget(url: string): { _tag: 'allow' } | { _tag: 'deny', reason: string } {
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  }
-  catch {
-    return { _tag: 'deny', reason: 'invalid URL' }
-  }
-  return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-    ? { _tag: 'allow' }
-    : { _tag: 'deny', reason: 'only HTTP(S) sitemap targets are supported' }
+/** How live sitemap reads reach the network. Tests replace both parts. */
+export interface LiveSitemapNetwork {
+  fetch: typeof globalThis.fetch
+  lookup: HostLookup
 }
 
-function createLiveReader(fetch: typeof globalThis.fetch = globalThis.fetch): ReturnType<typeof createSitemapReader> {
+function liveNetwork(network: Partial<LiveSitemapNetwork>): LiveSitemapNetwork {
+  return { fetch: network.fetch ?? globalThis.fetch, lookup: network.lookup ?? systemHostLookup }
+}
+
+/** Every request, each redirect and index child included, must reach a public address. */
+function createLiveReader(network: LiveSitemapNetwork): ReturnType<typeof createSitemapReader> {
   return createSitemapReader({
-    loadDocument: createFetchDocumentLoader({ fetch }),
-    authorizeTarget: ({ url }) => publicHttpTarget(url),
+    loadDocument: createFetchDocumentLoader({ fetch: network.fetch }),
+    authorizeTarget: ({ url }) => authorizePublicHttpTarget(url, network.lookup),
   })
 }
 
@@ -55,8 +55,9 @@ function readFailure(result: Exclude<SitemapReadResult, { _tag: 'ok' }>): string
 export async function loadSitemapUrls(
   url: string,
   options: SitemapWalkOptions = {},
+  network: Partial<LiveSitemapNetwork> = {},
 ): Promise<LoadSitemapUrlsResult> {
-  const result = await createLiveReader().walk(url, options)
+  const result = await createLiveReader(liveNetwork(network)).walk(url, options)
   if (result.documentsRead === 0) {
     return {
       _tag: 'error',
@@ -80,8 +81,9 @@ export async function loadSitemapUrls(
 
 export async function discoverLiveSitemap(
   input: string,
-  fetch: typeof globalThis.fetch = globalThis.fetch,
+  network: Partial<LiveSitemapNetwork> = {},
 ): Promise<DiscoverLiveSitemapResult> {
+  const live = liveNetwork(network)
   let origin: string
   try {
     origin = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`).origin
@@ -89,7 +91,11 @@ export async function discoverLiveSitemap(
   catch {
     return { _tag: 'incomplete', failures: [`${input}: invalid site URL`] }
   }
-  const reader = createLiveReader(fetch)
+  // robots.txt is fetched outside the reader, so the origin is checked here first.
+  const originAccess = await authorizePublicHttpTarget(origin, live.lookup)
+  if (originAccess._tag === 'deny')
+    return { _tag: 'incomplete', failures: [`${origin}: unauthorized: ${originAccess.reason}`] }
+  const reader = createLiveReader(live)
   const failures: string[] = []
   for (const path of COMMON_PATHS) {
     const result = await reader.read(`${origin}${path}`)
@@ -100,7 +106,7 @@ export async function discoverLiveSitemap(
   }
 
   const robotsUrl = `${origin}/robots.txt`
-  const robots = await fetch(robotsUrl, { redirect: 'manual' })
+  const robots = await live.fetch(robotsUrl, { redirect: 'manual' })
     .then(async response => response.ok ? response.text() : '')
     .catch((error: unknown) => {
       failures.push(`${robotsUrl}: ${error instanceof Error ? error.message : String(error)}`)

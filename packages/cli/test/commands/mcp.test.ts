@@ -92,6 +92,17 @@ describe('mcp command', () => {
     expect(mocks.serverConnect).toHaveBeenCalled()
   })
 
+  it('keeps write tools off unless --allow-writes is set', async () => {
+    mocks.resolveBYOK.mockReturnValue('token-abc')
+
+    await mcpCommand.run!({ args: {}, rawArgs: [], cmd: mcpCommand } as any)
+    await mcpCommand.run!({ args: { 'allow-writes': true }, rawArgs: ['--allow-writes'], cmd: mcpCommand } as any)
+
+    expect(mcpCommand.args).toHaveProperty('allow-writes')
+    expect(mocks.createGscMcpServer.mock.calls[0]![0]).toMatchObject({ allowWrites: false })
+    expect(mocks.createGscMcpServer.mock.calls[1]![0]).toMatchObject({ allowWrites: true })
+  })
+
   it('starts the MCP server when service-account auth is configured', async () => {
     mocks.resolveServiceAccount.mockResolvedValue({ email: 'service@example.com' })
     mocks.resolveBYOK.mockReturnValue(null)

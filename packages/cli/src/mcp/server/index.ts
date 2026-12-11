@@ -47,9 +47,26 @@ import {
   siteUrlSchema,
 } from '../types'
 
+/**
+ * Tools that change Search Console, Site Verification, or Indexing API state.
+ * The server registers them only when `allowWrites` is true.
+ */
+export const MCP_WRITE_TOOLS = [
+  'submit-sitemap',
+  'delete-sitemap',
+  'request-indexing',
+  'batch-request-indexing',
+  'add-site',
+  'delete-site',
+  'verify-site',
+  'unverify-site',
+] as const
+
 export type CreateGscMcpServerOptions = {
   name?: string
   version?: string
+  /** Register the tools in `MCP_WRITE_TOOLS`. Defaults to false. */
+  allowWrites?: boolean
 } & ({
   getAuth: () => Promise<Auth> | Auth
   getContext?: never
@@ -149,16 +166,21 @@ export async function runMcpSearchAnalyticsQuery(
 }
 
 export function createGscMcpServer(options: CreateGscMcpServerOptions): McpServer {
-  const { name = 'gscdump', version = '1.0.0' } = options
+  const { name = 'gscdump', version = '1.0.0', allowWrites = false } = options
+  const writeTools: ReadonlySet<string> = new Set(MCP_WRITE_TOOLS)
 
   const server = new McpServer({ name, version })
 
   // A failed tool call returns its explanation and next step to the agent.
-  const registerTool = ((toolName: string, config: unknown, callback: (...args: unknown[]) => unknown) =>
-    (server.registerTool as (...args: unknown[]) => unknown)(toolName, config, (...args: unknown[]) =>
+  // Write tools exist only after an explicit opt-in.
+  const registerTool = ((toolName: string, config: unknown, callback: (...args: unknown[]) => unknown) => {
+    if (!allowWrites && writeTools.has(toolName))
+      return undefined
+    return (server.registerTool as (...args: unknown[]) => unknown)(toolName, config, (...args: unknown[]) =>
       Promise.resolve()
         .then(() => callback(...args))
-        .catch(async (error: unknown) => ({ isError: true, content: [{ type: 'text', text: await toolErrorMessage(error) }] })))) as McpServer['registerTool']
+        .catch(async (error: unknown) => ({ isError: true, content: [{ type: 'text', text: await toolErrorMessage(error) }] })))
+  }) as McpServer['registerTool']
 
   const getContext = async (): Promise<HandlerContext> => {
     if (options.getContext)
