@@ -1,6 +1,7 @@
 import process from 'node:process'
 import { cliPapercutBodySchema } from '@gscdump/contracts'
 import { z } from 'zod'
+import { useCliRuntime } from './runtime'
 import { VERSION } from './utils'
 
 export const DEFAULT_PAPERCUT_BASE_URL = 'https://gscdump.com'
@@ -92,4 +93,13 @@ export async function submitPapercut(
   if (!receipt.success)
     return { _tag: 'Err', reason: 'rejected', message: 'gscdump.com answered without a papercut id.' }
   return { _tag: 'Ok', receipt: receipt.data }
+}
+
+/** Resolve the feedback endpoint from the active runtime and post one papercut without retries. */
+export async function sendPapercut(
+  body: PapercutBody,
+  deps: { environment?: Record<string, string | undefined>, fetch?: typeof fetch } = {},
+): Promise<PapercutResult> {
+  const url = resolvePapercutUrl(deps.environment ?? useCliRuntime().environment)
+  return submitPapercut(body, { fetch: deps.fetch ?? globalThis.fetch, url })
 }

@@ -25,6 +25,7 @@ import { LONG_QUERY_REGEX, QUESTION_REGEX } from '../../filters'
 import { discoverLiveSitemap } from '../../sitemap'
 import { toolErrorMessage } from '../errors'
 import { diagnostics } from '../handlers/diagnostics'
+import { submitFeedback } from '../handlers/feedback'
 import {
   batchInspectUrls,
   batchRequestIndexing,
@@ -45,6 +46,7 @@ import {
   runReportInput,
   sitemapInput,
   siteUrlSchema,
+  submitFeedbackInput,
 } from '../types'
 
 /**
@@ -609,6 +611,18 @@ export function createGscMcpServer(options: CreateGscMcpServerOptions): McpServe
         { delayMs: (delayMs as number | undefined) ?? 100, concurrency: (concurrency as number | undefined) ?? 1 },
       )
       return { content: [{ type: 'text', text: JSON.stringify(results, null, 2) }] }
+    },
+  )
+
+  registerTool(
+    'submit-feedback',
+    {
+      description: 'Send one sanitized bug report or improvement to gscdump.com and return { id, status }. Include expected behavior, actual behavior, and any workaround. Never include secrets, private URLs, emails, or customer rows. Save the receipt ID and continue the task. Do not retry an uncertain submission. No authentication is required. Reports are anonymous and rate limited per network address.',
+      inputSchema: submitFeedbackInput.shape,
+    },
+    async (args) => {
+      const result = await submitFeedback(args)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     },
   )
 

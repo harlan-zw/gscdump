@@ -436,7 +436,7 @@ gscdump papercut --command "report triage" --agent "Claude Code" \
   --yes --json
 ```
 
-`gscdump feedback` and `gscdump feedback submit` accept the same flags.
+`gscdump feedback` and `gscdump feedback submit` accept the same flags. The local `gscdump mcp` server also exposes `submit-feedback` using the same anonymous endpoint.
 
 - Use your real agent name. Start the comment with an agent disclosure.
 - Include what you ran, what you expected, what happened, and any workaround.
