@@ -164,6 +164,7 @@
   icebergSortOrderFor: function
   icebergTableSpec: function
   INT_SEARCH_TYPE: object
+  isClassicIcebergTable: function
   isIcebergTable: function
   listIcebergDataFiles: function
   SEARCH_TYPE_INT: object
