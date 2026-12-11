@@ -21,6 +21,7 @@ import {
   siteUrlToVerificationSite,
   verificationMethodsFor,
 } from 'gscdump'
+import { getLatestGscDate } from 'gscdump/dates'
 import { describe, expect, it } from 'vitest'
 
 function resolveAuth() {
@@ -57,6 +58,30 @@ describe.skipIf(skip)('sites — real API (read-only)', () => {
     const a = await client.sites()
     const b = await client.sites.list()
     expect(b.map(s => s.siteUrl).sort()).toEqual(a.map(s => s.siteUrl).sort())
+  })
+
+  it('reads an account property with generative AI scope', async () => {
+    const sites = await client.sites()
+    const platform = sites.find(site => site.platformProperty && site.permissionLevel !== 'siteUnverifiedUser')
+    const site = platform ?? sites.find(site => site.siteUrl && site.permissionLevel === 'siteOwner')
+    expect(site?.siteUrl).toBeTruthy()
+    if (platform)
+      expect(await client.sites.get(platform.siteUrl!)).toMatchObject(platform)
+
+    const endDate = getLatestGscDate()
+    const response = await client.searchAnalytics.query(site!.siteUrl!, {
+      startDate: `${endDate.slice(0, 8)}01`,
+      endDate,
+      type: 'web',
+      scope: 'generativeAi',
+      dimensions: ['page'],
+      rowLimit: 10,
+    })
+    expect(response.responseAggregationType).toBe('byPage')
+    for (const row of response.rows ?? []) {
+      expect(row).toMatchObject({ keys: [expect.any(String)], clicks: expect.any(Number), impressions: expect.any(Number), ctr: expect.any(Number) })
+      expect(row).not.toHaveProperty('position')
+    }
   })
 
   it('client.sites.add and .delete are functions (not exercised — would mutate state)', () => {

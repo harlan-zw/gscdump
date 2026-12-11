@@ -1,7 +1,16 @@
+import type { GscSearchAnalyticsScope } from '../contracts'
+
+/** Metadata returned by Google for a platform property. */
+export interface GscPlatformProperty {
+  platform: 'youtube' | 'instagram' | 'tiktok' | 'x'
+  handle?: string
+}
+
 /** Search Console property returned by the Sites resource. */
 export interface ApiSite {
   permissionLevel?: string | null
   siteUrl?: string | null
+  platformProperty?: GscPlatformProperty
 }
 
 /** Per-content-type counts returned with a sitemap. */
@@ -53,6 +62,7 @@ export interface SearchAnalyticsQuery {
   dimensions?: string[] | null
   endDate?: string | null
   rowLimit?: number | null
+  scope?: GscSearchAnalyticsScope | null
   searchType?: string | null
   startDate?: string | null
   startRow?: number | null
@@ -176,7 +186,7 @@ export interface PublishUrlNotificationResponse {
 
 export type RequiredNonNullable<T> = Required<Exclude<T, null | undefined>>
 
-export interface Site extends Required<Omit<ApiSite, 'siteUrl'>> {
+export interface Site extends Required<Pick<ApiSite, 'permissionLevel'>>, Pick<ApiSite, 'platformProperty'> {
   siteUrl: string
 }
 

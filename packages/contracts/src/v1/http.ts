@@ -8,6 +8,7 @@ export { bingDataQueryV1Schema, bingDataTotalsQueryV1Schema, bingDataTotalsV1Sch
 export type { BingDataQueryV1, BingDataTotalsQueryV1, BingDataTotalsV1, BingDataV1 } from './bing-data'
 export * from './bing-sites'
 export * from './fleet'
+export * from './generative-ai'
 export * from './google-indexing'
 export * from './http-core'
 export * from './indexnow'

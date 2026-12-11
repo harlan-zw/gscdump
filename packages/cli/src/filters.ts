@@ -26,13 +26,10 @@ export const LONG_QUERY_REGEX = '^\\S+(?:\\s+\\S+){7,}$'
 type MatchOperator = 'equals' | 'notEquals' | 'contains' | 'notContains'
 type RegexOperator = 'includingRegex' | 'excludingRegex'
 
-/**
- * A `--page` value. `origin` is set only when the value was a full URL, so a
- * live filter can keep the host the user named.
- */
+/** Keep the Store path and the complete URL for live Google filters. */
 export interface PageRef {
   path: string
-  origin?: string
+  url?: string
 }
 
 export type ParsedFilter
@@ -59,12 +56,14 @@ function splitOperator(raw: string): { operator: MatchOperator | RegexOperator, 
   return { operator: 'equals', value: raw }
 }
 
-/** Parse a `--page` value. A full URL keeps its origin; anything else is a path. */
+/** Parse a `--page` value as a full URL or a path. */
 export function parsePageRef(value: string): PageRef {
   if (!/^https?:\/\//i.test(value))
     return { path: value }
-  const origin = URL.canParse(value) ? new URL(value).origin : undefined
-  return origin ? { path: toPath(value), origin } : { path: value }
+  const url = URL.parse(value)
+  if (!url)
+    throw commandLineError('Pass a valid HTTP or HTTPS URL to --page.')
+  return { path: toPath(value), url: `${url.origin}${url.pathname}${url.search}` }
 }
 
 export function parseFilterArg(dim: FilterDim, raw: string): ParsedFilter {
@@ -142,8 +141,8 @@ function escapeRegex(value: string): string {
 }
 
 function livePageLeaf(operator: MatchOperator, page: PageRef, siteUrl: string): Filter<any> {
-  if (page.origin)
-    return leaf('page', operator, `${page.origin}${page.path}`)
+  if (page.url)
+    return leaf('page', operator, page.url)
   if (operator === 'contains' || operator === 'notContains')
     return leaf('page', operator, page.path)
   const path = page.path.startsWith('/') ? page.path : `/${page.path}`

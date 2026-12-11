@@ -1,5 +1,5 @@
 import type { OAuth2Client } from 'google-auth-library'
-import type { SiteCandidate, SiteResolution } from 'gscdump'
+import type { GscPlatformProperty, SiteCandidate, SiteResolution } from 'gscdump'
 import type { googleSearchConsole, Auth as GscAuth } from 'gscdump/client'
 import type { FetchOptions } from 'ofetch'
 import type { BYOKOptions } from './auth'
@@ -7,7 +7,7 @@ import type { GscdumpConfig } from './config'
 import type { LocalStore } from './local-store'
 import process from 'node:process'
 import { cancel, isCancel, select } from '@clack/prompts'
-import { parseGscSiteUrl, resolveSiteInput } from 'gscdump'
+import { isGscPlatformProperty, parseGscSiteUrl, resolveSiteInput } from 'gscdump'
 import { googleSearchConsole as createGsc } from 'gscdump/client'
 import { resolveAuth } from './auth'
 import { localModeRequired, resolveAuthentication } from './auth-state'
@@ -19,6 +19,7 @@ import { listStoreSites } from './store-sites'
 export interface GscSite {
   siteUrl: string
   permissionLevel: string
+  platformProperty?: GscPlatformProperty
 }
 
 type GscClient = ReturnType<typeof googleSearchConsole>
@@ -97,7 +98,11 @@ export async function createCommandContext(
     const gscSites = await client.sites()
     return gscSites
       .filter(s => s.siteUrl && s.permissionLevel !== 'siteUnverifiedUser')
-      .map(s => ({ siteUrl: s.siteUrl!, permissionLevel: s.permissionLevel || 'unknown' }))
+      .map(s => ({
+        siteUrl: s.siteUrl!,
+        permissionLevel: s.permissionLevel || 'unknown',
+        ...(s.platformProperty ? { platformProperty: s.platformProperty } : {}),
+      }))
   }
 
   const storeCandidates = async (): Promise<SiteCandidate[]> =>
@@ -155,7 +160,7 @@ export async function createCommandContext(
  * HTTPS property first.
  */
 export function siteArg(siteUrl: string): string {
-  return siteUrl.startsWith('http://') ? siteUrl : parseGscSiteUrl(siteUrl).displayLabel
+  return siteUrl.startsWith('http://') || isGscPlatformProperty(siteUrl) ? siteUrl : parseGscSiteUrl(siteUrl).displayLabel
 }
 
 /** Plain-text error for a Site that did not resolve. */

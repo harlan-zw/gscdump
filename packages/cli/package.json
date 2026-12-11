@@ -1,7 +1,7 @@
 {
   "name": "@gscdump/cli",
   "type": "module",
-  "version": "8.1.0",
+  "version": "8.2.0",
   "description": "Read Google Search Console and Bing Webmaster Tools data from your terminal, in Local or Hosted mode. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",

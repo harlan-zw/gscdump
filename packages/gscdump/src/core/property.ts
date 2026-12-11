@@ -6,7 +6,7 @@
 // reconnect ("which property does the user want to track?"), and partner
 // auto-linking.
 
-import { parseGscSiteUrl } from './site-url'
+import { isGscPlatformProperty, parseGscSiteUrl } from './site-url'
 
 export interface GscPropertyCandidate {
   siteUrl?: string | null
@@ -183,7 +183,7 @@ const TRAILING_SLASHES_RE = /\/+$/
 
 function parseSiteKey(value: string): SiteKey | null {
   const trimmed = value.trim()
-  if (!trimmed)
+  if (!trimmed || isGscPlatformProperty(trimmed))
     return null
   if (SC_DOMAIN_PREFIX_RE.test(trimmed)) {
     const host = trimmed.replace(SC_DOMAIN_PREFIX_RE, '').replace(TRAILING_SLASHES_RE, '').toLowerCase()
@@ -200,6 +200,8 @@ function parseSiteKey(value: string): SiteKey | null {
 }
 
 function sameSiteUrl(a: string, b: string): boolean {
+  if (isGscPlatformProperty(a) || isGscPlatformProperty(b.trim()))
+    return a === b.trim()
   const normalize = (value: string): string => value.trim().replace(TRAILING_SLASHES_RE, '').toLowerCase()
   return normalize(a) === normalize(b)
 }
@@ -207,7 +209,7 @@ function sameSiteUrl(a: string, b: string): boolean {
 /**
  * Resolve what a person typed for `--site` to one Site from `candidates`.
  *
- * - An exact Site URL match wins, ignoring case and a trailing slash.
+ * - An exact Site URL match wins. Only website matches ignore case and a trailing slash.
  * - Otherwise the input matches on its Site root: scheme, `www.`, case and
  *   a trailing slash are ignored. Hosts compare whole, never as substrings.
  * - Among several root matches, a Site with Store data wins, then a domain

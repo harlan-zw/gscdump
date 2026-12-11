@@ -377,6 +377,8 @@ const getCommand = defineCommand({
     console.log()
     console.log(`  \x1B[1m${site.siteUrl}\x1B[0m`)
     console.log(`  Permission: ${perm}${site.permissionLevel}\x1B[0m`)
+    if (site.platformProperty)
+      console.log(`  Platform: ${site.platformProperty.platform}${site.platformProperty.handle ? ` (${site.platformProperty.handle})` : ''}`)
     console.log()
   },
 })

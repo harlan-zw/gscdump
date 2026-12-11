@@ -9,3 +9,7 @@ export const GSC_SEARCH_TYPES = {
 } as const
 
 export type GscSearchType = typeof GSC_SEARCH_TYPES[keyof typeof GSC_SEARCH_TYPES]
+
+export const GENERATIVE_AI_SEARCH_TYPES = ['web', 'webMultimodal', 'discover'] as const
+export const GENERATIVE_AI_DIMENSIONS = ['date', 'page', 'country', 'device'] as const
+export const GENERATIVE_AI_FIRST_DATE = '2026-05-18'

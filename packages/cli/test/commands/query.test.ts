@@ -294,6 +294,49 @@ describe('query command', () => {
     expect(parsed.data[0]).toMatchObject({ page: '/a', query: 'foo', clicks: 10 })
   })
 
+  it('queries generative AI on the exact platform property without inventing position', async () => {
+    const siteUrl = 'sc-creator-profile:youtube.com/channel/UCExample'
+    const pageUrl = 'https://www.youtube.com/watch?v=video'
+    mocks.resolveSite.mockResolvedValue(siteUrl)
+    mocks.rawQuery.mockResolvedValueOnce({
+      rows: [{ keys: [pageUrl], clicks: 2, impressions: 50, ctr: 0.04 }],
+    }).mockResolvedValueOnce({})
+
+    await runCommand(queryCommand, { rawArgs: ['--live', '--scope', 'generativeAi', '--site', siteUrl, '--page', pageUrl, '--quiet'] })
+
+    expect(mocks.rawQuery).toHaveBeenCalledWith(siteUrl, expect.objectContaining({
+      scope: 'generativeAi',
+      dimensions: ['page'],
+      dimensionFilterGroups: [{ filters: [{ dimension: 'page', operator: 'equals', expression: pageUrl }] }],
+    }))
+    expect(JSON.parse(consoleOutput[0]!)).toMatchObject({ data: [{ page: pageUrl, clicks: 2, impressions: 50, ctr: 0.04 }] })
+    expect(JSON.parse(consoleOutput[0]!).data[0]).not.toHaveProperty('position')
+  })
+
+  it('excludes URL credentials and fragments from an explained live page filter', async () => {
+    await runCommand(queryCommand, {
+      rawArgs: ['--live', '--scope', 'generativeAi', '--explain', '--page', 'https://user:token@example.com/watch?v=video#private'],
+    })
+
+    expect(JSON.parse(consoleOutput[0]!).body.dimensionFilterGroups).toEqual([
+      { filters: [{ dimension: 'page', operator: 'equals', expression: 'https://example.com/watch?v=video' }] },
+    ])
+  })
+
+  it.each([
+    [['--live', '--dimensions', 'query'], '--dimensions'],
+    [['--live', '--query', 'brand'], 'query'],
+    [['--live', '--type', 'image'], '--type'],
+    [['--live', '--type', 'discover', '--device', 'mobile'], 'device'],
+    [['--sql', 'SELECT * FROM pages'], '--sql'],
+    [[], '--live'],
+  ] as const)('rejects incompatible flags for AI reporting %j', async (flags, message) => {
+    await expect(runCommand(queryCommand, { rawArgs: ['--scope', 'generativeAi', ...flags] }))
+      .rejects
+      .toMatchObject({ stopDetails: { code: 'USAGE', message: expect.stringContaining(message) } })
+    expect(mocks.rawQuery).not.toHaveBeenCalled()
+  })
+
   it('rejects invalid --data-state', async () => {
     await expect(queryCommand.run!({
       args: {

@@ -20,4 +20,4 @@ export {
   verifySite,
 } from './api/verification'
 export type { VerificationMethod, VerificationSite, VerificationToken, VerificationWebResource } from './core/client'
-export type { ApiSite, ApiSitemap, Site } from './core/types'
+export type { ApiSite, ApiSitemap, GscPlatformProperty, Site } from './core/types'
