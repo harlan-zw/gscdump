@@ -337,6 +337,8 @@ export type SitemapChangesCompleteness
     scannedUrls: number
     reasons: Array<'scan_limit' | 'added_limit' | 'removed_limit' | 'updated_limit' | 'history_unavailable'>
     historyAvailableFrom?: number
+    /** The scan hit its wall-clock budget. Reasons still name what the result lacks. */
+    timed_out?: true
     limits: {
       scannedUrls: number
       added: number

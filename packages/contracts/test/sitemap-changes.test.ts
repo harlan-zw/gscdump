@@ -144,6 +144,36 @@ describe('sitemap changes completeness', () => {
     }).success).toBe(false)
   })
 
+  it('lets the strict v1 producer mark a timed-out scan', () => {
+    const protocol = createGscdumpV1Protocol()
+    const response = protocol.surfaces.partner.operations.getSiteSitemapChanges.responses[200]!
+    const meta = { requestId: 'req_01', surface: 'partner', version: '1.0' } as const
+    const timedOut = {
+      data: {
+        ...truncatedChanges,
+        completeness: {
+          ...truncatedChanges.completeness,
+          scannedUrls: 0,
+          reasons: ['history_unavailable'],
+          timed_out: true,
+        },
+      },
+      meta,
+    } as const
+
+    expect(response.producer.parse(timedOut)).toEqual(timedOut)
+    expect(response.client.parse(timedOut)).toMatchObject({ data: { completeness: { timed_out: true } } })
+    expect(gscdumpSitemapChangesResponseSchema.parse(timedOut.data).completeness).toMatchObject({ timed_out: true })
+    expect(response.producer.safeParse({
+      ...timedOut,
+      data: { ...timedOut.data, completeness: { ...timedOut.data.completeness, timed_out: false } },
+    }).success).toBe(false)
+    expect(response.producer.safeParse({
+      data: { ...completeChanges, completeness: { ...completeChanges.completeness, timed_out: true } },
+      meta,
+    }).success).toBe(false)
+  })
+
   it('marks windows before the canonical history floor as unavailable', () => {
     expect(gscdumpSitemapChangesResponseSchema.parse({
       ...baseChanges,
