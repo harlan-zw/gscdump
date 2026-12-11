@@ -31,6 +31,9 @@ export const MAX_DAY_BYTES = 100 * 1024 * 1024
 
 const URL_COLUMNS = new Set<string>()
 for (const t of Object.keys(SCHEMAS) as TableName[]) {
+  // AI pages keep Google's complete URL, including its origin and query string.
+  if (t === 'generative_ai_pages')
+    continue
   for (const col of SCHEMAS[t].columns) {
     if (col.name === 'url')
       URL_COLUMNS.add(`${t}:url`)

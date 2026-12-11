@@ -120,6 +120,34 @@ describe('--site resolution without login', () => {
     const run = await cli('store', 'stats', '--site', 'example.com/blog', '--json')
     expect(JSON.parse(run.stdout).siteUrl).toBe('https://example.com/blog/')
   })
+
+  it('queries and removes a saved platform property by its exact ID', async () => {
+    const property = 'sc-creator-profile:YouTube:Channel_AbC'
+    const store = createNodeHarness({ dataDir })
+    const date = '2026-11-07'
+    const table = 'generative_ai_pages'
+    await recordStoreSite(dataDir, property)
+    await store.engine.writeDay(
+      { userId: 'local', siteId: store.siteIdFor(property), table, date },
+      [
+        { url: 'https://www.youtube.com/watch?v=abc', date, clicks: 1, impressions: 10 },
+        { url: 'https://other.example/watch?v=abc', date, clicks: 2, impressions: 20 },
+      ],
+    )
+
+    const queried = await cli('query', '--site', property, '--sql', `SELECT url, clicks FROM ${table} ORDER BY clicks`, '--format', 'json')
+    expect(queried.code).toBe(0)
+    expect(JSON.parse(queried.stdout)).toMatchObject({
+      data: [
+        { url: 'https://www.youtube.com/watch?v=abc', clicks: 1 },
+        { url: 'https://other.example/watch?v=abc', clicks: 2 },
+      ],
+    })
+    const removed = await cli('store', 'rm-site', property, '--yes', '--json')
+    expect(removed.code).toBe(0)
+    expect(await listStoreSites(dataDir)).toEqual([])
+    expect(await readSiteMap(dataDir)).toEqual({})
+  })
 })
 
 describe('site picker', () => {
