@@ -299,6 +299,7 @@
   annotationDateV1Schema: object
   annotationIdV1Schema: object
   annotationUrlV1Schema: object
+  attachPlatformPropertyV1Schema: object
   bingAuthorizationConfirmRequestV1Schema: object
   bingAuthorizationConfirmResultV1Schemas: object
   bingAuthorizationRequestV1Schema: object
@@ -415,6 +416,14 @@
   isUnknownHttpV1OperationError: function
   listHttpOperations: function
   parseGoogleSubmissionRefusal: function
+  platformPropertyBindingIdV1Schema: object
+  platformPropertyCandidateV1Schema: object
+  platformPropertyCoverageV1Schema: object
+  platformPropertyIdV1Schema: object
+  platformPropertyPerformanceQueryV1Schema: object
+  platformPropertyPerformanceV1Schema: object
+  platformPropertySqlInputV1Schema: object
+  platformPropertySqlResultV1Schema: object
   REALTIME_V1_EVENT_NAMES: object
   REALTIME_V1_EVENT_SEMANTICS: object
   REALTIME_V1_RESOURCE_TYPES: object
@@ -434,6 +443,7 @@
   sitemapSubmissionStateV1Schemas: object
   sitemapSubmissionV1Schemas: object
   sitemapSubmitResultV1Schemas: object
+  sitePlatformPropertyV1Schema: object
   SUBMISSION_CHANNELS: object
   SUBMISSION_OUTCOME_PAGE_MAX: number
   SUBMISSION_OUTCOME_STATES: object
@@ -445,6 +455,7 @@
   submissionSummaryQueryV1Schema: object
   submissionSummaryV1Schema: object
   submissionSummaryV1Schemas: object
+  updatePlatformPropertyV1Schema: object
   updateSiteAnnotationV1Schema: object
   userIntegrationActivityV1Schemas: object
 ./v1/browser:
@@ -460,6 +471,7 @@
   annotationDateV1Schema: object
   annotationIdV1Schema: object
   annotationUrlV1Schema: object
+  attachPlatformPropertyV1Schema: object
   bingAuthorizationConfirmRequestV1Schema: object
   bingAuthorizationConfirmResultV1Schemas: object
   bingAuthorizationRequestV1Schema: object
@@ -559,6 +571,14 @@
   isUnknownHttpV1OperationError: function
   listHttpOperations: function
   parseGoogleSubmissionRefusal: function
+  platformPropertyBindingIdV1Schema: object
+  platformPropertyCandidateV1Schema: object
+  platformPropertyCoverageV1Schema: object
+  platformPropertyIdV1Schema: object
+  platformPropertyPerformanceQueryV1Schema: object
+  platformPropertyPerformanceV1Schema: object
+  platformPropertySqlInputV1Schema: object
+  platformPropertySqlResultV1Schema: object
   resolveHttpOperation: function
   runReportV1DataSchemas: object
   runReportV1RequestSchema: object
@@ -574,6 +594,7 @@
   sitemapSubmissionStateV1Schemas: object
   sitemapSubmissionV1Schemas: object
   sitemapSubmitResultV1Schemas: object
+  sitePlatformPropertyV1Schema: object
   SUBMISSION_CHANNELS: object
   SUBMISSION_OUTCOME_PAGE_MAX: number
   SUBMISSION_OUTCOME_STATES: object
@@ -585,6 +606,7 @@
   submissionSummaryQueryV1Schema: object
   submissionSummaryV1Schema: object
   submissionSummaryV1Schemas: object
+  updatePlatformPropertyV1Schema: object
   updateSiteAnnotationV1Schema: object
   userIntegrationActivityV1Schemas: object
 ./v1/paths:

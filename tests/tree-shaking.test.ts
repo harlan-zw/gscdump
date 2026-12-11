@@ -96,18 +96,21 @@ const cases: readonly TreeShakeCase[] = [
     // The two Site record export operations include a column manifest and Parquet response.
     // The partner Bing authorization confirm adds its request and result schemas.
     // Generative AI reporting includes live rows and saved capture coverage.
-    maxBytes: 253_000,
+    // Site platform properties add eight partner operations. The measured registry is 259,374 B.
+    maxBytes: 260_000,
     allowedImports: ['zod'],
   },
   {
     entry: 'packages/contracts/dist/v1/paths.mjs',
     exportName: 'createGscdumpV1Paths',
-    maxBytes: 14_200,
+    // The Site platform paths bring the measured path catalog to 15,182 B.
+    maxBytes: 15_500,
   },
   {
     entry: 'packages/sdk/dist/v1/http.mjs',
     exportName: 'createGscdumpV1Client',
-    maxBytes: 16_000,
+    // The Site platform methods bring the SDK facade to 16,705 B. It still loads the registry on demand.
+    maxBytes: 17_000,
     allowedDynamicImports: ['@gscdump/contracts/v1/http'],
   },
   {
