@@ -21,9 +21,11 @@ function urlset(...locs: string[]): string {
 
 let port = 0
 let requests: string[] = []
+let lastHeaders: import('node:http').IncomingHttpHeaders = {}
 let routes: Record<string, (res: import('node:http').ServerResponse) => void> = {}
 const server = createServer((req, res) => {
   requests.push(`${req.headers.host}${req.url}`)
+  lastHeaders = req.headers
   const route = routes[req.url ?? '']
   if (route)
     return route(res)
@@ -99,5 +101,43 @@ describe('public fetch connect-time policy', () => {
     const fetch = createPublicFetch(network)
     await expect(fetch('http://10.0.0.7/')).rejects.toBeInstanceOf(PublicNetworkError)
     expect(requests).toEqual([])
+  })
+
+  it('refuses loopback with the default policy', async () => {
+    routes['/'] = res => res.writeHead(200).end('ok')
+    const fetch = createPublicFetch({ resolveHost: async () => [ALLOWED] })
+    await expect(fetch(`${origin('site.test')}/`)).rejects.toThrow('site.test is not on the public network (resolves to 127.0.0.1)')
+    expect(requests).toEqual([])
+  })
+
+  it('checks the address again for each new connection', async () => {
+    routes['/'] = res => res.writeHead(200, { connection: 'close' }).end('ok')
+    const answers = [[ALLOWED], ['10.0.0.7']]
+    const resolved: string[] = []
+    const fetch = createPublicFetch({
+      isAllowedAddress: network.isAllowedAddress,
+      resolveHost: async (hostname) => {
+        resolved.push(hostname)
+        return answers.shift() ?? []
+      },
+    })
+    const first = await fetch(`${origin('rebind.test')}/`)
+    await first.body?.cancel()
+    await expect(fetch(`${origin('rebind.test')}/`)).rejects.toThrow('rebind.test is not on the public network (resolves to 10.0.0.7)')
+    expect(resolved).toEqual(['rebind.test', 'rebind.test'])
+    expect(requests).toEqual([`rebind.test:${port}/`])
+  })
+
+  it('fails a stalled request with a timeout', async () => {
+    routes['/stall'] = () => {}
+    const fetch = createPublicFetch({ ...network, idleTimeoutMs: 50 })
+    await expect(fetch(`${origin('site.test')}/stall`)).rejects.toMatchObject({ name: 'TimeoutError' })
+  })
+
+  it('identifies itself and accepts compressed bodies', async () => {
+    routes['/'] = res => res.writeHead(200).end('ok')
+    const response = await createPublicFetch(network)(`${origin('site.test')}/`)
+    await response.body?.cancel()
+    expect(lastHeaders).toMatchObject({ 'accept': '*/*', 'accept-encoding': 'gzip, deflate, br', 'user-agent': expect.stringContaining('gscdump') })
   })
 })

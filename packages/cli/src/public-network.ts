@@ -2,9 +2,10 @@ import type { LookupAddress, LookupOptions } from 'node:dns'
 import type { IncomingMessage } from 'node:http'
 import type { LookupFunction } from 'node:net'
 import { lookup as lookupHost } from 'node:dns/promises'
-import { request as httpRequest } from 'node:http'
-import { request as httpsRequest } from 'node:https'
+import { Agent as HttpAgent, request as httpRequest } from 'node:http'
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https'
 import { BlockList, isIP } from 'node:net'
+import process from 'node:process'
 import { pipeline, Readable } from 'node:stream'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 
@@ -120,22 +121,25 @@ type LookupCallback = (error: NodeJS.ErrnoException | null, address: string | Lo
  * the checked address is the dialed address.
  */
 export function createPublicLookup(resolveHost: HostLookup, isAllowedAddress: AddressPolicy): LookupFunction {
+  const decide = (hostname: string, options: LookupOptions, addresses: string[]): Parameters<LookupCallback> => {
+    const blocked = addresses.filter(address => !isAllowedAddress(address))
+    if (blocked.length > 0)
+      return [new PublicNetworkError(`${hostname} is not on the public network (resolves to ${blocked.join(', ')})`), []]
+    const family = typeof options.family === 'number' ? options.family : options.family === 'IPv6' ? 6 : options.family === 'IPv4' ? 4 : 0
+    const usable = addresses.filter(address => family === 0 || isIP(address) === family)
+    if (usable.length === 0)
+      return [Object.assign(new Error(`${hostname} did not resolve to a usable address`), { code: 'ENOTFOUND' }), []]
+    return options.all
+      ? [null, usable.map(address => ({ address, family: isIP(address) }))]
+      : [null, usable[0]!, isIP(usable[0]!)]
+  }
+  const asError = (error: unknown): Error => error instanceof Error ? error : new Error(String(error))
   return ((hostname: string, options: LookupOptions, callback: LookupCallback) => {
-    resolveHost(hostname).then((addresses) => {
-      const blocked = addresses.filter(address => !isAllowedAddress(address))
-      const family = typeof options.family === 'number' ? options.family : options.family === 'IPv6' ? 6 : options.family === 'IPv4' ? 4 : 0
-      const usable = addresses.filter(address => family === 0 || isIP(address) === family)
-      if (blocked.length > 0)
-        callback(new PublicNetworkError(`${hostname} is not on the public network (resolves to ${blocked.join(', ')})`), [])
-      else if (usable.length === 0)
-        callback(Object.assign(new Error(`${hostname} did not resolve to a usable address`), { code: 'ENOTFOUND' }), [])
-      else if (options.all)
-        callback(null, usable.map(address => ({ address, family: isIP(address) })))
-      else
-        callback(null, usable[0]!, isIP(usable[0]!))
-    }, (error: unknown) => {
-      callback(error instanceof Error ? error : new Error(String(error)), [])
-    })
+    // The callback runs outside the promise chain, as with `dns.lookup`.
+    resolveHost(hostname)
+      .then(addresses => decide(hostname, options, addresses), (error: unknown) => [asError(error), []] as Parameters<LookupCallback>)
+      .catch((error: unknown) => [asError(error), []] as Parameters<LookupCallback>)
+      .then(args => process.nextTick(() => callback(...args)))
   }) as LookupFunction
 }
 
@@ -166,14 +170,32 @@ function decodeBody(response: IncomingMessage): Readable {
   return decoder ? pipeline(response, decoder(), () => {}) : response
 }
 
+/** Idle time on a connection before the request fails, in milliseconds. */
+export const PUBLIC_FETCH_IDLE_TIMEOUT_MS = 30_000
+
+const DEFAULT_HEADERS = {
+  'accept': '*/*',
+  'accept-encoding': 'gzip, deflate, br',
+  'user-agent': 'gscdump (+https://gscdump.com)',
+}
+
+function timeoutError(url: string, ms: number): Error {
+  const error = new Error(`${url} sent no data for ${ms}ms`)
+  error.name = 'TimeoutError'
+  return error
+}
+
 /**
  * GET over `node:http` with a public-network policy on every connection. It
  * never follows redirects: the caller sends each hop back through this check.
- * Every failure rejects the promise; no response value can throw.
+ * Every failure rejects the promise or errors the body stream; none throws.
  */
-export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowedAddress?: AddressPolicy } = {}): PublicFetch {
+export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowedAddress?: AddressPolicy, idleTimeoutMs?: number } = {}): PublicFetch {
   const isAllowedAddress = options.isAllowedAddress ?? isPublicAddress
+  const idleTimeoutMs = options.idleTimeoutMs ?? PUBLIC_FETCH_IDLE_TIMEOUT_MS
   const lookup = createPublicLookup(options.resolveHost ?? systemHostLookup, isAllowedAddress)
+  // Own agents, so a pooled socket was always opened through this lookup.
+  const agents = { http: new HttpAgent({ keepAlive: true, lookup }), https: new HttpsAgent({ keepAlive: true, lookup }) }
   return (input, init = {}) => new Promise((resolve, reject) => {
     const target = checkPublicHttpUrl(input, isAllowedAddress)
     if (target._tag === 'deny') {
@@ -181,27 +203,36 @@ export function createPublicFetch(options: { resolveHost?: HostLookup, isAllowed
       return
     }
     const url = new URL(input)
-    const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
+    const secure = url.protocol === 'https:'
+    const request = (secure ? httpsRequest : httpRequest)(url, {
       method: init.method ?? 'GET',
-      headers: Object.fromEntries(new Headers(init.headers)),
+      headers: { ...DEFAULT_HEADERS, ...Object.fromEntries(new Headers(init.headers)) },
+      agent: secure ? agents.https : agents.http,
       lookup,
       ...(init.signal ? { signal: init.signal } : {}),
     }, (response) => {
-      const headers = new Headers()
-      for (const [name, value] of Object.entries(response.headers)) {
-        for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value])
-          headers.append(name, item)
+      try {
+        const headers = new Headers()
+        for (const [name, value] of Object.entries(response.headers)) {
+          for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value])
+            headers.append(name, item)
+        }
+        const status = response.statusCode ?? 0
+        resolve({
+          ok: status >= 200 && status < 300,
+          status,
+          statusText: response.statusMessage ?? '',
+          headers,
+          body: Readable.toWeb(decodeBody(response)) as unknown as ReadableStream<Uint8Array>,
+        })
       }
-      const status = response.statusCode ?? 0
-      const body = decodeBody(response)
-      resolve({
-        ok: status >= 200 && status < 300,
-        status,
-        statusText: response.statusMessage ?? '',
-        headers,
-        body: Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>,
-      })
+      catch (error) {
+        request.destroy()
+        reject(error)
+      }
     })
+    // An idle socket, before or during the body, ends the request. sitemapd maps `TimeoutError` to its `timeout` code.
+    request.setTimeout(idleTimeoutMs, () => request.destroy(timeoutError(input, idleTimeoutMs)))
     request.on('error', reject)
     request.end()
   })

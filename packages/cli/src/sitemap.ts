@@ -38,10 +38,17 @@ export interface LiveSitemapNetwork {
   isAllowedAddress: AddressPolicy
 }
 
+let defaultPublicFetch: PublicFetch | undefined
+
 function liveNetwork(network: Partial<LiveSitemapNetwork>): LiveSitemapNetwork {
   const resolveHost = network.resolveHost ?? systemHostLookup
   const isAllowedAddress = network.isAllowedAddress ?? isPublicAddress
-  return { resolveHost, isAllowedAddress, fetch: network.fetch ?? createPublicFetch({ resolveHost, isAllowedAddress }) }
+  // One default fetch, so repeated reads share its connection pool.
+  const fetch = network.fetch
+    ?? (network.resolveHost || network.isAllowedAddress
+      ? createPublicFetch({ resolveHost, isAllowedAddress })
+      : defaultPublicFetch ??= createPublicFetch())
+  return { resolveHost, isAllowedAddress, fetch }
 }
 
 /** Every request, each redirect and index child included, goes through the network policy. */
