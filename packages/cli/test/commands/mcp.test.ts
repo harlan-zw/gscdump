@@ -1,3 +1,4 @@
+import { runCommand } from 'citty'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mcpCommand } from '../../src/commands/mcp'
 
@@ -90,6 +91,53 @@ describe('mcp command', () => {
     await expect(options.getContext()).resolves.toMatchObject({ auth: 'resolved-auth' })
     expect(mocks.resolveAuth).toHaveBeenCalledWith(expect.objectContaining({ interactive: false }))
     expect(mocks.serverConnect).toHaveBeenCalled()
+  })
+
+  it('keeps write tools off unless --allow-writes is set', async () => {
+    mocks.resolveBYOK.mockReturnValue('token-abc')
+
+    await mcpCommand.run!({ args: {}, rawArgs: [], cmd: mcpCommand } as any)
+    await mcpCommand.run!({ args: { 'allow-writes': true }, rawArgs: ['--allow-writes'], cmd: mcpCommand } as any)
+
+    expect(mcpCommand.args).toHaveProperty('allow-writes')
+    expect(mocks.createGscMcpServer.mock.calls[0]![0]).toMatchObject({ allowWrites: false })
+    expect(mocks.createGscMcpServer.mock.calls[1]![0]).toMatchObject({ allowWrites: true })
+  })
+
+  it.each([
+    [['--allow-writes', 'false']],
+    [['--allow-writes=0']],
+    [['--allow-writes=no']],
+    [['--allowWrites=0']],
+    [['--allowWrites=no']],
+    [['--no-allow-writes=true']],
+    [['--no-allowWrites=false']],
+    [['--allow-writes', '--allowWrites=false']],
+    [['--allowWrites', '--allow-writes=false']],
+    [['--allow-writes', '--no-allow-writes']],
+    [['--no-allowWrites', '--allow-writes=true']],
+    [['--allow-writes=false', '--allow-writes']],
+    [['extra']],
+  ])('refuses ambiguous MCP arguments %j before it starts', async (rawArgs) => {
+    mocks.resolveBYOK.mockReturnValue('token-abc')
+    await expect(runCommand(mcpCommand, { rawArgs })).rejects.toThrow('gscdump mcp')
+    expect(mocks.createGscMcpServer).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [['--allow-writes'], true],
+    [['--allow-writes=true'], true],
+    [['--allow-writes=false'], false],
+    [['--no-allow-writes'], false],
+    [['--allowWrites'], true],
+    [['--allowWrites=false'], false],
+    [['--allow-writes', '--allowWrites=true'], true],
+    [['--no-allow-writes', '--allowWrites=false'], false],
+    [[], false],
+  ])('reads %j as allowWrites %s', async (rawArgs, allowWrites) => {
+    mocks.resolveBYOK.mockReturnValue('token-abc')
+    await runCommand(mcpCommand, { rawArgs })
+    expect(mocks.createGscMcpServer.mock.calls[0]![0]).toMatchObject({ allowWrites })
   })
 
   it('starts the MCP server when service-account auth is configured', async () => {

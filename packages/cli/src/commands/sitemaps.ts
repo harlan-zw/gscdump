@@ -176,7 +176,7 @@ const discoverCommand = defineCommand({
     const discovery = await discoverLiveSitemap(domain)
     const url = discovery._tag === 'found' ? discovery.url : null
     if (json) {
-      console.log(JSON.stringify({ domain, sitemap: url, status: discovery._tag }, null, 2))
+      console.log(JSON.stringify({ domain, sitemap: url, status: discovery._tag, ...(discovery._tag === 'incomplete' ? { failures: discovery.failures } : {}) }, null, 2))
       return
     }
     if (discovery._tag === 'incomplete')

@@ -37,10 +37,11 @@ const MCP_RETRIES = 1
  * tools read the config dir and profile of this invocation. Transport events
  * (stdin data) arrive outside the async context that started the server.
  */
-export async function startMcpServer(transport: Transport, runtime: CliRuntime = useCliRuntime()): Promise<McpServer> {
+export async function startMcpServer(transport: Transport, runtime: CliRuntime = useCliRuntime(), options: { allowWrites?: boolean } = {}): Promise<McpServer> {
   const server = createGscMcpServer({
     name: 'gscdump',
     version: VERSION,
+    allowWrites: options.allowWrites === true,
     getContext: async () => {
       const probe = await probeAuth()
       if (probe === 'hosted')
@@ -64,9 +65,43 @@ export async function startMcpServer(transport: Transport, runtime: CliRuntime =
   return server
 }
 
+/**
+ * Read `--allow-writes` from the raw arguments, not the parser. The parser
+ * treats `--allow-writes false` as the flag plus a stray argument, reads
+ * `--allow-writes=0` as true, and keeps true when kebab and camel spellings
+ * disagree. Each would enable writes, so `mcp` refuses stray arguments, any
+ * inline value other than `true` or `false`, and any mix of on and off.
+ */
+function resolveAllowWrites(args: { _?: unknown[] }, rawArgs: string[]): boolean {
+  if ((args._ ?? []).length > 0)
+    throw new Error(`gscdump mcp takes no arguments. Remove ${JSON.stringify(String(args._![0]))}, or use --allow-writes or --no-allow-writes.`)
+  const values = new Set<boolean>()
+  for (const arg of rawArgs) {
+    if (arg === '--')
+      break
+    const match = /^--(no-)?([^=]+)(=.*)?$/.exec(arg)
+    if (match?.[2]?.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`) !== 'allow-writes')
+      continue
+    const [, negated, , inline] = match
+    if (inline !== undefined && (negated || (inline !== '=true' && inline !== '=false')))
+      throw new Error(`gscdump mcp accepts --allow-writes, --allow-writes=true, --allow-writes=false, or --no-allow-writes. It got ${JSON.stringify(arg)}.`)
+    values.add(!negated && inline !== '=false')
+  }
+  if (values.size > 1)
+    throw new Error('gscdump mcp got both an --allow-writes and a --no-allow-writes setting. Pass one.')
+  return values.has(true)
+}
+
 export const mcpCommand = defineCommand({
   meta: mcpCommandMeta,
-  async run() {
-    await startMcpServer(new StdioServerTransport())
+  args: {
+    'allow-writes': {
+      type: 'boolean',
+      default: false,
+      description: 'Register tools that add, delete, or verify Sites, submit or delete Sitemaps, and send Indexing API notifications',
+    },
+  },
+  async run({ args, rawArgs }) {
+    await startMcpServer(new StdioServerTransport(), useCliRuntime(), { allowWrites: resolveAllowWrites(args, rawArgs) })
   },
 })

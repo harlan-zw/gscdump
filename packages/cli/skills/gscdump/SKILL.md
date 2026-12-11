@@ -309,7 +309,7 @@ A routing stop also has `siteUrl`. `STORE_RANGE_NOT_COVERED` adds `missingDates`
 | `gscdump auth` | `status`, `login`, `logout`, `refresh` |
 | `gscdump doctor` | Health checks for auth, scopes, Store, and reachability |
 | `gscdump init` | First-time setup. Without a terminal it never prompts: it uses a service account or environment credentials, or fails with both setup paths |
-| `gscdump mcp` | Start Google MCP tools in Local mode. Hosted mode uses `https://gscdump.com/mcp` |
+| `gscdump mcp` | Start read-only Google MCP tools in Local mode. `--allow-writes` adds Site, Sitemap, and indexing changes. Hosted mode uses `https://gscdump.com/mcp` |
 | `gscdump skill install` | Copy this skill into an agent skill directory |
 | `gscdump papercut` | Report a CLI problem to gscdump.com |
 | `gscdump telemetry record` | Explicitly record bounded, declared task quality without prompts or output bodies |
@@ -320,6 +320,8 @@ the matching `auth` subcommands.
 The local `gscdump mcp` server has no Bing tools. Use `gscdump bing` commands through this skill.
 Hosted MCP reads Bing for Sites linked to Bing, with `list-bing-sites`, `get-bing-data`, and `get-bing-totals`.
 `gscdump mcp` starts without authentication. Its Google tools then return an error with the command to run.
+By default `gscdump mcp` registers no tool that changes Google state.
+Start it with `--allow-writes` only when the user asks for MCP Site, Sitemap, verification, or indexing changes.
 A failed Google request returns its status, Google's explanation, and the next step in the tool result.
 
 ## Sync before local analysis
