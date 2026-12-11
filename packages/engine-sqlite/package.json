@@ -1,7 +1,7 @@
 {
   "name": "@gscdump/engine-sqlite",
   "type": "module",
-  "version": "8.0.0",
+  "version": "8.1.0",
   "description": "Run typed analytics over SQLite or Cloudflare D1 through an async executor. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
