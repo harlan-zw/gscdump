@@ -302,12 +302,15 @@ export const bingAuthorizationConfirmRequestV1Schema = z.strictObject({
   handoff: z.string().min(1).max(128),
   /** The fresh random verifier the starting browser's session holds: 43 to 128 unreserved characters, as PKCE uses. */
   browserVerifier: z.string().regex(/^[\w.~-]{43,128}$/),
+  /** Ask for the specific failure when a reconnect would remove access to a linked Site. */
+  reportAccountMismatch: z.literal(true).optional().meta({ 'x-gscdump-introduced': '7.36.0' }),
 })
 
 const confirmFailedResult = defineResponseObject({
   _tag: z.literal('failed'),
   reason: z.enum([
     'handoff-invalid',
+    'account-mismatch',
     'access-denied',
     'grant-rejected',
     'oauth-client-rejected',
@@ -325,7 +328,10 @@ const confirmFailedResult = defineResponseObject({
  * `partner.sites.indexing.bing.authorization.confirm`. `linked` carries the
  * Site's new state. `failed` with `handoff-invalid` covers an unknown, spent,
  * or expired handoff and a verifier from another browser alike. A retryable
- * failure asks the partner to start a new authorization.
+ * failure asks the partner to start a new authorization. Since 7.36.0, a
+ * request with `reportAccountMismatch: true` gets `account-mismatch` when
+ * the new grant would lose coverage for a linked Site. The current grant stays
+ * connected. Earlier clients receive `sites-forbidden` for the same refusal.
  */
 export const bingAuthorizationConfirmResultV1Schemas = {
   producer: z.discriminatedUnion('_tag', [linkedResult.producer, confirmFailedResult.producer]),

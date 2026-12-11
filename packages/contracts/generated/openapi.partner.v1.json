@@ -16110,7 +16110,7 @@
     },
     "/api/partner/v1/sites/{siteId}/indexing/bing/authorization": {
       "post": {
-        "description": "Returns a Microsoft authorize URL that expires at `expiresAt`. After consent, gscdump stores the grant, links the Site, and returns the browser to `returnUrl` with `bing=connected`, `bing=verification-required`, or `bing=error&reason=<reason>`. `returnUrl` must be a gscdump.com path or an allowed origin, otherwise the request fails with `400 invalid_request` and `details.reason` `return-url-not-allowed`. Only the Site owner's user credential may authorize. A credential a partner's server holds should send `browserChallenge`: the canonical unpadded base64url SHA-256 of a fresh, cryptographically random verifier that the partner keeps in the starting browser's session, one per authorization. With it, `returnUrl` must be on the partner's own allowed origin (`details.reason` `partner-return-url-required`), the browser returns with `bing=confirm&handoff=<code>`, and gscdump stores the grant only after `partner.sites.indexing.bing.authorization.confirm`. Without it, the consent completes unbound, as before; a later lifecycle step will require it.",
+        "description": "Returns a Microsoft authorize URL valid until `expiresAt`. Send a gscdump.com path or allowed origin as `returnUrl`. Other origins get `400 invalid_request` with `return-url-not-allowed`. Use the Site owner's user credential. A server-held partner credential should send `browserChallenge`, the unpadded base64url SHA-256 of a fresh random verifier saved in the starting browser's session. The return URL must then use the partner's allowed origin, or the request fails with `partner-return-url-required`. The browser returns with `bing=confirm&handoff=<code>`. Confirm spends that handoff and saves the grant. Without a challenge, the callback completes directly and returns `bing=connected`, `bing=verification-required`, or `bing=error&reason=<reason>`. A later release will require the challenge. Since 7.36.0, the plain callback returns `account-mismatch` if the new grant would drop a linked Site.",
         "operationId": "partner.sites.indexing.bing.authorization.create",
         "parameters": [
           {
@@ -16325,7 +16325,7 @@
     },
     "/api/partner/v1/sites/{siteId}/indexing/bing/authorization/confirm": {
       "post": {
-        "description": "Finishes a Bing authorization that a credential a partner's server holds started. Send the `handoff` the return URL received and the `browserVerifier` that the receiving browser's own session holds. Delete the verifier from the session when you send it. gscdump then spends the Microsoft code, stores the grant, and links the Site. Call it only from the session the browser returned to: a consent link opened by another person returns to a session that holds no verifier, or the wrong one. Only that partner credential for the Site owner may confirm; any other caller gets `403 forbidden` with `details.reason` `partner-credential-required`. Every expected outcome is a value: `linked` carries the new Site state, and `failed` says whether starting a new authorization can help. `handoff-invalid` covers an unknown, spent, or expired handoff and a wrong verifier alike. A handoff expires 5 minutes after the browser returns.",
+        "description": "Send the returned `handoff` and the `browserVerifier` from the starting browser's session. Delete the verifier when you send it. A handoff expires after 5 minutes. `handoff-invalid` covers unknown, spent, expired, or mismatched handoffs. Only the Site owner's server-held partner credential can confirm. Other callers receive `403 forbidden` with `partner-credential-required`. `linked` includes the new Site state. `failed` says if a new authorization can help. Since 7.36.0, send `reportAccountMismatch: true` to get `account-mismatch` with `retryable: false` when the new grant would drop a linked Site. The existing grant stays active. Older clients receive `sites-forbidden` for this refusal. To switch accounts, the owner disconnects Bing first.",
         "operationId": "partner.sites.indexing.bing.authorization.confirm",
         "parameters": [
           {
@@ -16361,6 +16361,11 @@
                     "maxLength": 128,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "reportAccountMismatch": {
+                    "const": true,
+                    "type": "boolean",
+                    "x-gscdump-introduced": "7.36.0"
                   }
                 },
                 "required": [
@@ -17164,6 +17169,7 @@
                             "reason": {
                               "enum": [
                                 "handoff-invalid",
+                                "account-mismatch",
                                 "access-denied",
                                 "grant-rejected",
                                 "oauth-client-rejected",

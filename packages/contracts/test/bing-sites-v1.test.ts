@@ -154,6 +154,16 @@ describe('bing link, authorization, and Sitemap submit v1', () => {
     expect(response.safeParse({ data: { _tag: 'grant-required', reason: 'grant-missing' }, meta }).success).toBe(false)
   })
 
+  it('opts into the account-mismatch failure without changing the legacy request', () => {
+    const operation = operations.confirmSiteBingAuthorization
+    const body = { handoff: 'h'.repeat(43), browserVerifier: 'v'.repeat(43) }
+    expect(operation.request.body.parse(body)).toEqual(body)
+    expect(operation.request.body.parse({ ...body, reportAccountMismatch: true })).toEqual({ ...body, reportAccountMismatch: true })
+    const response = { data: { _tag: 'failed', reason: 'account-mismatch', retryable: false }, meta }
+    expect(operation.responses[200].producer.parse(response)).toEqual(response)
+    expect(operation.responses[200].client.parse(response)).toEqual(response)
+  })
+
   it('accepts only an http or https Sitemap URL and names the submitted URL', () => {
     const operation = operations.submitSiteBingSitemap
     expect(operation.request.body.safeParse({}).success).toBe(true)
