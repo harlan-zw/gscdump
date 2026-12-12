@@ -98,7 +98,8 @@ const cases: readonly TreeShakeCase[] = [
     // Generative AI reporting includes live rows and saved capture coverage.
     // Site platform properties add eight partner operations. The measured registry is 259,374 B.
     // Bing totals query sort, filter, and comparison fields bring the measured registry to 260,847 B.
-    maxBytes: 262_000,
+    // The shared bounded linear-regex validator for Bing facets brings the measured registry to 269,799 B.
+    maxBytes: 272_000,
     allowedImports: ['zod'],
   },
   {

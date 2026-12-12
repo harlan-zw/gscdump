@@ -6,14 +6,18 @@ import type {
 import { readFile } from 'node:fs/promises'
 import {
   buildHttpOperationPath,
+  compileLinearRegex,
   createGscdumpV1Documents,
   createGscdumpV1Protocol,
   defineHttpOperation,
   defineHttpSurface,
+  encodeBingTotalsFacets,
   GSCDUMP_REALTIME_MAX_CONNECTION_SECONDS,
   GSCDUMP_REALTIME_PROTOCOL_VERSION,
   HTTP_V1_CREDENTIAL_SCOPES,
+  InvalidBingFacetRegexError,
   listHttpOperations,
+  parseBingTotalsFacets,
   REALTIME_V1_EVENT_SEMANTICS,
   resolveHttpOperation,
   serializeContractDocument,
@@ -972,5 +976,30 @@ describe('rows filter accepts query-builder output', () => {
       filter: { _filters: [{ dimension: 'query', operator: 'contains', expression: 'seo' }], nope: true },
     })
     expect(result.success).toBe(false)
+  })
+})
+
+describe('bing totals bounded linear regex contract', () => {
+  it('accepts bounded query segment and brand regex facets and evaluates them in linear time', () => {
+    const raw = encodeBingTotalsFacets([
+      { op: 'regex', value: '^¿?((how|what)\\b|(qué|cómo)([^a-z0-9]|$))' },
+      { op: 'notRegex', value: 'nuxt\\s*seo|nuxtseo\\.com' },
+    ])
+    expect(parseBingTotalsFacets(raw)).toHaveLength(2)
+
+    const matcher = compileLinearRegex('^(a+)+$')
+    const start = performance.now()
+    expect(matcher.test(`${'a'.repeat(500)}!`)).toBe(false)
+    expect(performance.now() - start).toBeLessThan(100)
+    expect(compileLinearRegex('^\\x66oo$').test('FOO')).toBe(true)
+    expect(compileLinearRegex('^[À-Ö]$').test('à')).toBe(true)
+    expect(compileLinearRegex('^ΟΣ$').test('ος')).toBe(true)
+  })
+
+  it('rejects lookarounds, backreferences, stacked quantifiers, and budget overflows in contract validation', () => {
+    for (const bad of ['(?=foo)bar', '(?!foo)bar', '(a)\\1', 'a{100}', 'a+{2}', '^.{65,}$', '\\p{L}', `([${'a-z'.repeat(150)}]{64}){2}`]) {
+      expect(() => compileLinearRegex(bad)).toThrow(InvalidBingFacetRegexError)
+      expect(parseBingTotalsFacets(encodeBingTotalsFacets([{ op: 'regex', value: bad }]))).toBeNull()
+    }
   })
 })

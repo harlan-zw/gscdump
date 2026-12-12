@@ -327,9 +327,11 @@
   chartAnnotationItemV1Schemas: object
   chartAnnotationsQueryV1Schema: object
   chartAnnotationsV1Schemas: object
+  compileLinearRegex: function
   createGscdumpV1Documents: function
   createGscdumpV1Protocol: function
   createHttpV1Registry: function
+  createLinearRegexBudget: function
   createRealtimeV1Schemas: function
   createSiteAnnotationV1Schema: object
   defineHttpOperation: function
@@ -417,6 +419,7 @@
   indexNowVerificationDiagnosticV1Schema: object
   indexNowVerificationDiagnosticV1Schemas: object
   indexNowWeekSummaryV1Schemas: object
+  InvalidBingFacetRegexError: function
   isUnknownHttpV1OperationError: function
   listHttpOperations: function
   parseBingTotalsFacets: function
@@ -504,8 +507,10 @@
   chartAnnotationItemV1Schemas: object
   chartAnnotationsQueryV1Schema: object
   chartAnnotationsV1Schemas: object
+  compileLinearRegex: function
   createGscdumpV1Protocol: function
   createHttpV1Registry: function
+  createLinearRegexBudget: function
   createSiteAnnotationV1Schema: object
   defineHttpOperation: function
   defineHttpSurface: function
@@ -577,6 +582,7 @@
   indexNowVerificationDiagnosticV1Schema: object
   indexNowVerificationDiagnosticV1Schemas: object
   indexNowWeekSummaryV1Schemas: object
+  InvalidBingFacetRegexError: function
   isUnknownHttpV1OperationError: function
   listHttpOperations: function
   parseBingTotalsFacets: function
