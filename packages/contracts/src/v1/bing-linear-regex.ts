@@ -403,7 +403,7 @@ class NfaCompiler {
       if (this.peek() !== ')')
         throw new InvalidBingFacetRegexError('Unclosed group in regex pattern.')
       this.pos++
-      return inner
+      return { start: inner.start, outs: inner.outs }
     }
     if (ch === '[')
       return this.parseCharClass()

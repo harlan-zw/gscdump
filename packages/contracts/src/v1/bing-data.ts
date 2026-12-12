@@ -62,7 +62,7 @@ export function parseBingTotalsFacets(raw: string): BingTotalsFacet[] | null {
  * Throws `InvalidBingFacetRegexError` with a specific message on invalid input.
  */
 export function compileBingTotalsFacets(raw?: string): CompiledBingTotalsFacet[] {
-  if (!raw)
+  if (raw === undefined)
     return []
   const parsed = parseBingTotalsFacets(raw)
   if (!parsed)

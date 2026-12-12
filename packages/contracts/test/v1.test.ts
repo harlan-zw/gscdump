@@ -996,9 +996,13 @@ describe('bing totals bounded linear regex contract', () => {
     expect(compileLinearRegex('^\\x66oo$').test('FOO')).toBe(true)
     expect(compileLinearRegex('^[À-Ö]$').test('à')).toBe(true)
     expect(compileLinearRegex('^ΟΣ$').test('ος')).toBe(true)
+    expect(compileLinearRegex('(^)+foo').test('foo')).toBe(true)
+    expect(compileLinearRegex('(\\b)?seo').test('nuxt seo')).toBe(true)
   })
 
-  it('rejects lookarounds, backreferences, quantified assertions, stacked quantifiers, and budget overflows on compile while keeping structural parse fast', () => {
+  it('rejects lookarounds, backreferences, quantified assertions, stacked quantifiers, empty payloads, and budget overflows on compile while keeping structural parse fast', () => {
+    expect(compileBingTotalsFacets(undefined)).toEqual([])
+    expect(() => compileBingTotalsFacets('')).toThrow(InvalidBingFacetRegexError)
     for (const bad of ['(?=foo)bar', '(?!foo)bar', '(a)\\1', '^*', '\\b+', 'a{100}', 'a+{2}', '^.{65,}$', '\\p{L}', `([${'a-z'.repeat(150)}]{64}){2}`]) {
       const encoded = encodeBingTotalsFacets([{ op: 'regex', value: bad }])
       // Structural parse succeeds pre-auth without compiling NFA states.

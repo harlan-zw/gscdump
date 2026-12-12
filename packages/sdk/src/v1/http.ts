@@ -524,6 +524,7 @@ interface GscdumpV1Runtime {
   protocol: GscdumpV1ProtocolShape
   parseRequestContext: (input: unknown) => AgentRequestContext
   requestContextHeaders: Record<keyof AgentRequestContext, string>
+  compileBingTotalsFacets: (raw?: string) => unknown
 }
 
 let runtimePromise: Promise<GscdumpV1Runtime> | undefined
@@ -535,6 +536,7 @@ function getRuntime(): Promise<GscdumpV1Runtime> {
     isUnknownHttpV1OperationError,
     agentRequestContextSchema,
     AGENT_REQUEST_HEADERS,
+    compileBingTotalsFacets,
   }) => {
     const protocol = createGscdumpV1Protocol()
     return {
@@ -543,6 +545,7 @@ function getRuntime(): Promise<GscdumpV1Runtime> {
       registry: createHttpV1Registry(protocol),
       parseRequestContext: input => agentRequestContextSchema.parse(input),
       requestContextHeaders: AGENT_REQUEST_HEADERS,
+      compileBingTotalsFacets,
     }
   })
 }
@@ -569,7 +572,7 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
     input: unknown,
     executeOptions: GscdumpV1ExecuteOptions = {},
   ): Promise<unknown> {
-    const { isUnknownOperationError, protocol, registry } = await getRuntime()
+    const { isUnknownOperationError, protocol, registry, compileBingTotalsFacets } = await getRuntime()
     const entry = (() => {
       try {
         return registry.operation(operationId)
@@ -603,6 +606,14 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
       input as Record<string, unknown>,
       executeOptions,
     )
+    if (operationId === 'partner.sites.bing.data.totals.get' && prepared.query && typeof prepared.query === 'object' && 'facets' in prepared.query && typeof prepared.query.facets === 'string') {
+      try {
+        compileBingTotalsFacets(prepared.query.facets)
+      }
+      catch (cause) {
+        throw requestValidationError(operation.id, 'query', cause)
+      }
+    }
     let url: string
     try {
       url = appendQuery(prepared.path, prepared.query)
