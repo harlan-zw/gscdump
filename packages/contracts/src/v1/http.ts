@@ -24,6 +24,15 @@ export type {
   BingTotalsFacet,
   BingTotalsSort,
 } from './bing-data'
+export {
+  compileLinearRegex,
+  createLinearRegexBudget,
+  InvalidBingFacetRegexError,
+} from './bing-linear-regex'
+export type {
+  LinearRegex,
+  LinearRegexBudget,
+} from './bing-linear-regex'
 export * from './bing-sites'
 export * from './fleet'
 export * from './generative-ai'

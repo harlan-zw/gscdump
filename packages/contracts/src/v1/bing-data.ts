@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { compileLinearRegex, createLinearRegexBudget } from './bing-linear-regex'
 import { defineResponseObject } from './http-core'
 
 const windowQuery = {
@@ -30,17 +31,6 @@ export type BingTotalsFacet = z.infer<typeof bingTotalsFacetSchema>
 
 const BING_TOTALS_MAX_FACETS = 10
 
-function isValidRegex(pattern: string): boolean {
-  try {
-    // eslint-disable-next-line no-new
-    new RegExp(pattern, 'i')
-    return true
-  }
-  catch {
-    return false
-  }
-}
-
 export function parseBingTotalsFacets(raw: string): BingTotalsFacet[] | null {
   let parsed: unknown
   try {
@@ -52,8 +42,14 @@ export function parseBingTotalsFacets(raw: string): BingTotalsFacet[] | null {
   const result = z.array(bingTotalsFacetSchema).max(BING_TOTALS_MAX_FACETS).safeParse(parsed)
   if (!result.success)
     return null
-  if (!result.data.every(facet => isValidRegex(facet.value)))
+  try {
+    const budget = createLinearRegexBudget()
+    for (const facet of result.data)
+      compileLinearRegex(facet.value, budget)
+  }
+  catch {
     return null
+  }
   return result.data
 }
 
