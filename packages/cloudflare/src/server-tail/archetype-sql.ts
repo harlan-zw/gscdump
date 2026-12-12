@@ -185,20 +185,25 @@ function prevAlias(metric: string): string {
   return `prev${metric.charAt(0).toUpperCase()}${metric.slice(1)}`
 }
 
-function moverClause(movers: string): { where: string } {
-  const curClicks = 'COALESCE(c.clicks, 0)'
-  const prevClicks = 'COALESCE(p.clicks, 0)'
+type MoverMetric = NonNullable<TopNBreakdownQuery['moverMetric']>
+
+function moverClause(movers: string, metric: MoverMetric): string {
   const curImpr = 'COALESCE(c.impressions, 0)'
   const prevImpr = 'COALESCE(p.impressions, 0)'
+  const metricRef = (source: 'c' | 'p'): string => metric === 'clicks' || metric === 'impressions'
+    ? `COALESCE(${source}.${metric}, 0)`
+    : `${source}.${metric}`
+  const rises = `${metricRef('c')} > ${metricRef('p')}`
+  const falls = `${metricRef('c')} < ${metricRef('p')}`
   switch (movers) {
     case 'improving':
-      return { where: `${curClicks} > ${prevClicks}` }
+      return metric === 'position' ? falls : rises
     case 'declining':
-      return { where: `${curClicks} < ${prevClicks}` }
+      return metric === 'position' ? rises : falls
     case 'new':
-      return { where: `${prevImpr} = 0 AND ${curImpr} > 0` }
+      return `${prevImpr} = 0 AND ${curImpr} > 0`
     case 'lost':
-      return { where: `${curImpr} = 0 AND ${prevImpr} > 0` }
+      return `${curImpr} = 0 AND ${prevImpr} > 0`
     default:
       throw new Error(`[archetype-sql] unknown movers mode: ${movers}`)
   }
@@ -209,12 +214,13 @@ function moverClause(movers: string): { where: string } {
 // `prevClicks` = COALESCE(p.clicks, 0), …) rather than the qualified join columns.
 // Ordering on a qualified `c.clicks` there would collide with the same-named
 // output alias and R2 SQL / DataFusion rejects it as ambiguous (40004).
-function moverOrderByAlias(movers: string): string {
+function moverOrderByAlias(movers: string, metric: MoverMetric): string {
+  const delta = `(${metric} - ${prevAlias(metric)})`
   switch (movers) {
     case 'improving':
-      return '(clicks - prevClicks) DESC'
+      return `${delta} ${metric === 'position' ? 'ASC' : 'DESC'}`
     case 'declining':
-      return '(clicks - prevClicks) ASC'
+      return `${delta} ${metric === 'position' ? 'DESC' : 'ASC'}`
     case 'new':
       return 'clicks DESC, impressions DESC'
     case 'lost':
@@ -386,10 +392,12 @@ function buildTopNBreakdown(q: TopNBreakdownQuery, pruned: boolean, mode: Partit
   const limit = `LIMIT ${Math.max(0, Math.floor(q.limit))}`
   const offset = q.offset && q.offset > 0 ? ` OFFSET ${Math.floor(q.offset)}` : ''
   const metricList0 = q.metrics.includes(q.orderBy.metric) ? q.metrics : [...q.metrics, q.orderBy.metric]
-  // compareRange movers rank on clicks/impressions deltas (see moverOrderByAlias),
-  // so those columns must be projected into the output even when not requested.
+  const moverMetric = q.moverMetric ?? 'clicks'
+  if (!STD_METRICS.includes(moverMetric))
+    throw new Error(`[archetype-sql] unknown mover metric: ${JSON.stringify(moverMetric)}`)
+  // Movers rank on projected deltas, including when the metric was not requested.
   const metricList = q.compareRange && q.movers
-    ? [...new Set<Metric>([...metricList0, 'clicks', 'impressions'])]
+    ? [...new Set<Metric>([...metricList0, 'clicks', 'impressions', moverMetric])]
     : metricList0
   const order = breakdownOrderBy(q.orderBy, metricList, orderKey)
   const variantSel = q.dimension === 'queryCanonical' ? ', COUNT(DISTINCT query) AS variantCount' : ''
@@ -442,8 +450,8 @@ function buildTopNBreakdown(q: TopNBreakdownQuery, pruned: boolean, mode: Partit
     // the ORDER BY moves to the OUTER select over the derived table and ranks on
     // the unqualified output aliases (`clicks`, `prevClicks`) so it never pulls a
     // qualified join column into the sort schema (R2 SQL 40004).
-    const moverWhere = q.movers ? `WHERE ${moverClause(q.movers).where} ` : ''
-    const outerOrder = q.movers ? `${moverOrderByAlias(q.movers)}, ${q.dimension} ASC` : order
+    const moverWhere = q.movers ? `WHERE ${moverClause(q.movers, moverMetric)} ` : ''
+    const outerOrder = q.movers ? `${moverOrderByAlias(q.movers, moverMetric)}, ${q.dimension} ASC` : order
     const inner = `SELECT COALESCE(c.k, p.k) AS ${q.dimension}, ${curCols}, ${prevCols}${variantOut}${totalCol} `
       + `FROM cur c FULL OUTER JOIN prev p ON c.k = p.k ${moverWhere}`
     const sql = `WITH cur AS (SELECT ${col} AS k, ${curMetrics}${variantSel} FROM ${factTableRef()} WHERE ${w.clause}${facet.sql} GROUP BY ${col}), `
