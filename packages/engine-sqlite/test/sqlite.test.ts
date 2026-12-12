@@ -1,8 +1,10 @@
 /**
  * @gscdump/engine-sqlite — schema, window, scope, typed query compilation.
- * Uses a stub executor to record SQL + params without a real sqlite backend.
+ * Tests use recorded SQL and a SQLite fixture.
  */
 
+import type { SQLInputValue } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import { desc, sql as drizzleSql, eq, sum } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/sqlite-core'
 import { describe, expect, it } from 'vitest'
@@ -177,6 +179,35 @@ describe('@gscdump/engine-sqlite', () => {
     expect(sql).toMatch(/from\s+"gsc_keywords"/i)
     expect(sql).toMatch(/"site_id"\s*=\s*\?/)
     expect(params).toEqual(['abc', '2026-01-01'])
+  })
+
+  it('preserves typed and raw reads through the SQLite proxy', async () => {
+    const database = new DatabaseSync(':memory:')
+    database.exec('CREATE TABLE gsc_keywords (query TEXT, clicks INTEGER)')
+    database.exec('INSERT INTO gsc_keywords VALUES (\'alpha\', 100), (\'beta\', 50)')
+    const runner = createSqliteInsightRunner({
+      rowsAsArrays: true,
+      executor: async (sql, params) => ({ rows: database.prepare(sql).all(...params as SQLInputValue[]) }),
+    })
+    try {
+      expect(await runner.db.select({ query: gsc_keywords.query, clicks: gsc_keywords.clicks })
+        .from(gsc_keywords)
+        .orderBy(gsc_keywords.query)).toEqual([
+        { query: 'alpha', clicks: 100 },
+        { query: 'beta', clicks: 50 },
+      ])
+      expect(await runner.db.select({ query: gsc_keywords.query }).from(gsc_keywords).where(eq(gsc_keywords.query, 'alpha')).get()).toEqual({ query: 'alpha' })
+      expect(await runner.db.select({ query: gsc_keywords.query }).from(gsc_keywords).where(eq(gsc_keywords.query, 'missing')).get()).toBeUndefined()
+      expect(await runner.db.all(drizzleSql`SELECT query, clicks FROM gsc_keywords ORDER BY query`)).toEqual([
+        { query: 'alpha', clicks: 100 },
+        { query: 'beta', clicks: 50 },
+      ])
+      expect(await runner.db.get(drizzleSql`SELECT clicks FROM gsc_keywords WHERE query = ${'beta'}`))
+        .toEqual({ clicks: 50 })
+    }
+    finally {
+      database.close()
+    }
   })
 
   it('rowsAsArrays: true converts object rows to positional values', async () => {
