@@ -1819,7 +1819,7 @@ export function createGscdumpV1Protocol() {
         lifecycle: { introduced: '7.19.0' },
         docs: {
           summary: 'Read ranked Bing keyword or Page totals',
-          description: 'Sums each keyword or Page across a bounded provider-date range from the latest successful dataset, ranked by clicks, then impressions, then the keyword or Page URL in binary order. `pagination.total` counts distinct keywords or Pages, and `totals` sums every row in the range. Ranked rows are not complete Site totals.',
+          description: 'Sums each keyword or Page across a bounded provider-date range from the latest successful dataset. Supports optional sorting (`clicks`, `impressions`, `ctr`, `position`), substring search, regex facets, and a paired comparison window. `pagination.total` counts matching distinct keywords or Pages, and `totals` sums every matching row in the range. Ranked rows are not complete Site totals.',
           tags: ['Analytics'],
           examples: {
             request: { params: { siteId: 's_01' }, query: { dataset: 'keywords', startDate: '2026-08-01', endDate: '2026-08-31', limit: 10, offset: 0 } },

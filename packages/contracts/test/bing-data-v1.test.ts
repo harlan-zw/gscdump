@@ -1,4 +1,4 @@
-import { createGscdumpV1Protocol } from '@gscdump/contracts/v1'
+import { createGscdumpV1Protocol, encodeBingTotalsFacets, parseBingTotalsFacets } from '@gscdump/contracts/v1'
 import { describe, expect, it } from 'vitest'
 
 const request = { dataset: 'traffic', startDate: '2026-08-01', endDate: '2026-08-31', limit: 25, offset: 0 }
@@ -82,5 +82,49 @@ describe('bing keyword and Page totals', () => {
     const pages = { ...totals, dataset: 'pages', semantics: 'ranked-page-totals', rows: [{ page: 'https://nuxtseo.com/docs', clicks: 1, impressions: 2, averageClickPosition: null, averageImpressionPosition: 3 }] }
     expect(response.producer.parse({ data: pages, meta }).data).toEqual(pages)
     expect(response.producer.safeParse({ data: { ...pages, rows: [{ ...pages.rows[0], page: 'docs' }] }, meta }).success).toBe(false)
+  })
+  it('accepts sort, direction, search, facets, and paired comparison window', () => {
+    const operation = createGscdumpV1Protocol().surfaces.partner.operations.getSiteBingDataTotals
+    const facets = encodeBingTotalsFacets([
+      { op: 'regex', value: '^how\\b' },
+      { op: 'notRegex', value: 'nuxt' },
+    ])
+    const extended = {
+      ...totalsRequest,
+      sort: 'impressions' as const,
+      direction: 'desc' as const,
+      search: 'seo',
+      facets,
+      compareStartDate: '2026-07-01',
+      compareEndDate: '2026-07-31',
+    }
+    expect(operation.request.query.parse(extended)).toEqual(extended)
+    expect(parseBingTotalsFacets(facets)).toEqual([
+      { op: 'regex', value: '^how\\b' },
+      { op: 'notRegex', value: 'nuxt' },
+    ])
+
+    const compared = {
+      ...totals,
+      prevTotals: { clicks: 6, impressions: 100 },
+      rows: [{ ...totals.rows[0], prevClicks: 4, prevImpressions: 70, prevAverageClickPosition: 3.1, prevAverageImpressionPosition: 4.5 }],
+    }
+    expect(operation.responses[200].producer.parse({ data: compared, meta }).data).toEqual(compared)
+  })
+  it.each([
+    { sort: 'revenue' },
+    { direction: 'up' },
+    { search: '   ' },
+    { facets: 'not-json' },
+    { facets: JSON.stringify([{ op: 'regex', value: '[invalid' }]) },
+    { facets: JSON.stringify([{ op: 'equals', value: 'nuxt' }]) },
+    { facets: JSON.stringify(Array.from({ length: 11 }, (_, i) => ({ op: 'regex', value: `q${i}` }))) },
+    { compareStartDate: '2026-07-01' },
+    { compareEndDate: '2026-07-31' },
+    { compareStartDate: '2026-07-31', compareEndDate: '2026-07-01' },
+    { compareStartDate: '2025-07-01', compareEndDate: '2026-07-31' },
+  ])('rejects invalid totals filter or comparison %j', (override) => {
+    const operation = createGscdumpV1Protocol().surfaces.partner.operations.getSiteBingDataTotals
+    expect(operation.request.query.safeParse({ ...totalsRequest, ...override }).success).toBe(false)
   })
 })
