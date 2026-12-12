@@ -320,6 +320,9 @@
   bingSiteStateV1Schemas: object
   bingSitesV1Schemas: object
   bingSiteV1Schemas: object
+  bingTotalsDirectionSchema: object
+  bingTotalsFacetSchema: object
+  bingTotalsSortSchema: object
   buildHttpOperationPath: function
   chartAnnotationItemV1Schemas: object
   chartAnnotationsQueryV1Schema: object
@@ -333,6 +336,7 @@
   defineHttpSurface: function
   defineResponseObject: function
   defineSuccessResponse: function
+  encodeBingTotalsFacets: function
   FLEET_SUMMARY_MAX_SITES: number
   FLEET_SUMMARY_PERIODS: object
   FLEET_SUMMARY_SORT_FIELDS: object
@@ -415,6 +419,7 @@
   indexNowWeekSummaryV1Schemas: object
   isUnknownHttpV1OperationError: function
   listHttpOperations: function
+  parseBingTotalsFacets: function
   parseGoogleSubmissionRefusal: function
   platformPropertyBindingIdV1Schema: object
   platformPropertyCandidateV1Schema: object
@@ -492,6 +497,9 @@
   bingSiteStateV1Schemas: object
   bingSitesV1Schemas: object
   bingSiteV1Schemas: object
+  bingTotalsDirectionSchema: object
+  bingTotalsFacetSchema: object
+  bingTotalsSortSchema: object
   buildHttpOperationPath: function
   chartAnnotationItemV1Schemas: object
   chartAnnotationsQueryV1Schema: object
@@ -503,6 +511,7 @@
   defineHttpSurface: function
   defineResponseObject: function
   defineSuccessResponse: function
+  encodeBingTotalsFacets: function
   FLEET_SUMMARY_MAX_SITES: number
   FLEET_SUMMARY_PERIODS: object
   FLEET_SUMMARY_SORT_FIELDS: object
@@ -570,6 +579,7 @@
   indexNowWeekSummaryV1Schemas: object
   isUnknownHttpV1OperationError: function
   listHttpOperations: function
+  parseBingTotalsFacets: function
   parseGoogleSubmissionRefusal: function
   platformPropertyBindingIdV1Schema: object
   platformPropertyCandidateV1Schema: object

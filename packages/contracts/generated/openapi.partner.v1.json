@@ -12971,7 +12971,7 @@
     },
     "/api/partner/v1/sites/{siteId}/bing/data/totals": {
       "get": {
-        "description": "Sums each keyword or Page across a bounded provider-date range from the latest successful dataset, ranked by clicks, then impressions, then the keyword or Page URL in binary order. `pagination.total` counts distinct keywords or Pages, and `totals` sums every row in the range. Ranked rows are not complete Site totals.",
+        "description": "Sums each keyword or Page across a bounded provider-date range from the latest successful dataset. Supports optional sorting (`clicks`, `impressions`, `ctr`, `position`), substring search, regex facets, and a paired comparison window. `pagination.total` counts matching distinct keywords or Pages, and `totals` sums every matching row in the range. Ranked rows are not complete Site totals.",
         "operationId": "partner.sites.bing.data.totals.get",
         "parameters": [
           {
@@ -12980,6 +12980,26 @@
             "required": true,
             "schema": {
               "pattern": "^s_[\\w-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "compareEndDate",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "compareStartDate",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
               "type": "string"
             }
           },
@@ -12997,11 +13017,33 @@
           },
           {
             "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "endDate",
             "required": true,
             "schema": {
               "format": "date",
               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "facets",
+            "required": false,
+            "schema": {
+              "maxLength": 8000,
+              "minLength": 2,
               "type": "string"
             }
           },
@@ -13025,6 +13067,30 @@
               "maximum": 100000,
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "enum": [
+                "clicks",
+                "impressions",
+                "ctr",
+                "position"
+              ],
+              "type": "string"
             }
           },
           {
@@ -13093,6 +13159,24 @@
                               ],
                               "type": "object"
                             },
+                            "prevTotals": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "clicks": {
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                "impressions": {
+                                  "minimum": 0,
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "clicks",
+                                "impressions"
+                              ],
+                              "type": "object"
+                            },
                             "rows": {
                               "items": {
                                 "additionalProperties": false,
@@ -13130,6 +13214,36 @@
                                   "page": {
                                     "format": "uri",
                                     "type": "string"
+                                  },
+                                  "prevAverageClickPosition": {
+                                    "anyOf": [
+                                      {
+                                        "minimum": 0,
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "prevAverageImpressionPosition": {
+                                    "anyOf": [
+                                      {
+                                        "minimum": 0,
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "prevClicks": {
+                                    "minimum": 0,
+                                    "type": "number"
+                                  },
+                                  "prevImpressions": {
+                                    "minimum": 0,
+                                    "type": "number"
                                   }
                                 },
                                 "required": [
@@ -13348,6 +13462,24 @@
                               ],
                               "type": "object"
                             },
+                            "prevTotals": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "clicks": {
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                "impressions": {
+                                  "minimum": 0,
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "clicks",
+                                "impressions"
+                              ],
+                              "type": "object"
+                            },
                             "rows": {
                               "items": {
                                 "additionalProperties": false,
@@ -13384,6 +13516,36 @@
                                   },
                                   "keyword": {
                                     "type": "string"
+                                  },
+                                  "prevAverageClickPosition": {
+                                    "anyOf": [
+                                      {
+                                        "minimum": 0,
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "prevAverageImpressionPosition": {
+                                    "anyOf": [
+                                      {
+                                        "minimum": 0,
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "prevClicks": {
+                                    "minimum": 0,
+                                    "type": "number"
+                                  },
+                                  "prevImpressions": {
+                                    "minimum": 0,
+                                    "type": "number"
                                   }
                                 },
                                 "required": [
