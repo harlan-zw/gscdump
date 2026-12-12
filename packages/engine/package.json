@@ -1,7 +1,7 @@
 {
   "name": "@gscdump/engine",
   "type": "module",
-  "version": "8.5.0",
+  "version": "8.5.1",
   "description": "Store Search Console data in append-only Parquet files and query it with DuckDB, in Node and edge runtimes. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",

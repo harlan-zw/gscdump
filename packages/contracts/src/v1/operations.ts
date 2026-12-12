@@ -970,7 +970,7 @@ export function createGscdumpV1Protocol() {
     'contract_violation',
   ] as const
   const generativeAiReportErrors = [...partnerSiteErrors, 'service_unavailable'] as const
-  const profileHeaders = requestHeaders.extend({ 'x-gscdump-site-team': realtimeSchemas.publicTeamId })
+  const profileHeaders = requestHeaders.extend({ 'x-gscdump-site-team': partnerTeamPathId })
   const profileExample = { bindingId: '11111111-1111-4111-8111-111111111111', property: 'sc-creator-profile:x.com/example', platform: 'x', enabled: true }
   const profileSiteExample = { params: { siteId: 's_01' }, headers: { 'x-gscdump-site-team': 't_01' } }
   const profileBindingExample = { ...profileSiteExample, params: { ...profileSiteExample.params, bindingId: profileExample.bindingId } }
