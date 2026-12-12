@@ -12,14 +12,13 @@ on:
       - LICENSE
   workflow_dispatch:
 
-concurrency:
-  group: perf
-  cancel-in-progress: false
-
 jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    concurrency:
+      group: perf
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
