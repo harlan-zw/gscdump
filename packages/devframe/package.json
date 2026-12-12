@@ -1,7 +1,7 @@
 {
   "name": "@gscdump/devframe",
   "type": "module",
-  "version": "8.6.0",
+  "version": "8.6.1",
   "description": "Show Search Console clicks, impressions, and queries for the page you are developing, in Vite DevTools and any devframe hub. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
