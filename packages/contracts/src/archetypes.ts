@@ -73,6 +73,8 @@ export interface TopNBreakdownQuery extends ArchetypeQueryBase {
   offset?: number
   includeTotal?: boolean
   movers?: 'improving' | 'declining' | 'new' | 'lost'
+  /** Metric used to filter and rank improving and declining rows. Defaults to clicks. */
+  moverMetric?: 'clicks' | 'impressions' | 'ctr' | 'position'
 }
 
 export interface SingleRowLookupQuery extends ArchetypeQueryBase {
@@ -192,6 +194,7 @@ export interface TopNBreakdownOptions {
   facets?: readonly ArchetypeFacet[]
   includeTotal?: boolean
   movers?: NonNullable<TopNBreakdownQuery['movers']>
+  moverMetric?: TopNBreakdownQuery['moverMetric']
 }
 
 export function topNBreakdown(
@@ -214,6 +217,7 @@ export function topNBreakdown(
     ...(options.facets?.length ? { facets: options.facets } : {}),
     ...(options.includeTotal ? { includeTotal: true } : {}),
     ...(options.movers ? { movers: options.movers } : {}),
+    ...(options.moverMetric ? { moverMetric: options.moverMetric } : {}),
   }
 }
 
