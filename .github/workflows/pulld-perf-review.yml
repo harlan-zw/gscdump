@@ -1,13 +1,12 @@
-# Post-push performance regression detection and weekly proactive optimization
-# over refs/notes/perf measurements using Pulld's built-in perf-review routine.
+# Weekly proactive optimization and manual perf reviews over refs/notes/perf
+# measurements using Pulld's built-in perf-review routine.
+# Post-push regression checks run from perf.yml so OIDC stays on the push event
+# (trusted tier) instead of workflow_run (downgraded to untrusted by Pulld).
 # Reads PULLD_RELAY_URL from organization or repository variables automatically.
 
 name: Pulld Perf Review
 
 on:
-  workflow_run:
-    workflows: [Perf]
-    types: [completed]
   schedule:
     - cron: '0 1 * * 1'
   workflow_dispatch:
@@ -30,7 +29,6 @@ permissions:
 
 jobs:
   perf-review:
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     concurrency:
       group: pulld-perf-review
       cancel-in-progress: false
@@ -43,5 +41,5 @@ jobs:
       state-key: perf-review
       verify: pnpm test
       script-env: |
-        PERF_MODE=${{ github.event_name == 'workflow_run' && 'regression' || inputs.mode || 'optimize' }}
+        PERF_MODE=${{ inputs.mode || 'optimize' }}
         PERF_OPPORTUNITY_COOLDOWN_DAYS=7
