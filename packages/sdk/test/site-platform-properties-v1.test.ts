@@ -12,6 +12,19 @@ function partnerResponse(data: unknown) {
 }
 
 describe('site platform properties', () => {
+  it.each(['t_01', '22222222-2222-4222-8222-222222222222'])('forwards a supported partner Team reference %s', async (teamId) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(partnerResponse([]))
+    const client = createGscdumpV1Client({ apiRoot: 'https://example.test/api', credential: 'key', fetch })
+
+    await expect(client.listSitePlatformProperties({
+      headers: { 'x-gscdump-site-team': teamId },
+      params: { siteId },
+    })).resolves.toMatchObject({ data: [] })
+
+    const requestHeaders = new Headers(fetch.mock.calls[0]?.[1]?.headers)
+    expect(requestHeaders.get('x-gscdump-site-team')).toBe(teamId)
+  })
+
   it('discovers and attaches the exact provider property before querying by binding', async () => {
     const calls: Array<{ path: string, method: string | undefined, body: unknown }> = []
     const profile = { bindingId, property, platform: 'x', enabled: true }
@@ -57,6 +70,7 @@ describe('site platform properties', () => {
       body: { ...range, endDate: '2026-10-31', sql: 'SELECT * FROM dates' },
     })).rejects.toMatchObject({ code: 'request_validation' })
     await expect(client.listSitePlatformProperties({ params: { siteId } })).rejects.toMatchObject({ code: 'request_validation' })
+    await expect(client.listSitePlatformProperties({ params: { siteId }, headers: { 'x-gscdump-site-team': 'unknown-team' } })).rejects.toMatchObject({ code: 'request_validation' })
     expect(fetch).not.toHaveBeenCalled()
   })
 })
