@@ -110,4 +110,23 @@ describe('bing public dataset client', () => {
     })
     expect(fetch).toHaveBeenCalledTimes(1)
   })
+
+  it.each([
+    ['[invalid', 'unclosed character class'],
+    ['(?=lookahead)', 'lookaround'],
+    ['^*', 'quantified assertion'],
+  ])('rejects invalid Bing regex facet %s (%s) before sending a request', async (pattern) => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const client = createGscdumpV1Client({ apiRoot: '/api/_gscdump', credential: 'user_secret', fetch })
+    await expect(client.getSiteBingDataTotals({
+      params: { siteId: 's_site' },
+      query: {
+        dataset: 'keywords',
+        startDate: '2026-08-01',
+        endDate: '2026-08-31',
+        facets: encodeBingTotalsFacets([{ op: 'regex', value: pattern }]),
+      },
+    })).rejects.toMatchObject({ code: 'request_validation' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
 })

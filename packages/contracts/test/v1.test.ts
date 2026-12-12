@@ -6,6 +6,7 @@ import type {
 import { readFile } from 'node:fs/promises'
 import {
   buildHttpOperationPath,
+  compileBingTotalsFacets,
   compileLinearRegex,
   createGscdumpV1Documents,
   createGscdumpV1Protocol,
@@ -21,6 +22,7 @@ import {
   REALTIME_V1_EVENT_SEMANTICS,
   resolveHttpOperation,
   serializeContractDocument,
+  validateBingTotalsFacets,
 } from '@gscdump/contracts/v1'
 import { createGscdumpV1BrowserSchemas } from '@gscdump/contracts/v1/browser'
 import { createRealtimeV1Schemas } from '@gscdump/contracts/v1/realtime'
@@ -994,12 +996,21 @@ describe('bing totals bounded linear regex contract', () => {
     expect(compileLinearRegex('^\\x66oo$').test('FOO')).toBe(true)
     expect(compileLinearRegex('^[À-Ö]$').test('à')).toBe(true)
     expect(compileLinearRegex('^ΟΣ$').test('ος')).toBe(true)
+    expect(compileLinearRegex('(^)+foo').test('foo')).toBe(true)
+    expect(compileLinearRegex('(\\b)?seo').test('nuxt seo')).toBe(true)
   })
 
-  it('rejects lookarounds, backreferences, stacked quantifiers, and budget overflows in contract validation', () => {
-    for (const bad of ['(?=foo)bar', '(?!foo)bar', '(a)\\1', 'a{100}', 'a+{2}', '^.{65,}$', '\\p{L}', `([${'a-z'.repeat(150)}]{64}){2}`]) {
+  it('rejects lookarounds, backreferences, quantified assertions, stacked quantifiers, empty payloads, and budget overflows on compile while keeping structural parse fast', () => {
+    expect(compileBingTotalsFacets(undefined)).toEqual([])
+    expect(() => compileBingTotalsFacets('')).toThrow(InvalidBingFacetRegexError)
+    for (const bad of ['(?=foo)bar', '(?!foo)bar', '(a)\\1', '^*', '\\b+', 'a{100}', 'a+{2}', '^.{65,}$', '\\p{L}', `([${'a-z'.repeat(150)}]{64}){2}`]) {
+      const encoded = encodeBingTotalsFacets([{ op: 'regex', value: bad }])
+      // Structural parse succeeds pre-auth without compiling NFA states.
+      expect(parseBingTotalsFacets(encoded)).toEqual([{ op: 'regex', value: bad }])
       expect(() => compileLinearRegex(bad)).toThrow(InvalidBingFacetRegexError)
-      expect(parseBingTotalsFacets(encodeBingTotalsFacets([{ op: 'regex', value: bad }]))).toBeNull()
+      expect(() => compileBingTotalsFacets(encoded)).toThrow(InvalidBingFacetRegexError)
+      expect(validateBingTotalsFacets(encoded)).toBeNull()
     }
+    expect(validateBingTotalsFacets(encodeBingTotalsFacets([{ op: 'regex', value: '^how\\b' }]))).toHaveLength(1)
   })
 })

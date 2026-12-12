@@ -1,4 +1,4 @@
-import { createGscdumpV1Protocol, encodeBingTotalsFacets, parseBingTotalsFacets } from '@gscdump/contracts/v1'
+import { compileBingTotalsFacets, createGscdumpV1Protocol, encodeBingTotalsFacets, parseBingTotalsFacets, validateBingTotalsFacets } from '@gscdump/contracts/v1'
 import { describe, expect, it } from 'vitest'
 
 const request = { dataset: 'traffic', startDate: '2026-08-01', endDate: '2026-08-31', limit: 25, offset: 0 }
@@ -116,7 +116,6 @@ describe('bing keyword and Page totals', () => {
     { direction: 'up' },
     { search: '   ' },
     { facets: 'not-json' },
-    { facets: JSON.stringify([{ op: 'regex', value: '[invalid' }]) },
     { facets: JSON.stringify([{ op: 'equals', value: 'nuxt' }]) },
     { facets: JSON.stringify(Array.from({ length: 11 }, (_, i) => ({ op: 'regex', value: `q${i}` }))) },
     { compareStartDate: '2026-07-01' },
@@ -126,5 +125,13 @@ describe('bing keyword and Page totals', () => {
   ])('rejects invalid totals filter or comparison %j', (override) => {
     const operation = createGscdumpV1Protocol().surfaces.partner.operations.getSiteBingDataTotals
     expect(operation.request.query.safeParse({ ...totalsRequest, ...override }).success).toBe(false)
+  })
+  it('defers regex compilation past structural query parsing and rejects invalid patterns at compile/validate time', () => {
+    const operation = createGscdumpV1Protocol().surfaces.partner.operations.getSiteBingDataTotals
+    const invalidRegexFacets = JSON.stringify([{ op: 'regex', value: '[invalid' }])
+    expect(operation.request.query.safeParse({ ...totalsRequest, facets: invalidRegexFacets }).success).toBe(true)
+    expect(validateBingTotalsFacets(invalidRegexFacets)).toBeNull()
+    expect(() => compileBingTotalsFacets(invalidRegexFacets)).toThrow()
+    expect(() => compileBingTotalsFacets('')).toThrow()
   })
 })
