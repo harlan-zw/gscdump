@@ -1,7 +1,7 @@
 {
   "name": "@gscdump/engine-gsc-api",
   "type": "module",
-  "version": "8.5.1",
+  "version": "8.6.0",
   "description": "Use the live Google Search Console API as an AnalysisQuerySource for Analyzers with row plans. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
