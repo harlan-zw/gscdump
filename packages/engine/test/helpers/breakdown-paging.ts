@@ -76,3 +76,46 @@ export async function verifyCompositePaging(compile: (limit: number) => { sql: s
   expect(exported).toEqual(keys)
   expect(new Set(exported).size).toBe(keys.length)
 }
+
+export async function verifyMoverRanking(compile: (query: TopNBreakdownQuery) => { sql: string, params: unknown[] }): Promise<void> {
+  await db.query(`
+    CREATE TABLE mover_inputs AS SELECT date::DATE AS date, query, clicks, impressions, sum_position
+    FROM (VALUES
+      ('2026-02-05', 'alpha', 2, 8, 32), ('2026-03-05', 'alpha', 10, 12, 24),
+      ('2026-02-05', 'beta', 8, 10, 10), ('2026-03-05', 'beta', 3, 100, 100),
+      ('2026-02-05', 'gamma', 9, 30, 90), ('2026-03-05', 'gamma', 3, 20, 120),
+      ('2026-03-05', 'only current', 0, 200, 0)
+    ) AS facts(date, query, clicks, impressions, sum_position)
+  `)
+  const cases = [
+    ['clicks', 'improving', ['alpha']],
+    ['impressions', 'improving', ['only current', 'beta']],
+    ['impressions', 'declining', ['gamma']],
+    ['ctr', 'declining', ['beta', 'gamma']],
+    ['position', 'improving', ['alpha']],
+    ['position', 'declining', ['gamma']],
+  ] as const
+  for (const [moverMetric, movers, expected] of cases) {
+    const query = { ...pagingArchetype(2, true), movers, moverMetric } satisfies TopNBreakdownQuery
+    const plan = compile(query)
+    const rows = await db.query(plan.sql, plan.params)
+    expect(rows.map(row => row.query), `${movers} ${moverMetric}`).toEqual(expected)
+  }
+}
+
+export async function verifyDeviceMovers(compile: (query: TopNBreakdownQuery) => { sql: string, params: unknown[] }): Promise<void> {
+  await db.query(`
+    CREATE TABLE dates AS SELECT date::DATE AS date,
+      clicks_desktop, impressions_desktop, sum_position_desktop,
+      clicks_mobile, impressions_mobile, sum_position_mobile,
+      0 AS clicks_tablet, 0 AS impressions_tablet, 0 AS sum_position_tablet
+    FROM (VALUES
+      ('2026-02-05', 6, 20, 40, 2, 100, 100),
+      ('2026-03-05', 5, 80, 160, 12, 110, 110)
+    ) AS facts(date, clicks_desktop, impressions_desktop, sum_position_desktop,
+      clicks_mobile, impressions_mobile, sum_position_mobile)
+  `)
+  const plan = compile({ ...pagingArchetype(1, true), dimension: 'device', movers: 'improving', moverMetric: 'impressions' })
+  const rows = await db.query(plan.sql, plan.params)
+  expect(rows.map(row => row.device)).toEqual(['DESKTOP'])
+}

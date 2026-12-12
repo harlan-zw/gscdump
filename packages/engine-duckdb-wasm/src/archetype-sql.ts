@@ -18,6 +18,7 @@
  */
 
 import type { ArchetypeQuery } from '@gscdump/contracts/archetypes'
+import { moverSql } from '@gscdump/engine/sql-fragments'
 
 /** A compiled, parameterised statement. */
 export interface CompiledArchetypeSql {
@@ -202,31 +203,6 @@ function prevAlias(metric: string): string {
 }
 
 /**
- * Movers re-ranking over the joined current (`c`) / previous (`p`) CTEs.
- * `improving`/`declining` rank by click delta; `new`/`lost` filter on
- * impressions appearing / disappearing. Returns the `WHERE` body (sans keyword)
- * and the `ORDER BY` body. Shared verbatim by both engine compilers.
- */
-function moverClause(movers: string): { where: string, order: string } {
-  const curClicks = 'COALESCE(c.clicks, 0)'
-  const prevClicks = 'COALESCE(p.clicks, 0)'
-  const curImpr = 'COALESCE(c.impressions, 0)'
-  const prevImpr = 'COALESCE(p.impressions, 0)'
-  switch (movers) {
-    case 'improving':
-      return { where: `${curClicks} > ${prevClicks}`, order: `(${curClicks} - ${prevClicks}) DESC` }
-    case 'declining':
-      return { where: `${curClicks} < ${prevClicks}`, order: `(${curClicks} - ${prevClicks}) ASC` }
-    case 'new':
-      return { where: `${prevImpr} = 0 AND ${curImpr} > 0`, order: `${curClicks} DESC, ${curImpr} DESC` }
-    case 'lost':
-      return { where: `${curImpr} = 0 AND ${prevImpr} > 0`, order: `${prevImpr} DESC` }
-    default:
-      throw new Error(`[archetype-sql] unknown movers mode: ${movers}`)
-  }
-}
-
-/**
  * Cross-cutting facet predicates (Country/Device/Brand). `eq` → `col = ?`;
  * `regex`/`notRegex` → DuckDB `regexp_matches(LOWER(col), ?)` (brand
  * classification on `query`). Returns a leading ` AND …` fragment so it appends
@@ -346,9 +322,12 @@ export function compileArchetypeSql(query: ArchetypeQuery): CompiledArchetypeSql
       const where = rangePredicate(query)
       const cmp = compareRangePredicate(query)
       const dir = query.orderBy.dir === 'asc' ? 'ASC' : 'DESC'
-      const metricList = query.metrics.includes(query.orderBy.metric)
+      const requestedMetrics = query.metrics.includes(query.orderBy.metric)
         ? query.metrics
         : [...query.metrics, query.orderBy.metric]
+      const moverMetric = query.moverMetric ?? 'clicks'
+      const mover = cmp && query.movers ? moverSql(query.movers, moverMetric, 'join') : undefined
+      const metricList = mover ? [...new Set([...requestedMetrics, 'clicks', 'impressions', moverMetric])] : requestedMetrics
       const tieImpressions = query.orderBy.metric === 'clicks' && dir === 'DESC' && metricList.includes('impressions')
       // compareRange branches join `FROM cur c FULL OUTER JOIN prev p` and
       // re-alias the qualified `c.<metric>` back to the bare output name, which
@@ -359,6 +338,8 @@ export function compileArchetypeSql(query: ArchetypeQuery): CompiledArchetypeSql
       const compareOrder = tieImpressions
         ? `COALESCE(c.${query.orderBy.metric}, 0) ${dir}, COALESCE(c.impressions, 0) DESC`
         : `COALESCE(c.${query.orderBy.metric}, 0) ${dir}`
+      const moverWhere = mover ? `WHERE ${mover.where} ` : ''
+      const orderSql = mover?.order ?? compareOrder
       const order = tieImpressions
         ? `${query.orderBy.metric} ${dir}, impressions DESC, ${query.dimension} ASC`
         : `${query.orderBy.metric} ${dir}, ${query.dimension} ASC`
@@ -376,7 +357,7 @@ export function compileArchetypeSql(query: ArchetypeQuery): CompiledArchetypeSql
             + `prev AS (${deviceUnpivotSql(STD_METRICS, cmp.sql, false)}) `
             + `SELECT COALESCE(c.device, p.device) AS device, ${curCols}, ${prevCols} `
             + `FROM cur c FULL OUTER JOIN prev p ON c.device = p.device `
-            + `ORDER BY ${compareOrder}, COALESCE(c.device, p.device) ASC LIMIT ?`
+            + `${moverWhere}ORDER BY ${orderSql}, COALESCE(c.device, p.device) ASC LIMIT ?`
           const params = [...where.params, ...where.params, ...where.params, ...cmp.params, ...cmp.params, ...cmp.params, query.limit]
           if (query.offset && query.offset > 0) {
             sql += ' OFFSET ?'
@@ -408,11 +389,6 @@ export function compileArchetypeSql(query: ArchetypeQuery): CompiledArchetypeSql
         const curCols = metricList.map(m => coalesceMetric(m, 'c', m)).join(', ')
         const prevCols = STD_METRICS.map(m => coalesceMetric(m, 'p', prevAlias(m))).join(', ')
         const variantOut = query.dimension === 'queryCanonical' ? ', c.variantCount AS variantCount' : ''
-        // Movers re-rank by period-over-period movement (Growing/Declining/New/
-        // Lost); otherwise rank by the requested metric.
-        const mover = query.movers ? moverClause(query.movers) : null
-        const moverWhere = mover ? `WHERE ${mover.where} ` : ''
-        const orderSql = mover ? mover.order : compareOrder
         let sql = `WITH cur AS (SELECT ${col} AS k, ${metricSelectList(metricList)}${variantSel} FROM ${table} WHERE ${where.sql}${facet.sql} GROUP BY ${col}), `
           + `prev AS (SELECT ${col} AS k, ${metricSelectList(STD_METRICS)} FROM ${table} WHERE ${cmp.sql}${facet.sql} GROUP BY ${col}) `
           + `SELECT COALESCE(c.k, p.k) AS ${query.dimension}, ${curCols}, ${prevCols}${variantOut}${totalCol} `
