@@ -176,7 +176,23 @@ export const generative_ai_devices = pgTable('generative_ai_devices', {
   ...countCols(),
 })
 
-export const drizzleSchema = { pages, queries, countries, page_queries, dates, search_appearance, search_appearance_pages, search_appearance_queries, search_appearance_page_queries, hourly_pages, generative_ai_dates, generative_ai_pages, generative_ai_countries, generative_ai_devices }
+// Reference table types so declarations do not repeat their column definitions.
+export const drizzleSchema: {
+  pages: typeof pages
+  queries: typeof queries
+  countries: typeof countries
+  page_queries: typeof page_queries
+  dates: typeof dates
+  search_appearance: typeof search_appearance
+  search_appearance_pages: typeof search_appearance_pages
+  search_appearance_queries: typeof search_appearance_queries
+  search_appearance_page_queries: typeof search_appearance_page_queries
+  hourly_pages: typeof hourly_pages
+  generative_ai_dates: typeof generative_ai_dates
+  generative_ai_pages: typeof generative_ai_pages
+  generative_ai_countries: typeof generative_ai_countries
+  generative_ai_devices: typeof generative_ai_devices
+} = { pages, queries, countries, page_queries, dates, search_appearance, search_appearance_pages, search_appearance_queries, search_appearance_page_queries, hourly_pages, generative_ai_dates, generative_ai_pages, generative_ai_countries, generative_ai_devices }
 export type DrizzleSchema = typeof drizzleSchema
 
 export const TABLE_METADATA: Record<TableName, { sortKey: string[], clusterKey: string[], version: number }> = {
