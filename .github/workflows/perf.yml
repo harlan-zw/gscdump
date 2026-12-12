@@ -16,13 +16,12 @@ concurrency:
   group: perf
   cancel-in-progress: false
 
-permissions:
-  contents: write
-
 jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - name: Check out this commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,3 +120,27 @@ jobs:
           name: measurement
           path: measurement.json
           if-no-files-found: warn
+
+  perf-review:
+    needs: [measure]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: pulld-perf-review
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: read
+    uses: harlan-zw/pulld/.github/workflows/automations.yml@v0
+    secrets:
+      PULLD_APP_PRIVATE_KEY: ${{ secrets.PULLD_APP_PRIVATE_KEY }}
+      PULLD_GITHUB_TOKEN: ${{ secrets.PULLD_GITHUB_TOKEN }}
+    with:
+      routine: perf-review
+      state-key: perf-review
+      verify: pnpm test
+      script-env: |
+        PERF_MODE=regression
+        PERF_OPPORTUNITY_COOLDOWN_DAYS=7
