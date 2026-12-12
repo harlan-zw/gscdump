@@ -1,0 +1,54 @@
+{
+  "harness": 1,
+  "commit": "6796db1dab68ba4f576d577ff6ed025bfa2b2e4a",
+  "parentCommit": "633259770c04f78d535bfc88334e9b9359260956",
+  "dependenciesChanged": false,
+  "runner": "ubuntu26",
+  "node": "v22.23.5",
+  "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+  "measuredAt": "2026-12-12T04:52:32.641Z",
+  "benchmarks": [
+    {
+      "id": "engine/decode-parquet-200k",
+      "kind": "time",
+      "unit": "ms",
+      "repeats": 9,
+      "head": {
+        "min": 219.315,
+        "median": 223.892
+      },
+      "parent": {
+        "min": 220.1,
+        "median": 224.515
+      },
+      "control": {
+        "min": 221.911,
+        "median": 223.672
+      },
+      "deltaPercent": -0.357,
+      "controlPercent": 1.184,
+      "verified": true
+    },
+    {
+      "id": "engine/dist-bytes",
+      "kind": "count",
+      "unit": "bytes",
+      "repeats": 1,
+      "head": {
+        "min": 1145295,
+        "median": 1145295
+      },
+      "parent": {
+        "min": 1145295,
+        "median": 1145295
+      },
+      "control": {
+        "min": 1145295,
+        "median": 1145295
+      },
+      "deltaPercent": 0,
+      "controlPercent": 0,
+      "verified": true
+    }
+  ]
+}
