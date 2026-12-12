@@ -1,5 +1,6 @@
+import type { LinearRegex } from './bing-linear-regex'
 import { z } from 'zod'
-import { compileLinearRegex, createLinearRegexBudget } from './bing-linear-regex'
+import { compileLinearRegex, createLinearRegexBudget, InvalidBingFacetRegexError } from './bing-linear-regex'
 import { defineResponseObject } from './http-core'
 
 const windowQuery = {
@@ -30,8 +31,21 @@ export type BingTotalsDirection = z.infer<typeof bingTotalsDirectionSchema>
 export type BingTotalsFacet = z.infer<typeof bingTotalsFacetSchema>
 
 const BING_TOTALS_MAX_FACETS = 10
+const BING_TOTALS_MAX_FACETS_RAW_LENGTH = 8000
 
+export interface CompiledBingTotalsFacet {
+  op: BingTotalsFacet['op']
+  regex: LinearRegex
+}
+
+/**
+ * Fast structural parse for the `facets` query string (no regex compilation).
+ * Keeps pre-auth request parsing O(n) in input length; call
+ * `compileBingTotalsFacets` after authentication and quota checks.
+ */
 export function parseBingTotalsFacets(raw: string): BingTotalsFacet[] | null {
+  if (raw.length < 2 || raw.length > BING_TOTALS_MAX_FACETS_RAW_LENGTH)
+    return null
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
@@ -40,17 +54,37 @@ export function parseBingTotalsFacets(raw: string): BingTotalsFacet[] | null {
     return null
   }
   const result = z.array(bingTotalsFacetSchema).max(BING_TOTALS_MAX_FACETS).safeParse(parsed)
-  if (!result.success)
+  return result.success ? result.data : null
+}
+
+/**
+ * Parse and compile Bing totals regex facets under one shared NFA state budget.
+ * Throws `InvalidBingFacetRegexError` with a specific message on invalid input.
+ */
+export function compileBingTotalsFacets(raw?: string): CompiledBingTotalsFacet[] {
+  if (!raw)
+    return []
+  const parsed = parseBingTotalsFacets(raw)
+  if (!parsed)
+    throw new InvalidBingFacetRegexError('Facets must be a JSON array of up to 10 valid regex filters.')
+  const budget = createLinearRegexBudget()
+  return parsed.map(facet => ({ op: facet.op, regex: compileLinearRegex(facet.value, budget) }))
+}
+
+/** Structural + bounded linear-regex validation for client-side callers. */
+export function validateBingTotalsFacets(raw: string): BingTotalsFacet[] | null {
+  const parsed = parseBingTotalsFacets(raw)
+  if (!parsed)
     return null
   try {
     const budget = createLinearRegexBudget()
-    for (const facet of result.data)
+    for (const facet of parsed)
       compileLinearRegex(facet.value, budget)
+    return parsed
   }
   catch {
     return null
   }
-  return result.data
 }
 
 export function encodeBingTotalsFacets(facets: readonly BingTotalsFacet[]): string {

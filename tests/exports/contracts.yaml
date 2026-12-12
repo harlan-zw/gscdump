@@ -327,6 +327,7 @@
   chartAnnotationItemV1Schemas: object
   chartAnnotationsQueryV1Schema: object
   chartAnnotationsV1Schemas: object
+  compileBingTotalsFacets: function
   compileLinearRegex: function
   createGscdumpV1Documents: function
   createGscdumpV1Protocol: function
@@ -466,6 +467,7 @@
   updatePlatformPropertyV1Schema: object
   updateSiteAnnotationV1Schema: object
   userIntegrationActivityV1Schemas: object
+  validateBingTotalsFacets: function
 ./v1/browser:
   createGscdumpV1BrowserSchemas: function
   GSCDUMP_V1_ANALYTICS_DIMENSIONS: object
@@ -507,6 +509,7 @@
   chartAnnotationItemV1Schemas: object
   chartAnnotationsQueryV1Schema: object
   chartAnnotationsV1Schemas: object
+  compileBingTotalsFacets: function
   compileLinearRegex: function
   createGscdumpV1Protocol: function
   createHttpV1Registry: function
@@ -625,6 +628,7 @@
   updatePlatformPropertyV1Schema: object
   updateSiteAnnotationV1Schema: object
   userIntegrationActivityV1Schemas: object
+  validateBingTotalsFacets: function
 ./v1/paths:
   createGscdumpV1Paths: function
   isUnknownHttpV1OperationError: function

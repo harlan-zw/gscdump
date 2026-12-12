@@ -41,6 +41,7 @@ type State
 interface Fragment {
   start: number
   outs: Array<(target: number) => void>
+  repeatable?: boolean
 }
 
 function isAsciiWord(code: number): boolean {
@@ -241,6 +242,8 @@ class NfaCompiler {
 
     const ch = this.peek()
     if (ch === '*' || ch === '+' || ch === '?') {
+      if (atom.repeatable === false)
+        throw new InvalidBingFacetRegexError('Nothing to repeat in regex pattern.')
       this.pos++
       if (this.peek() === '?')
         this.pos++
@@ -252,6 +255,8 @@ class NfaCompiler {
     if (ch === '{') {
       const bounds = this.tryParseBracedQuantifier()
       if (bounds) {
+        if (atom.repeatable === false)
+          throw new InvalidBingFacetRegexError('Nothing to repeat in regex pattern.')
         if (this.peek() === '?')
           this.pos++
         const result = this.applyRangeQuantifier(atom, atomStart, atomEnd, bounds.min, bounds.max)
@@ -380,7 +385,7 @@ class NfaCompiler {
     if (ch === '^' || ch === '$') {
       const state: State = { kind: 'anchor', type: ch, next: -1 }
       const idx = this.addState(state)
-      return { start: idx, outs: [this.patchNext(state)] }
+      return { start: idx, outs: [this.patchNext(state)], repeatable: false }
     }
     if (ch === '.') {
       const state: State = { kind: 'char', match: code => !isLineTerminator(code), next: -1 }
@@ -466,7 +471,7 @@ class NfaCompiler {
     if (esc === 'b' || esc === 'B') {
       const state: State = { kind: 'anchor', type: esc, next: -1 }
       const idx = this.addState(state)
-      return { start: idx, outs: [this.patchNext(state)] }
+      return { start: idx, outs: [this.patchNext(state)], repeatable: false }
     }
     const { matcher } = this.parseEscapedChar(esc)
     const state: State = { kind: 'char', match: matcher, next: -1 }

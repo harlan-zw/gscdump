@@ -12,8 +12,10 @@ export {
   bingTotalsDirectionSchema,
   bingTotalsFacetSchema,
   bingTotalsSortSchema,
+  compileBingTotalsFacets,
   encodeBingTotalsFacets,
   parseBingTotalsFacets,
+  validateBingTotalsFacets,
 } from './bing-data'
 export type {
   BingDataQueryV1,
@@ -23,6 +25,7 @@ export type {
   BingTotalsDirection,
   BingTotalsFacet,
   BingTotalsSort,
+  CompiledBingTotalsFacet,
 } from './bing-data'
 export {
   compileLinearRegex,
