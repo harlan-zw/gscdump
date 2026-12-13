@@ -22,6 +22,16 @@ In Claude, open the plugin's **Connectors** tab and select **Connect** for gscdu
 
 Google Search Console access is read-only. A live URL Inspection counts toward your allowance.
 
+### Optional write and reporting tools
+
+By default, gscdump tools read Search Console and Bing Webmaster Tools data stored in your account (`mcp:read`). Five tools modify state or send reports only when you approve their optional OAuth scopes and ask Claude to use them:
+
+- `connect-site` (`sites:connect`): connects a verified Search Console property in `gscdump.com` and starts its Backfill. Never writes to Google.
+- `manage-annotations` (`annotations:write`): creates, updates, or deletes custom chart annotations on your `gscdump.com` Sites.
+- `submit-indexnow` (`indexnow:write`): sends URLs you choose to IndexNow (Bing and Yandex; never Google).
+- `submit-feedback` (`feedback:write`): sends a sanitized bug report or improvement request you ask for to `gscdump.com` (never credentials, private URLs, emails, or customer rows).
+- `record-agent-outcome` (`feedback:write`): records a declared workflow outcome and quality rating to `gscdump.com` (operation name, outcome tag, row count, and duration only; never prompts, URLs, arguments, or customer output).
+
 ## Install from GitHub in Claude Code
 
 ```sh

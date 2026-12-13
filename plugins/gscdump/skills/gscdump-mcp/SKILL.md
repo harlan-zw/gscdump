@@ -15,7 +15,7 @@ For a latest-week click comparison across one Site or a Fleet, invoke `gscdump:w
 
 ## 1. Start and resolve the Site
 
-1. Call `list-sites` first; read `siteId` (`s_...`), `siteUrl`, `syncStatus`, `oldestDateSynced`, `newestDateSynced`.
+1. Use `list-sites` when you need to resolve `siteId` (`s_...`), `siteUrl`, `syncStatus`, `oldestDateSynced`, and `newestDateSynced`.
 2. If two Sites share `siteUrl` (`sameSiteUrlAs` non-empty), pass `siteId` as `siteUrl` in later calls, and count that `siteUrl` once in cross-Site totals from the Site whose synced dates cover the question.
 3. If `holdReason` and `holdMessage` appear, report the hold and skip sync-dependent assumptions for that Site.
 4. If `storageStatus` is `provisioning` or `failed`, tell the user storage is not ready.
