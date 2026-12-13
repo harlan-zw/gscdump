@@ -1,6 +1,7 @@
+import type { TopNBreakdownQuery } from '@gscdump/contracts/archetypes'
 import { buildArchetypeSql, TABLE_PLACEHOLDER } from '@gscdump/cloudflare/server-tail'
 import { it } from 'vitest'
-import { pagingArchetype, verifyPaging } from '../../engine/test/helpers/breakdown-paging'
+import { pagingArchetype, verifyDeviceMovers, verifyMoverRanking, verifyPaging } from '../../engine/test/helpers/breakdown-paging'
 
 it.each([false, true])('exports tied server breakdown rows with comparison=%s', async (comparison) => {
   await verifyPaging((limit) => {
@@ -15,4 +16,17 @@ it('exports tied new-query movers without losing rows at page boundaries', async
     const plan = buildArchetypeSql(query, { partitionPruned: true })
     return { ...plan, sql: plan.sql.replaceAll(TABLE_PLACEHOLDER, 'queries') }
   })
+})
+
+function compileMovers(query: TopNBreakdownQuery) {
+  const plan = buildArchetypeSql(query, { partitionPruned: true })
+  return { ...plan, sql: plan.sql.replaceAll(TABLE_PLACEHOLDER, plan.table === 'dates' ? 'dates' : 'mover_inputs') }
+}
+
+it('filters and ranks movers before applying the row limit', async () => {
+  await verifyMoverRanking(compileMovers)
+})
+
+it('ranks device movers by selected metric change', async () => {
+  await verifyDeviceMovers(compileMovers)
 })

@@ -10,6 +10,7 @@ import type {
   TopNBreakdownQuery,
   TwoDimensionDetailQuery,
 } from '@gscdump/contracts/archetypes'
+import { moverSql } from '@gscdump/engine/sql-fragments'
 
 export const TABLE_PLACEHOLDER = '{{TABLE}}'
 export const COMPARISON_TABLE_PLACEHOLDER = '{{TABLE_PREVIOUS}}'
@@ -185,45 +186,6 @@ function prevAlias(metric: string): string {
   return `prev${metric.charAt(0).toUpperCase()}${metric.slice(1)}`
 }
 
-function moverClause(movers: string): { where: string } {
-  const curClicks = 'COALESCE(c.clicks, 0)'
-  const prevClicks = 'COALESCE(p.clicks, 0)'
-  const curImpr = 'COALESCE(c.impressions, 0)'
-  const prevImpr = 'COALESCE(p.impressions, 0)'
-  switch (movers) {
-    case 'improving':
-      return { where: `${curClicks} > ${prevClicks}` }
-    case 'declining':
-      return { where: `${curClicks} < ${prevClicks}` }
-    case 'new':
-      return { where: `${prevImpr} = 0 AND ${curImpr} > 0` }
-    case 'lost':
-      return { where: `${curImpr} = 0 AND ${prevImpr} > 0` }
-    default:
-      throw new Error(`[archetype-sql] unknown movers mode: ${movers}`)
-  }
-}
-
-// The mover ORDER BY runs on the OUTER select over the join's derived table, so
-// it references the unqualified OUTPUT aliases (`clicks` = COALESCE(c.clicks, 0),
-// `prevClicks` = COALESCE(p.clicks, 0), …) rather than the qualified join columns.
-// Ordering on a qualified `c.clicks` there would collide with the same-named
-// output alias and R2 SQL / DataFusion rejects it as ambiguous (40004).
-function moverOrderByAlias(movers: string): string {
-  switch (movers) {
-    case 'improving':
-      return '(clicks - prevClicks) DESC'
-    case 'declining':
-      return '(clicks - prevClicks) ASC'
-    case 'new':
-      return 'clicks DESC, impressions DESC'
-    case 'lost':
-      return 'prevImpressions DESC'
-    default:
-      throw new Error(`[archetype-sql] unknown movers mode: ${movers}`)
-  }
-}
-
 function sqlStringLiteral(value: string): string {
   return `'${value.replace(/'/g, '\'\'')}'`
 }
@@ -386,12 +348,15 @@ function buildTopNBreakdown(q: TopNBreakdownQuery, pruned: boolean, mode: Partit
   const limit = `LIMIT ${Math.max(0, Math.floor(q.limit))}`
   const offset = q.offset && q.offset > 0 ? ` OFFSET ${Math.floor(q.offset)}` : ''
   const metricList0 = q.metrics.includes(q.orderBy.metric) ? q.metrics : [...q.metrics, q.orderBy.metric]
-  // compareRange movers rank on clicks/impressions deltas (see moverOrderByAlias),
-  // so those columns must be projected into the output even when not requested.
-  const metricList = q.compareRange && q.movers
-    ? [...new Set<Metric>([...metricList0, 'clicks', 'impressions'])]
+  const moverMetric = q.moverMetric ?? 'clicks'
+  const mover = q.compareRange && q.movers ? moverSql(q.movers, moverMetric, 'output') : undefined
+  // Movers rank on projected deltas, including when the metric was not requested.
+  const metricList = mover
+    ? [...new Set<Metric>([...metricList0, 'clicks', 'impressions', moverMetric])]
     : metricList0
   const order = breakdownOrderBy(q.orderBy, metricList, orderKey)
+  const moverWhere = mover ? ` WHERE ${mover.where}` : ''
+  const outerOrder = mover ? `${mover.order}, ${q.dimension} ASC` : order
   const variantSel = q.dimension === 'queryCanonical' ? ', COUNT(DISTINCT query) AS variantCount' : ''
 
   if (q.dimension === 'device') {
@@ -408,9 +373,9 @@ function buildTopNBreakdown(q: TopNBreakdownQuery, pruned: boolean, mode: Partit
       // unqualified output columns (`t.clicks`), never the qualified join input
       // `c.clicks` — see `order`/derived-table note above (R2 SQL 40004).
       const inner = `SELECT COALESCE(c.device, p.device) AS device, ${curCols}, ${prevCols} `
-        + `FROM cur c FULL OUTER JOIN prev p ON c.device = p.device`
+        + `FROM cur c FULL OUTER JOIN prev p ON c.device = p.device${moverWhere}`
       const sql = `WITH cur AS (${deviceSelects(w.clause, metricList)}), prev AS (${deviceSelects(wPrev.clause, STD_METRICS, previousTable)}) `
-        + `SELECT * FROM (${inner}) t ORDER BY ${order} ${limit}${offset}`
+        + `SELECT * FROM (${inner}) t ORDER BY ${outerOrder} ${limit}${offset}`
       return {
         table,
         params: [...DEVICE_SUFFIXES.flatMap(() => w.params), ...DEVICE_SUFFIXES.flatMap(() => wPrev.params)],
@@ -442,10 +407,8 @@ function buildTopNBreakdown(q: TopNBreakdownQuery, pruned: boolean, mode: Partit
     // the ORDER BY moves to the OUTER select over the derived table and ranks on
     // the unqualified output aliases (`clicks`, `prevClicks`) so it never pulls a
     // qualified join column into the sort schema (R2 SQL 40004).
-    const moverWhere = q.movers ? `WHERE ${moverClause(q.movers).where} ` : ''
-    const outerOrder = q.movers ? `${moverOrderByAlias(q.movers)}, ${q.dimension} ASC` : order
     const inner = `SELECT COALESCE(c.k, p.k) AS ${q.dimension}, ${curCols}, ${prevCols}${variantOut}${totalCol} `
-      + `FROM cur c FULL OUTER JOIN prev p ON c.k = p.k ${moverWhere}`
+      + `FROM cur c FULL OUTER JOIN prev p ON c.k = p.k${moverWhere}`
     const sql = `WITH cur AS (SELECT ${col} AS k, ${curMetrics}${variantSel} FROM ${factTableRef()} WHERE ${w.clause}${facet.sql} GROUP BY ${col}), `
       + `prev AS (SELECT ${col} AS k, ${prevMetrics} FROM ${factTableRef(previousTable)} WHERE ${wPrev.clause}${facet.sql} GROUP BY ${col}) `
       + `SELECT * FROM (${inner}) t ORDER BY ${outerOrder} ${limit}${offset}`

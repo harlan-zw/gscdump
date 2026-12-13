@@ -6,6 +6,7 @@
  * them rather than redefining them.
  */
 
+import type { TopNBreakdownQuery } from '@gscdump/contracts/archetypes'
 import type { Metric } from 'gscdump/query'
 
 /**
@@ -29,6 +30,48 @@ export const METRIC_EXPR: Record<Metric, string> = {
   impressions: 'CAST(SUM(impressions) AS DOUBLE)',
   ctr: 'CAST(SUM(clicks) AS DOUBLE) / NULLIF(SUM(impressions), 0)',
   position: 'SUM(sum_position) / NULLIF(SUM(impressions), 0) + 1',
+}
+
+/** Match and rank comparison rows using the same movement in both SQL engines. */
+export function moverSql(
+  mode: NonNullable<TopNBreakdownQuery['movers']>,
+  metric: NonNullable<TopNBreakdownQuery['moverMetric']>,
+  orderScope: 'join' | 'output',
+): { where: string, order: string } {
+  if (!Object.hasOwn(METRIC_EXPR, metric))
+    throw new Error(`[archetype-sql] unknown mover metric: ${JSON.stringify(metric)}`)
+
+  const currentImpressions = 'COALESCE(c.impressions, 0)'
+  const priorImpressions = 'COALESCE(p.impressions, 0)'
+  switch (mode) {
+    case 'improving':
+    case 'declining': {
+      const count = metric === 'clicks' || metric === 'impressions'
+      const current = count ? `COALESCE(c.${metric}, 0)` : `c.${metric}`
+      const prior = count ? `COALESCE(p.${metric}, 0)` : `p.${metric}`
+      // CTR and position have no meaning without impressions in both periods.
+      const measured = count ? '' : `${currentImpressions} > 0 AND ${priorImpressions} > 0 AND `
+      const rises = (mode === 'improving') !== (metric === 'position')
+      const previousOutput = `prev${metric[0]!.toUpperCase()}${metric.slice(1)}`
+      const delta = orderScope === 'output' ? `${metric} - ${previousOutput}` : `${current} - ${prior}`
+      return {
+        where: `${measured}${current} ${rises ? '>' : '<'} ${prior}`,
+        order: `(${delta}) ${rises ? 'DESC' : 'ASC'}`,
+      }
+    }
+    case 'new':
+      return {
+        where: `${priorImpressions} = 0 AND ${currentImpressions} > 0`,
+        order: orderScope === 'output' ? 'clicks DESC, impressions DESC' : `COALESCE(c.clicks, 0) DESC, ${currentImpressions} DESC`,
+      }
+    case 'lost':
+      return {
+        where: `${currentImpressions} = 0 AND ${priorImpressions} > 0`,
+        order: orderScope === 'output' ? 'prevImpressions DESC' : `${priorImpressions} DESC`,
+      }
+    default:
+      throw new Error(`[archetype-sql] unknown movers mode: ${mode}`)
+  }
 }
 
 /**

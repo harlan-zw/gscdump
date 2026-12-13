@@ -1,7 +1,7 @@
 {
   "name": "@gscdump/sdk",
   "type": "module",
-  "version": "8.6.2",
+  "version": "8.7.0",
   "description": "Read hosted gscdump.com data over HTTP and realtime. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
