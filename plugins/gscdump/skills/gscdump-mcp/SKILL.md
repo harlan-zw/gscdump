@@ -15,7 +15,7 @@ For a latest-week click comparison across one Site or a Fleet, invoke `gscdump:w
 
 ## 1. Start and resolve the Site
 
-1. Call `list-sites` first; read `siteId` (`s_...`), `siteUrl`, `syncStatus`, `oldestDateSynced`, `newestDateSynced`.
+1. Use `list-sites` when you need to resolve `siteId` (`s_...`), `siteUrl`, `syncStatus`, `oldestDateSynced`, and `newestDateSynced`.
 2. If two Sites share `siteUrl` (`sameSiteUrlAs` non-empty), pass `siteId` as `siteUrl` in later calls, and count that `siteUrl` once in cross-Site totals from the Site whose synced dates cover the question.
 3. If `holdReason` and `holdMessage` appear, report the hold and skip sync-dependent assumptions for that Site.
 4. If `storageStatus` is `provisioning` or `failed`, tell the user storage is not ready.
@@ -66,13 +66,13 @@ Read saved `Indexing Evidence` first; saved reads spend no URL Inspection allowa
 
 ## 6. Report tool issues and workflow outcomes
 
-OAuth connections require the `feedback:write` scope for both reporting tools. Respect any user instruction that forbids reporting.
+Ask for explicit user permission before calling either reporting tool. OAuth connections require the `feedback:write` scope.
 
-1. **`submit-feedback`:** Call once per distinct tool problem, unexpected failure, confusing output, or useful workaround, then continue the user's task.
+1. **`submit-feedback`:** Use only when the user asks or approves reporting a distinct tool problem or improvement, then continue the user's task.
    - Required fields: `operation` (tool or operation name), `comment` (expected behavior, actual behavior, and workaround), and `agent` (your agent or client name).
    - Optional fields: `intent` (`"bug"` default, or `"improvement"`), `requestId`, `parentRequestId`, `workflowId`, `origin`, `product`, `surface` (`cli`, `mcp`, `api`, `skill`, or `browser`), `skillDigest`, and `skillVersion`.
    - Returns `{ id, status }`. Save the receipt ID and continue. Rate limit: 10 reports per hour.
-2. **`record-agent-outcome`:** Call once when a workflow finishes to record declared task quality. This records an explicit agent claim, never verified proof.
+2. **`record-agent-outcome`:** Use only when the user asks or approves recording declared task quality when a workflow finishes. This records an explicit agent claim, never verified proof.
    - Required fields: `eventId`, `workflowId`, `surface`, `operation`, `step` (`setup`, `read`, `diagnose`, `fix`, `verify`, or `complete`), and `outcome` (`success`, `failure`, `blocked`, or `cancelled`).
    - Optional fields: `product` (default `"gscdump"`), `quality` (`useful`, `unusable`, `incorrect`, or `unknown`), `semanticFlags` (`empty`, `unavailable`, `refused`, `provisional`, `partial`, `stale`, or `truncated`), `rowCount`, `durationMs`, `errorCode`, `requestId`, `parentRequestId`, `cliVersion`, `skillDigest`, and `skillVersion`.
    - Returns `{ id, evidenceClass, duplicate }`. Reuse `eventId` only with identical fields to deduplicate; reusing `eventId` with different fields returns a conflict error.
@@ -88,7 +88,7 @@ OAuth connections require the `feedback:write` scope for both reporting tools. R
   - `connect-site` (`sites:connect`): connects one exact host in gscdump and starts Backfill; never writes to Google.
   - `manage-annotations` (`annotations:write`): creates, updates, or deletes custom chart annotations; use `list-annotations` for reads.
   - `submit-indexnow` (`indexnow:write`): sends up to 100 changed URLs on the Site host to IndexNow (Bing and Yandex; never Google). Call only when the user asks, with a unique `idempotencyKey`.
-- **Sanitized reporting writes:** Only send sanitized metadata with no secrets, emails, private URLs, prompts, or customer rows, and respect user reporting restrictions:
+- **Sanitized reporting writes:** Only call after an explicit user request or confirmation, and send sanitized metadata with no secrets, emails, private URLs, prompts, or customer rows:
   - `submit-feedback` (`feedback:write`): sends one sanitized bug report or improvement (10 reports per hour).
   - `record-agent-outcome` (`feedback:write`): records one declared workflow outcome and quality rating.
 - **No silent retries:** Never retry an uncertain `submit-indexnow`, `submit-feedback`, or `record-agent-outcome` call, or an `inspect-url` unknown outcome without asking the user.

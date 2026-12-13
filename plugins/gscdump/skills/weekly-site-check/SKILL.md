@@ -6,7 +6,7 @@ argument-hint: "[Site or Fleet]"
 
 # Weekly Site check
 
-Use read-only gscdump MCP tools. Start with `list-sites`. If no Sites are connected, point the user to the [Claude setup guide](https://gscdump.com/mcp/claude) and stop. If the user names no Site and has one connected Site, use it. If several Sites match or the scope is unclear, ask which Site or whether to use the whole Fleet.
+Use read-only gscdump MCP tools. Use `list-sites` to resolve connected Sites. If no Sites are connected, point the user to the [Claude setup guide](https://gscdump.com/mcp/claude) and stop. If the user names no Site and has one connected Site, use it. If several Sites match or the scope is unclear, ask which Site or whether to use the whole Fleet.
 
 ## One Site
 
