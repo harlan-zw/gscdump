@@ -30,7 +30,7 @@ By default, gscdump tools read Search Console and Bing Webmaster Tools data stor
 - `manage-annotations` (`annotations:write`): creates, updates, or deletes custom chart annotations on your `gscdump.com` Sites.
 - `submit-indexnow` (`indexnow:write`): sends URLs you choose to IndexNow (Bing and Yandex; never Google).
 - `submit-feedback` (`feedback:write`): sends a sanitized bug report or improvement request you ask for to `gscdump.com` (never credentials, private URLs, emails, or customer rows).
-- `record-agent-outcome` (`feedback:write`): records a declared workflow outcome and quality rating to `gscdump.com` (operation name, outcome tag, row count, and duration only; never prompts, URLs, arguments, or customer output).
+- `record-agent-outcome` (`feedback:write`): when you explicitly ask for or approve workflow reporting, records one declared outcome claim to `gscdump.com` with required `eventId`, `workflowId`, `surface`, `operation`, `step`, and `outcome` fields plus optional quality rating, `rowCount`, `semanticFlags`, `durationMs`, and version metadata (never prompts, URLs, arguments, or customer output).
 
 ## Install from GitHub in Claude Code
 
