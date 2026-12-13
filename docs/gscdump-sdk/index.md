@@ -1,6 +1,8 @@
 ---
-title: gscdump SDK
-description: Build with direct search clients or hosted gscdump data.
+title: Google Search Console TypeScript SDK
+navigation:
+  title: gscdump SDK
+description: Query Google Search Console and Bing Webmaster Tools in TypeScript. Use direct Search Engine clients or the hosted v1 API and realtime SDK.
 ---
 
 # Build with search data

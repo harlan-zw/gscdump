@@ -1,8 +1,8 @@
 ---
-title: Build an integration
+title: Build a Google Search Console integration
 navigation:
   title: Build integrations
-description: Keep the API key on your server, then connect a UI or delivery handler.
+description: Keep your gscdump API key on the server and render synced Google Search Console data in Nuxt, Next.js, Hono, Express, Python, or n8n.
 ---
 
 # Build an integration
