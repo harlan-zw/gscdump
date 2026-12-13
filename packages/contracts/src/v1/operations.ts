@@ -3125,12 +3125,12 @@ export function createGscdumpV1Protocol() {
         lifecycle: { introduced: '8.2.0' },
         docs: {
           summary: 'Get generative AI performance',
-          description: 'Read clicks, impressions, and CTR from Google Search Console for this Site. Google provides data from May 18, 2026.',
+          description: 'Read clicks, impressions, and CTR from Google Search Console for this Site. Google provides data from May 18, 2026. Use comma-separated country codes and device types to filter the selected Search type. Discover supports country filters.',
           tags: ['Analytics'],
           examples: {
             request: {
               params: { siteId: 's_01' },
-              query: { startDate: '2026-11-01', endDate: '2026-11-30', searchType: 'web', dimension: 'page' },
+              query: { startDate: '2026-11-01', endDate: '2026-11-30', searchType: 'web', dimension: 'page', country: 'usa,gbr', device: 'DESKTOP,MOBILE' },
             },
             response: {
               data: {

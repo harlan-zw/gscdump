@@ -15748,7 +15748,7 @@
     },
     "/api/partner/v1/sites/{siteId}/generative-ai": {
       "get": {
-        "description": "Read clicks, impressions, and CTR from Google Search Console for this Site. Google provides data from May 18, 2026.",
+        "description": "Read clicks, impressions, and CTR from Google Search Console for this Site. Google provides data from May 18, 2026. Use comma-separated country codes and device types to filter the selected Search type. Discover supports country filters.",
         "operationId": "partner.sites.generative_ai.get",
         "parameters": [
           {
@@ -15757,6 +15757,24 @@
             "required": true,
             "schema": {
               "pattern": "^s_[\\w-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "country",
+            "required": false,
+            "schema": {
+              "pattern": "^[a-z]{3}(?:,[a-z]{3}){0,249}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "device",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:DESKTOP|MOBILE|TABLET)(?:,(?:DESKTOP|MOBILE|TABLET)){0,2}$",
               "type": "string"
             }
           },
@@ -16022,6 +16040,8 @@
               "siteId": "s_01"
             },
             "query": {
+              "country": "usa,gbr",
+              "device": "DESKTOP,MOBILE",
               "dimension": "page",
               "endDate": "2026-11-30",
               "searchType": "web",
