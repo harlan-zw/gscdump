@@ -1,6 +1,8 @@
 ---
-title: gscdump CLI
-description: Read Search Console data, keep local history, and investigate search traffic with gscdump.
+title: Google Search Console CLI (gscdump)
+navigation:
+  title: gscdump CLI
+description: Query Google Search Console and Bing Webmaster Tools from your terminal, archive history in DuckDB and Parquet, and run local MCP.
 ---
 
 # gscdump CLI

@@ -1,6 +1,6 @@
 ---
-title: Start with gscdump CLI
-description: Choose access, read one live Search Console result, or connect an agent.
+title: Start with the Google Search Console CLI
+description: Choose Local or Hosted mode, read your first live Google Search Console query, or connect an AI agent.
 navigation:
   title: Start
 ---

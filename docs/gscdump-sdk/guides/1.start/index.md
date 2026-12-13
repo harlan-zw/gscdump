@@ -1,8 +1,8 @@
 ---
-title: Start with the SDK
+title: Start with the Search Console TypeScript SDK
 navigation:
   title: Start
-description: Choose a data path and make one request.
+description: Choose direct Google Search Console or Bing calls, or hosted gscdump API reads, and make your first typed request.
 ---
 
 # Start with the SDK
