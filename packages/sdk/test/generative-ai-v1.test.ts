@@ -41,7 +41,29 @@ describe('hosted generative AI reporting', () => {
   })
 
   it.each([
+    { country: 'usa,gbr', device: 'DESKTOP,MOBILE' },
+    { searchType: 'discover' as const, country: 'usa,gbr' },
+  ])('sends selected Country and Device filters %o', async (facets) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
+      const search = new URL(String(url), 'https://example.test').searchParams
+      expect(search.get('country')).toBe(facets.country)
+      expect(search.get('device')).toBe(facets.device ?? null)
+      return Response.json({
+        data: { ...query, searchType: facets.searchType ?? query.searchType, source: 'google', rows: [] },
+        meta: { requestId: 'req_test', surface: 'partner', version: '1.0' },
+      })
+    })
+    const client = createGscdumpV1Client({ apiRoot: '/api/_gscdump', credential: 'user_secret', fetch })
+
+    await expect(client.getSiteGenerativeAiReport({ params, query: { ...query, ...facets } })).resolves.toMatchObject({ data: { rows: [] } })
+  })
+
+  it.each([
     { searchType: 'discover', dimension: 'device' },
+    { searchType: 'discover', dimension: 'date', device: 'MOBILE' },
+    { country: 'usa,gbr,' },
+    { country: 'usa,gb' },
+    { device: 'DESKTOP,TV' },
     { startDate: '2026-02-30' },
     { startDate: '2026-12-01' },
     { limit: 25001 },

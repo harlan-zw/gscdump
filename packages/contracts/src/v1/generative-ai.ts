@@ -11,6 +11,8 @@ export const generativeAiReportQueryV1Schema = z.strictObject({
   endDate: z.iso.date(),
   searchType: searchType.optional(),
   dimension: dimension.optional(),
+  country: z.string().regex(/^[a-z]{3}(?:,[a-z]{3}){0,249}$/, 'Use comma-separated country codes such as usa,gbr.').optional(),
+  device: z.string().regex(/^(?:DESKTOP|MOBILE|TABLET)(?:,(?:DESKTOP|MOBILE|TABLET)){0,2}$/, 'Use comma-separated device types such as DESKTOP,MOBILE.').optional(),
   page: z.url({ protocol: /^https?$/ }).refine((value) => {
     if (!URL.canParse(value))
       return false
@@ -24,6 +26,9 @@ export const generativeAiReportQueryV1Schema = z.strictObject({
 }).refine(query => query.searchType !== 'discover' || query.dimension !== 'device', {
   path: ['dimension'],
   message: 'Discover reports do not support a device breakdown.',
+}).refine(query => query.searchType !== 'discover' || !query.device, {
+  path: ['device'],
+  message: 'Discover reports do not support a device filter.',
 })
 
 export const generativeAiReportDataV1Schema = z.strictObject({
