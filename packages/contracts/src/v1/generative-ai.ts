@@ -11,7 +11,7 @@ export const generativeAiReportQueryV1Schema = z.strictObject({
   endDate: z.iso.date(),
   searchType: searchType.optional(),
   dimension: dimension.optional(),
-  country: z.string().regex(/^[a-z]{3}(?:,[a-z]{3}){0,249}$/, 'Use comma-separated country codes such as usa,gbr.').optional(),
+  country: z.string().regex(/^[a-z]{3}(?:,[a-z]{3}){0,255}$/, 'Use up to 256 comma-separated country codes.').optional(),
   device: z.string().regex(/^(?:DESKTOP|MOBILE|TABLET)(?:,(?:DESKTOP|MOBILE|TABLET)){0,2}$/, 'Use comma-separated device types such as DESKTOP,MOBILE.').optional(),
   page: z.url({ protocol: /^https?$/ }).refine((value) => {
     if (!URL.canParse(value))

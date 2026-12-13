@@ -15765,7 +15765,7 @@
             "name": "country",
             "required": false,
             "schema": {
-              "pattern": "^[a-z]{3}(?:,[a-z]{3}){0,249}$",
+              "pattern": "^[a-z]{3}(?:,[a-z]{3}){0,255}$",
               "type": "string"
             }
           },
