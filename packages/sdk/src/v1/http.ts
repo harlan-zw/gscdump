@@ -906,6 +906,8 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
     runReport: (input, executeOptions) => execute('analytics.reports.run' satisfies MethodId<'runReport'>, input, executeOptions),
     queryAnalyticsReport: (input, executeOptions) => execute('analytics.reports.query' satisfies MethodId<'queryAnalyticsReport'>, input, executeOptions),
     queryAnalyticsReportDetail: (input, executeOptions) => execute('analytics.reports.detail.query' satisfies MethodId<'queryAnalyticsReportDetail'>, input, executeOptions),
+    queryAnalyticsSql: (input, executeOptions) => execute('analytics.sql.query' satisfies MethodId<'queryAnalyticsSql'>, input, executeOptions),
+    getAnalyticsSqlSchema: (input, executeOptions) => execute('analytics.sql.schema' satisfies MethodId<'getAnalyticsSqlSchema'>, input, executeOptions),
     getRealtimeStreamHead: (input = {}, executeOptions) => execute('realtime.stream.head.get' satisfies MethodId<'getRealtimeStreamHead'>, input, executeOptions),
     createRealtimeTicket: (input, executeOptions) => execute('realtime.tickets.create' satisfies MethodId<'createRealtimeTicket'>, input, executeOptions),
   }

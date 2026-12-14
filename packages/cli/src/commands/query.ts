@@ -4,32 +4,29 @@ import type { GscSearchAnalyticsRequest } from 'gscdump/contracts'
 import type { BuilderState, Column, Dimension, Filter, SearchType } from 'gscdump/query'
 import type { TableName } from '../local-store'
 import type { RouteNeed, RouteRequest } from '../route'
-import type { SqlResult, SqlViews } from '../sql-views'
 import type { WindowFlags } from '../window'
 import fs from 'node:fs/promises'
 import process from 'node:process'
 import { cancel, isCancel, multiselect, text } from '@clack/prompts'
 import { collectSpans } from '@gscdump/engine/profile'
 import { defineCommand } from 'citty'
-import { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_SEARCH_TYPES, isGenerativeAiTable } from 'gscdump/contracts'
+import { GENERATIVE_AI_DIMENSIONS, GENERATIVE_AI_SEARCH_TYPES } from 'gscdump/contracts'
 import { getLatestGscDate, toIsoDate } from 'gscdump/dates'
 import { and, between, brandedClassification, country, date as dateCol, device, gsc, hour, page, query as queryCol, resolveToBody, searchAppearance } from 'gscdump/query'
 import { inferDataset, isDatasetResolvable } from 'gscdump/query/plan'
 import { resolveAuthentication } from '../auth-state'
 import { queryCommandMeta } from '../command-meta'
 import { loadConfig } from '../config'
-import { createCommandContext, formatSiteResolution } from '../context'
+import { createCommandContext } from '../context'
 import { FILTER_DIMS, filterDimensions, parseFilterArgs, toLiveFilter, toLocalFilter } from '../filters'
 import { queryHostedRows } from '../hosted-query'
 import { resolveHostedSite } from '../hosted-site'
-import { allTables } from '../local-store'
-import { asRecord, columnsFor } from '../render/analysis'
-import { renderTable } from '../render/layout'
+import { asRecord } from '../render/analysis'
 import { renderQuery } from '../render/query'
 import { terminalOutputOptions } from '../render/terminal'
 import { decideRoute, describeStop, liveNote, readRouteState, readSiteStates, resolveReadSite, stopAtRoute } from '../route'
 import { useCliRuntime } from '../runtime'
-import { openSqlViews, referencedTables } from '../sql-views'
+import { runLocalSqlMode } from '../sql-runner'
 import { commandLineError } from '../stop'
 import { ALL_SEARCH_TYPES, logger, parseSearchType, setJsonOutput, toCSV } from '../utils'
 import { checkWindowFlags, DEFAULT_WINDOW, newestDoneDate, parseWindowFlags } from '../window'
@@ -232,7 +229,7 @@ export const queryCommand = defineCommand({
     if (scope && !args.live)
       throw commandLineError('Use --live with --scope.')
     if (args.sql || args.schema) {
-      await runSqlMode({
+      await runLocalSqlMode({
         mode: args.schema ? { kind: 'schema' } : { kind: 'sql', sql: String(args.sql) },
         site: args.site ? String(args.site) : undefined,
         output: args.output ? String(args.output) : undefined,
@@ -575,120 +572,6 @@ function buildLocalState(
 /** The Store returns DATE values as epoch milliseconds. Output them as `YYYY-MM-DD`, like live and hosted rows. */
 function withIsoDate(row: Record<string, unknown>): Record<string, unknown> {
   return typeof row.date === 'number' ? { ...row, date: toIsoDate(new Date(row.date)) } : row
-}
-
-type SqlMode
-  = | { kind: 'sql', sql: string }
-    | { kind: 'schema' }
-
-async function runSqlMode(opts: {
-  mode: SqlMode
-  site: string | undefined
-  output: string | undefined
-  format: 'json' | 'csv' | 'table'
-  quiet: boolean
-  forceLive: boolean
-  searchType?: SearchType
-}): Promise<void> {
-  // The views cover every Site in the Store. --site resolves against Store Sites only.
-  const ctx = await createCommandContext({ needsStore: true })
-  const store = ctx.store!
-  const found = opts.site ? await ctx.matchSite(opts.site, { scope: 'store' }) : undefined
-  if (found && found.kind !== 'resolved')
-    throw new Error(formatSiteResolution(found, 'store'))
-  const site = found?.kind === 'resolved' ? found.siteUrl : undefined
-  const siteIds = site ? [store.siteIdFor(site)] : undefined
-  const views = await openSqlViews(store, {
-    ...(siteIds ? { siteIds } : {}),
-    ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
-  })
-  try {
-    if (opts.mode.kind === 'sql') {
-      const tables = referencedTables(opts.mode.sql, allTables())
-      if (tables.length > 0) {
-        const emptyAiTables = tables.filter(table => isGenerativeAiTable(table) && views.emptyTables.includes(table))
-        const completed = await Promise.all(emptyAiTables.map(async (table) => {
-          const states = await store.engine.getSyncStates({
-            userId: store.userId,
-            siteId: siteIds?.[0],
-            searchType: opts.searchType,
-            table,
-          })
-          return states.some(state => state.state === 'done') ? table : undefined
-        }))
-        views.emptyTables = views.emptyTables.filter(table => !completed.includes(table))
-        const req: RouteRequest = { site, siteHint: opts.site, label: 'query --sql', localCapable: true, liveCapable: false, forceLive: opts.forceLive }
-        const routeState = await readRouteState({ store, site, needs: [], states: [] })
-        const stored = tables.some(table => !views.emptyTables.includes(table))
-        const route = decideRoute(req, { ...routeState, coverage: [{ kind: 'any', tables, stored }] })
-        if (route.kind === 'syncing' || route.kind === 'prompt')
-          stopAtRoute(route, req, routeState.auth)
-      }
-    }
-    const result = opts.mode.kind === 'schema'
-      ? await describeViews(views)
-      : await runSql(views, opts.mode.sql)
-    const rows = result.rows
-    const payload = opts.format === 'table' && opts.mode.kind === 'schema'
-      ? renderSchema(rows)
-      : opts.format === 'table'
-        ? renderTable(rows, columnsFor(rows), terminalOutputOptions(Boolean(opts.output && opts.output !== '-'))).join('\n')
-        : opts.format === 'csv'
-          ? toCSV(rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value !== null && typeof value === 'object' ? JSON.stringify(value) : value]))), result.columns)
-          : JSON.stringify({ total: rows.length, data: rows, ...(result.warnings.length > 0 ? { warnings: result.warnings } : {}) }, null, 2)
-    if (opts.output && opts.output !== '-') {
-      await fs.writeFile(opts.output, payload)
-      if (!opts.quiet)
-        logger.info(`Written to ${opts.output}`)
-    }
-    else {
-      console.log(payload)
-    }
-  }
-  finally {
-    views.close()
-  }
-}
-
-async function runSql(views: SqlViews, sql: string): Promise<SqlResult & { warnings: string[] }> {
-  const warnings = referencedTables(sql, views.emptyTables)
-    .map(table => `No synced data for table ${table}. Run gscdump sync${isGenerativeAiTable(table) ? ' --scope generativeAi' : ''} --tables ${table} to fill it.`)
-  for (const warning of warnings)
-    logger.warn(warning)
-  const result = await views.run(sql).catch((e: Error) => {
-    throw new Error(`SQL failed: ${e.message}`, { cause: e })
-  })
-  return { ...result, warnings }
-}
-
-/** Human `--schema` output: one line per view, then its columns. A table would cut the column list. */
-function renderSchema(rows: ReadonlyArray<Record<string, unknown>>): string {
-  return rows.map((row) => {
-    const summary = row.rows === 0
-      ? 'no synced data'
-      : `${Number(row.rows).toLocaleString()} rows, ${row.start} to ${row.end}, ${row.search_types}, ${row.sites}`
-    return `${row.view}  ${summary}\n  ${row.columns}`
-  }).join('\n')
-}
-
-/** One row per view: its columns, the Sites and search types it holds, and its date range. */
-async function describeViews(views: SqlViews): Promise<SqlResult & { warnings: string[] }> {
-  const rows: Array<Record<string, unknown>> = []
-  for (const view of views.views) {
-    const range = view.sources.length === 0
-      ? { start: null, end: null }
-      : (await views.run(`SELECT min(date) AS start, max(date) AS end FROM ${view.table}`)).rows[0]!
-    rows.push({
-      view: view.table,
-      columns: view.columns.map(column => `${column.name} ${column.type}`).join(', '),
-      sites: [...new Set(view.sources.map(source => source.site))].join(', '),
-      search_types: [...new Set(view.sources.map(source => source.searchType))].join(', '),
-      rows: view.sources.reduce((sum, source) => sum + source.rows, 0),
-      start: range.start ?? null,
-      end: range.end ?? null,
-    })
-  }
-  return { columns: ['view', 'columns', 'sites', 'search_types', 'rows', 'start', 'end'], rows, warnings: [] }
 }
 
 /**

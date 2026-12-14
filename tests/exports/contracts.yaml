@@ -289,11 +289,43 @@
   generativeAiTableSupportsSearchType: function
   GSC_SEARCH_TYPES: object
   isGenerativeAiTable: function
+./sql:
+  ALL_SQL_TABLE_NAMES: object
+  ALL_SQL_TABLES: object
+  assertSafeSql: function
+  BING_SQL_TABLES: object
+  buildTableRe: function
+  capSql: function
+  findTableRefs: function
+  GSC_POSITION_MACRO_SQL: string
+  GSC_SQL_MACROS: object
+  GSC_SQL_TABLES: object
+  isCorruptEngineError: function
+  maskSqlLiterals: function
+  namedSqlRelations: function
+  normalizeEngineDialect: function
+  rewriteOutsideSqlLiterals: function
+  rewriteTableRefs: function
+  sanitizeEngineErrorMessage: function
+  stripLiteralsAndComments: function
+  tokenScanSql: function
 ./v1:
   AGENT_REQUEST_HEADERS: object
   agentRequestContextSchema: object
   analyticsCoverageQueryV1Schema: object
   analyticsCoverageV1Schemas: object
+  analyticsSqlColumnV1Schema: object
+  analyticsSqlDataV1Schema: object
+  analyticsSqlDataV1Schemas: object
+  analyticsSqlDateRangeV1Schema: object
+  analyticsSqlMetaV1Schema: object
+  analyticsSqlRequestV1Schema: object
+  analyticsSqlSchemaColumnV1Schema: object
+  analyticsSqlSchemaDataV1Schema: object
+  analyticsSqlSchemaDataV1Schemas: object
+  analyticsSqlSchemaMacroV1Schema: object
+  analyticsSqlSchemaQueryV1Schema: object
+  analyticsSqlSchemaTableV1Schema: object
   ANNOTATION_CATEGORIES: object
   ANNOTATION_TONES: object
   annotationDateV1Schema: object
@@ -476,6 +508,18 @@
   agentRequestContextSchema: object
   analyticsCoverageQueryV1Schema: object
   analyticsCoverageV1Schemas: object
+  analyticsSqlColumnV1Schema: object
+  analyticsSqlDataV1Schema: object
+  analyticsSqlDataV1Schemas: object
+  analyticsSqlDateRangeV1Schema: object
+  analyticsSqlMetaV1Schema: object
+  analyticsSqlRequestV1Schema: object
+  analyticsSqlSchemaColumnV1Schema: object
+  analyticsSqlSchemaDataV1Schema: object
+  analyticsSqlSchemaDataV1Schemas: object
+  analyticsSqlSchemaMacroV1Schema: object
+  analyticsSqlSchemaQueryV1Schema: object
+  analyticsSqlSchemaTableV1Schema: object
   ANNOTATION_CATEGORIES: object
   ANNOTATION_TONES: object
   annotationDateV1Schema: object

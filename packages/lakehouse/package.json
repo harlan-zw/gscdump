@@ -31,6 +31,11 @@
       "import": "./dist/bigint.mjs",
       "default": "./dist/bigint.mjs"
     },
+    "./bing": {
+      "types": "./dist/bing.d.mts",
+      "import": "./dist/bing.mjs",
+      "default": "./dist/bing.mjs"
+    },
     "./dataset": {
       "types": "./dist/dataset.d.mts",
       "import": "./dist/dataset.mjs",

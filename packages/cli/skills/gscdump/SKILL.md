@@ -77,7 +77,7 @@ gscdump sites --json
 gscdump query --site example.com -d page -f json
 ```
 
-Hosted mode can run these commands: `sites`, `sites available`, `sites connect`, `sites coverage`, `fleet`, `annotations list|create|update|delete`, `query`, `report`,
+Hosted mode can run these commands: `sites`, `sites available`, `sites connect`, `sites coverage`, `fleet`, `annotations list|create|update|delete`, `query`, `sql`, `report`,
 `analyze` (`device-gap`, `position-distribution`, `ctr-curve`, `dark-traffic`, `content-velocity`, `keyword-breadth`),
 `sitemaps current`, `sitemaps history`, `sitemaps membership`, `sitemaps lastmod`, `sitemaps export`, `sitemaps inspect`, `sitemaps visibility`,
 `indexing urls`, `indexing inspect --yes`, `indexing summary`, `indexing watch list|add|remove`,
@@ -150,6 +150,7 @@ mixes Store rows and live rows.
 
 - `--live` always asks Search Console. It needs Local mode with Google credentials.
 - `query --sql` reads the Store only. It stops when no table it names has data.
+- `sql` runs read-only DuckDB SQL against the hosted record in Hosted mode, or against the Store in Local mode (or with `--local`). Pass `--schema` to list available tables, columns, date ranges, and macros.
 - JSON output carries `meta.source`: `local`, `live`, or `hosted`.
 - A failure with JSON output prints `{ "error" }` on stdout and exits 1. See [Stops](#stops).
   Partial coverage and a running sync are normal progress. Run `nextCommand`, or tell the user to.
@@ -248,7 +249,7 @@ Do not rewrite rows, estimate metrics, or add manually calculated totals.
 A stop ends a command at a known condition and exits 1. stderr gets the message.
 If the command writes JSON, every failure prints `{ "error": { "code", "message", "nextCommand" } }` on stdout. A stop has a code from the table below.
 Any other failure has the code `FAILED`, such as a network or API error, or `UNEXPECTED`, a defect in the CLI.
-A command writes JSON with `--json`, with `--format json`, and for `query` with its default format.
+A command writes JSON with `--json`, with `--format json`, and for `query` and `sql` with their default format.
 If a command printed its JSON result before it failed, such as `inspect` after a quota stop, stdout holds only that result.
 Read `code`, not the message. If `nextCommand` is not null, run it, or tell the user to run it.
 A `gscdump auth login` command needs the user. Tell the user to run it. If `nextCommand` is null, tell the user the `message`.
@@ -293,6 +294,7 @@ A routing stop also has `siteUrl`. `STORE_RANGE_NOT_COVERED` adds `missingDates`
 | `gscdump bing verify` | Check and activate a Hosted Bing connection |
 | `gscdump sync` | Copy Search Console rows into the local Store |
 | `gscdump query` | Rows by page, query, date, country, or device, from the Store or the hosted record (`--questions`, `--long-queries`) |
+| `gscdump sql` | Read-only DuckDB SQL over the hosted record (GSC, generative AI, and Bing tables) or the local Store (`--schema`, `--file`, `--stdin`, `--local`) |
 | `gscdump analyze <id>` | One Analyzer over the Store (including `semantic-clusters`), live rows, or hosted record (`device-gap`, `position-distribution`, `ctr-curve`, `dark-traffic`, `content-velocity`, `keyword-breadth`) |
 | `gscdump report <id>` | A Report that composes several Analyzers |
 | `gscdump inspect <url...>` | URL Inspection with Indexing Evidence, saved to the Store |
@@ -309,7 +311,7 @@ A routing stop also has `siteUrl`. `STORE_RANGE_NOT_COVERED` adds `missingDates`
 | `gscdump auth` | `status`, `login`, `logout`, `refresh` |
 | `gscdump doctor` | Health checks for auth, scopes, Store, and reachability |
 | `gscdump init` | First-time setup. Without a terminal it never prompts: it uses a service account or environment credentials, or fails with both setup paths |
-| `gscdump mcp` | Start read-only Google MCP tools in Local mode. `--allow-writes` adds Site, Sitemap, and indexing changes. Hosted mode uses `https://gscdump.com/mcp` |
+| `gscdump mcp` | Start read-only Google MCP tools and local Store `run-sql` in Local mode. `--allow-writes` adds Site, Sitemap, and indexing changes. Hosted mode uses `https://gscdump.com/mcp` |
 | `gscdump skill install` | Copy this skill into an agent skill directory |
 | `gscdump papercut` | Report a CLI problem to gscdump.com |
 | `gscdump telemetry record` | Explicitly record bounded, declared task quality without prompts or output bodies |

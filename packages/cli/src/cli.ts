@@ -42,13 +42,13 @@ function formatFlag(rawArgs: readonly string[]): string | undefined {
 }
 
 /**
- * The command line asks for JSON output: `--json`, `--format json`, or `query`
- * with no `--format`, since JSON is its default. The command sets the final
- * mode when it runs. This covers failures before that.
+ * The command line asks for JSON output: `--json`, `--format json`, or `query` /
+ * `sql` with no `--format`, since JSON is their default. The command sets the
+ * final mode when it runs. This covers failures before that.
  */
 export function asksForJson(rawArgs: readonly string[]): boolean {
   const format = formatFlag(rawArgs)
-  return rawArgs.includes('--json') || format === 'json' || (rawArgs[0] === 'query' && format === undefined)
+  return rawArgs.includes('--json') || format === 'json' || ((rawArgs[0] === 'query' || rawArgs[0] === 'sql') && format === undefined)
 }
 
 // Top-level args are scoped to subcommands in citty, so we hoist a few global

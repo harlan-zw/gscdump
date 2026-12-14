@@ -9,6 +9,7 @@ import type { TableSource } from './table-sources'
 import { DuckDBInstance, DuckDBTypeId } from '@duckdb/node-api'
 import { attachParquetIndex } from '@gscdump/engine/node'
 import { SCHEMAS } from '@gscdump/engine/schema'
+import { GSC_POSITION_MACRO_SQL } from 'gscdump/sql'
 import { allTables } from './local-store'
 import { readSiteMap } from './store-sites'
 import { exportColumns, groupTableSources } from './table-sources'
@@ -20,7 +21,7 @@ const RAW_SCHEMA = 'gsc_raw'
  * average position. The Store keeps `sum_position` zero-based, so the
  * macro adds 1 back. Use it with GROUP BY, like any aggregate.
  */
-export const GSC_POSITION_MACRO = 'CREATE OR REPLACE MACRO gsc_position(sum_position, impressions) AS SUM(sum_position) / NULLIF(SUM(impressions), 0) + 1'
+export const GSC_POSITION_MACRO = GSC_POSITION_MACRO_SQL
 
 export interface SqlViewScope {
   /** Limit the views to these Store site ids. Omit for every Site. */

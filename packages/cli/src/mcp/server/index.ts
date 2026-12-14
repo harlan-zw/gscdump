@@ -1,6 +1,7 @@
 import type { DimensionFilterGroup, SiteCandidate } from 'gscdump'
 import type { Auth } from 'gscdump/client'
 import type { VerificationMethod } from 'gscdump/sites'
+import type { LocalStore } from '../../local-store'
 import type { HandlerContext } from '../types'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { resolveSiteInput } from 'gscdump'
@@ -20,7 +21,7 @@ import {
   verifySite,
 } from 'gscdump/sites'
 import { z } from 'zod'
-import { formatSiteResolution } from '../../context'
+import { createCommandContext, formatSiteResolution } from '../../context'
 import { LONG_QUERY_REGEX, QUESTION_REGEX } from '../../filters'
 import { discoverLiveSitemap } from '../../sitemap'
 import { toolErrorMessage } from '../errors'
@@ -34,6 +35,7 @@ import {
 } from '../handlers/indexing'
 import { listReports, runReportHandler } from '../handlers/reports'
 import { getSitemap, listSitesWithSitemaps } from '../handlers/sites'
+import { runSqlHandler } from '../handlers/sql'
 import {
   batchInspectUrlsInput,
   batchRequestIndexingInput,
@@ -44,6 +46,7 @@ import {
   listSitesInput,
   requestIndexingInput,
   runReportInput,
+  runSqlInput,
   sitemapInput,
   siteUrlSchema,
   submitFeedbackInput,
@@ -69,6 +72,8 @@ export type CreateGscMcpServerOptions = {
   version?: string
   /** Register the tools in `MCP_WRITE_TOOLS`. Defaults to false. */
   allowWrites?: boolean
+  /** Resolve the local Parquet/DuckDB Store for read-only `run-sql` queries. */
+  getStore?: () => Promise<LocalStore> | LocalStore
 } & ({
   getAuth: () => Promise<Auth> | Auth
   getContext?: never
@@ -195,6 +200,12 @@ export function createGscMcpServer(options: CreateGscMcpServerOptions): McpServe
   }
 
   const getClient = async (): Promise<ReturnType<typeof googleSearchConsole>> => (await getContext()).client
+
+  const getStore = async (): Promise<LocalStore> => {
+    if (options.getStore)
+      return options.getStore()
+    return (await createCommandContext({ needsStore: true })).store!
+  }
 
   // One Site list per server. `list-sites` refreshes it; handlers that add,
   // delete, verify or unverify a Site clear it.
@@ -611,6 +622,18 @@ export function createGscMcpServer(options: CreateGscMcpServerOptions): McpServe
         { delayMs: (delayMs as number | undefined) ?? 100, concurrency: (concurrency as number | undefined) ?? 1 },
       )
       return { content: [{ type: 'text', text: JSON.stringify(results, null, 2) }] }
+    },
+  )
+
+  registerTool(
+    'run-sql',
+    {
+      description: 'Run a read-only DuckDB SQL query (SELECT or WITH) over synced local Store views, or pass schemaOnly: true to list views, columns, date ranges, and macros.',
+      inputSchema: runSqlInput.shape,
+    },
+    async (args) => {
+      const result = await runSqlHandler(args, getStore)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     },
   )
 

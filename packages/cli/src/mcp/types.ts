@@ -133,6 +133,16 @@ function safeFeedbackMetadata(max: number): z.ZodString {
     .refine(value => redactAgentFeedbackText(value) === value, 'Use metadata without credentials, URLs, or email addresses.')
 }
 
+export const runSqlInput = z.object({
+  sql: z.string().optional().describe('Read-only DuckDB SQL query (SELECT or WITH) over local Store views. Omit when schemaOnly is true.'),
+  schemaOnly: z.boolean().optional().describe('When true, list local Store views, columns, date ranges, and macros without running a query.'),
+  siteUrl: siteUrlSchema.optional(),
+  searchType: z.enum(SearchTypes).optional().describe('Limit views to one search type. Omit to include all synced search types.'),
+  limit: z.number().int().min(1).max(1000).optional().describe('Maximum rows to return (default 100, max 1000).'),
+})
+
+export type RunSqlInput = z.infer<typeof runSqlInput>
+
 export const submitFeedbackInput = z.object({
   requestId: agentFeedbackContextSchema.shape.requestId.describe('Optional request ID from the failed tool call (1 to 128 characters).'),
   parentRequestId: agentFeedbackContextSchema.shape.parentRequestId.describe('Optional parent request ID for nested workflows (1 to 128 characters).'),

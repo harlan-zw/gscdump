@@ -57,6 +57,11 @@ const cases: readonly TreeShakeCase[] = [
     maxBytes: 200,
   },
   {
+    entry: 'packages/contracts/dist/sql.mjs',
+    exportName: 'GSC_POSITION_MACRO_SQL',
+    maxBytes: 250,
+  },
+  {
     entry: 'packages/lakehouse/dist/index.mjs',
     exportName: 'DEFAULT_PARTITION_KEY_ENCODING',
     maxBytes: 100,
@@ -112,7 +117,8 @@ const cases: readonly TreeShakeCase[] = [
     entry: 'packages/sdk/dist/v1/http.mjs',
     exportName: 'createGscdumpV1Client',
     // The Site platform methods bring the SDK facade to 16,705 B. It still loads the registry on demand.
-    maxBytes: 17_000,
+    // Analytics SQL query + schema methods bring the measured SDK facade to 17,087 B.
+    maxBytes: 17_500,
     allowedDynamicImports: ['@gscdump/contracts/v1/http'],
   },
   {

@@ -26,6 +26,7 @@ export default defineBuildConfig({
       input: [
         './src/index.ts',
         './src/bigint.ts',
+        './src/bing.ts',
         './src/dataset.ts',
         './src/date.ts',
         './src/schema.ts',

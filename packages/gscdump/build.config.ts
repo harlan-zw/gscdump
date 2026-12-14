@@ -19,6 +19,7 @@ export default defineBuildConfig({
         './src/normalize.ts',
         './src/sitemap-identity.ts',
         './src/sites.ts',
+        './src/sql.ts',
         './src/tenant.ts',
       ],
     },

@@ -13,6 +13,11 @@ export const queryCommandMeta = {
   description: 'Run a search analytics query (Store or hosted record; --live calls Google)',
 }
 
+export const sqlCommandMeta = {
+  name: 'sql',
+  description: 'Run read-only DuckDB SQL over the hosted record or the local Store',
+}
+
 export const sitesCommandMeta = {
   name: 'sites',
   description: 'List GSC sites; manage properties (add/delete) and verify ownership',
