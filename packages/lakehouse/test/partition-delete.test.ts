@@ -182,18 +182,68 @@ describe('deleteIcebergPartitionValue', () => {
       _tag: 'Deleted',
       removedFiles: 1,
       removedRows: 1n,
-      rewrittenManifests: 1,
+      rewrittenManifests: 2,
       droppedManifests: 1,
       moreRemaining: false,
     })
 
     const after = await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })
-    expect(after).toHaveLength(1)
-    expect(after[0]!.entries.map(e => e.data_file.partition.site_id).sort()).toEqual([10, 30])
+    expect(after).toHaveLength(2)
+    expect(after.flatMap(m => m.entries.map(e => e.data_file.partition.site_id)).sort()).toEqual([10, 30])
+
+    // Summary totals stay accurate for subsequent appends.
+    const headSummary = f.metadata().snapshots!.at(-1)!.summary
+    expect(headSummary['total-data-files']).toBe('2')
+    expect(headSummary['total-records']).toBe('2')
+    expect(headSummary['total-delete-files']).toBe('0')
+    expect(Number(headSummary['removed-files-size'])).toBeGreaterThan(0)
+
+    // Rewritten manifests strictly exclude site_id=20 in their bounds, so a follow-up delete reads zero data manifests.
+    const readsBeforeFollowUp = f.read.length
+    expect(await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 20, encoding: 'int32' })).toEqual({ _tag: 'Unchanged' })
+    expect(f.read.slice(readsBeforeFollowUp)).toHaveLength(1) // manifest list only
 
     // Appending again and merging manifests succeeds without hitting unsupported-deletes.
     await f.appendBingPage(30, '2026-12-02', '/d', 's30-2')
     expect((await mergeIcebergManifests(f.conn, 'pages'))._tag).toBe('Merged')
+  })
+
+  it('completes bounded passes across compacted mixed manifests without stalling on spanning bounds', async () => {
+    const f = await createPartitionedFixture()
+    // Build a compacted mixed manifest containing sites 5, 10, and 20, followed by more manifests for 5, 10, and 20.
+    await f.appendBingPage(5, '2026-10-01', '/s5-0', 'b0-5')
+    await f.appendBingPage(10, '2026-10-01', '/s10-0', 'b0-10')
+    await f.appendBingPage(20, '2026-10-01', '/s20-0', 'b0-20')
+    expect((await mergeIcebergManifests(f.conn, 'pages'))._tag).toBe('Merged')
+
+    for (let batch = 1; batch <= 2; batch++) {
+      await f.appendBingPage(5, `2026-10-0${batch + 1}`, `/s5-${batch}`, `b${batch}-5`)
+      await f.appendBingPage(10, `2026-10-0${batch + 1}`, `/s10-${batch}`, `b${batch}-10`)
+      await f.appendBingPage(20, `2026-10-0${batch + 1}`, `/s20-${batch}`, `b${batch}-20`)
+    }
+
+    // Pass 1 takes only the compacted 3-entry manifest under maxEntries=3 and rewrites it into disjoint <10 and >10 manifests.
+    const first = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxEntries: 3 })
+    expect(first).toMatchObject({ _tag: 'Deleted', removedFiles: 1, rewrittenManifests: 2, moreRemaining: true })
+
+    // Pass 2 deletes the remaining site_id=10 manifests without stalling on the rewritten manifests.
+    let passes = 1
+    while (passes < 10) {
+      passes++
+      const next = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxEntries: 3 })
+      if (next._tag === 'Unchanged')
+        break
+      expect(next._tag).toBe('Deleted')
+      if (next._tag === 'Deleted' && !next.moreRemaining)
+        break
+    }
+    expect(passes).toBeLessThanOrEqual(4)
+
+    const remaining = await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })
+    const siteIds = remaining.flatMap(m => m.entries.map(e => e.data_file.partition.site_id))
+    expect(siteIds).not.toContain(10)
+    expect(siteIds.filter(id => id === 5)).toHaveLength(3)
+    expect(siteIds.filter(id => id === 20)).toHaveLength(3)
   })
 
   it('produces an empty current snapshot when deleting the last site in the table', async () => {

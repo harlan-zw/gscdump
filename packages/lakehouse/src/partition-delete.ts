@@ -1,9 +1,8 @@
-import type { Manifest, ManifestEntry, PartitionSpec, Schema } from 'icebird/src/types.js'
+import type { FieldSummary, Manifest, ManifestEntry, PartitionSpec, Schema } from 'icebird/src/types.js'
 import type { IcebergConnection } from './catalog'
 import type { CatalogCache } from './catalog-cache'
 import type { Resolver } from './icebird-resolver'
 import type { PartitionValueMatch } from './partition-prune'
-import type { IcebergPartitionField } from './schema'
 import { ByteWriter } from 'hyparquet-writer'
 import { restCatalogLoadTable, restCatalogUpdateTable } from 'icebird/src/catalog/rest.js'
 import { icebergManifests } from 'icebird/src/manifest.js'
@@ -12,13 +11,13 @@ import { writeExistingDataManifest } from 'icebird/src/write/manifest.js'
 import { buildPartitionSummaries, buildSnapshotUpdate, loadPriorManifests } from 'icebird/src/write/snapshot.js'
 import { newSnapshotId } from 'icebird/src/write/stage.js'
 import { invalidateSnapshotRef } from './catalog'
-import { buildManifestPartitionFilter } from './partition-prune'
 
 const MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 const MAX_INPUT_BYTES = 8 * 1024 * 1024
 const MAX_ENTRIES = 10_000
 const INT32_MIN = -2_147_483_648
 const INT32_MAX = 2_147_483_647
+const UTF8_DECODER = new TextDecoder()
 
 // Match `manifest-merge.ts`: refuse non-null extension fields instead of
 // silently stripping them when rewriting a mixed manifest.
@@ -60,7 +59,7 @@ export type DeleteIcebergPartitionResult
     removedRows: bigint
     rewrittenManifests: number
     droppedManifests: number
-    /** True when additional candidate manifests exceeded `maxInputBytes` and need another pass. */
+    /** True when additional candidate manifests exceeded `maxInputBytes` or `maxEntries` and need another pass. */
     moreRemaining: boolean
   }
   | { _tag: 'Unchanged' }
@@ -85,12 +84,59 @@ function isHttpStatus(error: unknown, statuses: readonly number[]): boolean {
   return typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number' && statuses.includes(error.status)
 }
 
+function toUint8(bytes: Uint8Array | ArrayBuffer | null | undefined): Uint8Array | null {
+  if (bytes == null)
+    return null
+  return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+}
+
+function decodeInt32Bound(bytes: Uint8Array | ArrayBuffer | null | undefined): number | null {
+  const u = toUint8(bytes)
+  if (u?.byteLength !== 4)
+    return null
+  return new DataView(u.buffer, u.byteOffset, u.byteLength).getInt32(0, true)
+}
+
+function decodeStringBound(bytes: Uint8Array | ArrayBuffer | null | undefined): string | null {
+  const u = toUint8(bytes)
+  return u == null ? null : UTF8_DECODER.decode(u)
+}
+
+/**
+ * Evaluate a single identity-partition field summary at `fieldIndex`.
+ * Returns `false` only when decoded lower/upper bounds prove `match.value`
+ * cannot exist in the manifest. Unknown/missing summaries conservatively keep.
+ */
+function manifestMayContainMatch(
+  partitions: readonly FieldSummary[] | undefined,
+  fieldIndex: number,
+  match: PartitionValueMatch,
+): boolean {
+  if (!partitions || fieldIndex < 0 || fieldIndex >= partitions.length)
+    return true
+  const summary = partitions[fieldIndex]
+  if (!summary || summary.lower_bound == null || summary.upper_bound == null)
+    return true
+  if (match.encoding === 'int32') {
+    const lo = decodeInt32Bound(summary.lower_bound)
+    const hi = decodeInt32Bound(summary.upper_bound)
+    if (lo != null && hi != null && lo <= hi && ((match.value as number) < lo || (match.value as number) > hi))
+      return false
+    return true
+  }
+  const lo = decodeStringBound(summary.lower_bound)
+  const hi = decodeStringBound(summary.upper_bound)
+  if (lo != null && hi != null && lo <= hi && ((match.value as string) < lo || (match.value as string) > hi))
+    return false
+  return true
+}
+
 function resolveIdentityPartitionField(
   spec: PartitionSpec,
   schemas: readonly Schema[],
   currentSchema: Schema,
   match: PartitionValueMatch,
-): { fieldName: string, specFields: IcebergPartitionField[] } | null {
+): { fieldName: string, fieldIndex: number } | null {
   const fieldsById = new Map<number, Schema['fields'][number]>()
   for (const s of schemas) {
     for (const f of s.fields)
@@ -99,43 +145,68 @@ function resolveIdentityPartitionField(
   for (const f of currentSchema.fields)
     fieldsById.set(f.id, f)
 
-  const specFields: IcebergPartitionField[] = []
-  let matchedFieldName: string | null = null
+  let matched: { fieldName: string, fieldIndex: number } | null = null
+  const expectedType = match.encoding === 'int32' ? 'int' : 'string'
 
-  for (const pf of spec.fields) {
+  for (const [index, pf] of spec.fields.entries()) {
     const sourceId = pf['source-id']
     if (sourceId == null)
       return null
     const sourceField = fieldsById.get(sourceId)
     if (!sourceField)
       return null
-    const transform = pf.transform === 'month' ? 'month' : 'identity'
-    specFields.push({ sourceColumn: sourceField.name, transform, name: pf.name })
-    if (pf.transform === 'identity' && (pf.name === match.field || sourceField.name === match.field)) {
-      const expectedType = match.encoding === 'int32' ? 'int' : 'string'
-      if (sourceField.type !== expectedType)
+    if (pf.transform !== 'identity')
+      continue
+    if (pf.name === match.field || sourceField.name === match.field) {
+      if (sourceField.type !== expectedType || matched !== null)
         return null
-      matchedFieldName = pf.name
+      matched = { fieldName: pf.name, fieldIndex: index }
     }
   }
 
-  if (!matchedFieldName)
-    return null
-  return { fieldName: matchedFieldName, specFields }
+  return matched
 }
 
-function entryMatchesPartition(
+type PartitionRelation = 'match' | 'below' | 'above' | 'nullish'
+
+function compareEntryPartition(
   entry: ManifestEntry,
   fieldName: string,
   match: PartitionValueMatch,
-): boolean {
+): PartitionRelation {
   const partition = entry.data_file.partition as Record<string, unknown> | undefined
   if (!partition || !(fieldName in partition))
-    return false
+    return 'nullish'
   const value = partition[fieldName]
-  if (match.encoding === 'int32')
-    return (typeof value === 'number' && value === match.value) || (typeof value === 'bigint' && value === BigInt(match.value))
-  return value === match.value
+  if (value == null)
+    return 'nullish'
+  if (match.encoding === 'int32') {
+    const target = BigInt(match.value as number)
+    const numeric = typeof value === 'bigint' ? value : typeof value === 'number' ? BigInt(value) : null
+    if (numeric === null)
+      return 'nullish'
+    if (numeric === target)
+      return 'match'
+    return numeric < target ? 'below' : 'above'
+  }
+  if (typeof value !== 'string')
+    return 'nullish'
+  const target = match.value as string
+  if (value === target)
+    return 'match'
+  return value < target ? 'below' : 'above'
+}
+
+interface RetainedBuckets {
+  below: ManifestEntry[]
+  above: ManifestEntry[]
+  nullish: ManifestEntry[]
+}
+
+function parseNonNegativeBigInt(value: string | undefined): bigint | null {
+  if (!value || !/^\d+$/.test(value))
+    return null
+  return BigInt(value)
 }
 
 /**
@@ -144,9 +215,11 @@ function entryMatchesPartition(
  * manifests (keeping compatibility with {@link mergeIcebergManifests}).
  *
  * Manifests whose partition-summary bounds prove they cannot contain `match`
- * are carried forward untouched without reading them. Mixed manifests are
- * rewritten with only the surviving entries. Historical snapshots remain intact
- * so Cloudflare snapshot expiration reclaims unreferenced Parquet files safely.
+ * are carried forward untouched without reading them. Mixed manifests are split
+ * into below/above/null buckets and rewritten with only surviving entries so
+ * rewritten manifest bounds exclude `match.value` on subsequent bounded passes.
+ * Historical snapshots remain intact so snapshot expiration reclaims
+ * unreferenced Parquet files safely.
  */
 export async function deleteIcebergPartitionValue(
   conn: IcebergConnection,
@@ -222,11 +295,11 @@ export async function deleteIcebergPartitionValue(
   if (prior.length === 0)
     return { _tag: 'Unchanged' }
 
-  const specInfoById = new Map<number, { fieldName: string, filter: ReturnType<typeof buildManifestPartitionFilter> }>()
+  const specInfoById = new Map<number, { fieldName: string, fieldIndex: number }>()
   for (const spec of metadata['partition-specs']) {
     const resolved = resolveIdentityPartitionField(spec, metadata.schemas, schema, match)
     if (resolved)
-      specInfoById.set(spec['spec-id'], { fieldName: resolved.fieldName, filter: buildManifestPartitionFilter(resolved.specFields, [match]) })
+      specInfoById.set(spec['spec-id'], resolved)
   }
 
   const seenPaths = new Set<string>()
@@ -242,7 +315,7 @@ export async function deleteIcebergPartitionValue(
     if (!specInfo)
       return { _tag: 'Err', reason: 'invalid-partition-field' }
 
-    if (specInfo.filter(manifest.partitions))
+    if (manifestMayContainMatch(manifest.partitions, specInfo.fieldIndex, match))
       candidateManifests.push(manifest)
   }
 
@@ -251,19 +324,24 @@ export async function deleteIcebergPartitionValue(
 
   const selected = new Set<string>()
   let reservedBytes = inputBytes
+  let reservedEntries = 0
   for (const manifest of candidateManifests) {
     const bytes = Number(manifest.manifest_length)
+    const declaredEntries = (manifest.added_files_count ?? 0) + (manifest.existing_files_count ?? 0)
     if (bytes > MAX_MANIFEST_BYTES || reservedBytes + bytes > maxInputBytes)
+      continue
+    if (declaredEntries > 0 && reservedEntries + declaredEntries > maxEntries)
       continue
     selected.add(manifest.manifest_path)
     reservedBytes += bytes
+    reservedEntries += Math.max(0, declaredEntries)
   }
   if (selected.size === 0)
     return { _tag: 'Err', reason: 'metadata-limit' }
 
-  const snapshot = metadata.snapshots?.find(s => BigInt(s['snapshot-id']) === BigInt(metadata['current-snapshot-id']!))
-  if (snapshot?.['manifest-list'])
-    lists.set(snapshot['manifest-list'], Promise.resolve(prior))
+  const currentSnapshot = metadata.snapshots?.find(s => BigInt(s['snapshot-id']) === BigInt(metadata['current-snapshot-id']!))
+  if (currentSnapshot?.['manifest-list'])
+    lists.set(currentSnapshot['manifest-list'], Promise.resolve(prior))
 
   const inventory = await icebergManifests({
     metadata,
@@ -279,16 +357,20 @@ export async function deleteIcebergPartitionValue(
     return { _tag: 'Err', reason: 'metadata-limit' }
 
   const skipPriorManifestPaths = new Set<string>()
-  const retainedBySpec = new Map<number, ManifestEntry[]>()
+  const retainedBySpec = new Map<number, RetainedBuckets>()
   const seenFilePaths = new Set<string>()
   let scannedEntries = 0
   let removedFiles = 0
   let removedRows = 0n
+  let removedFilesSize = 0n
 
   for (const manifest of inventory) {
-    const kept: ManifestEntry[] = []
+    const keptBelow: ManifestEntry[] = []
+    const keptAbove: ManifestEntry[] = []
+    const keptNullish: ManifestEntry[] = []
     let manifestRemovedFiles = 0
     let manifestRemovedRows = 0n
+    let manifestRemovedBytes = 0n
 
     for (const entry of manifest.entries) {
       if (entry.status === 2 || entry.data_file.content !== 0)
@@ -309,12 +391,20 @@ export async function deleteIcebergPartitionValue(
       if (!specInfo)
         return { _tag: 'Err', reason: 'invalid-partition-field' }
 
-      if (entryMatchesPartition(entry, specInfo.fieldName, match)) {
+      const relation = compareEntryPartition(entry, specInfo.fieldName, match)
+      if (relation === 'match') {
         manifestRemovedFiles++
         manifestRemovedRows += BigInt(entry.data_file.record_count)
+        manifestRemovedBytes += BigInt(entry.data_file.file_size_in_bytes ?? 0)
+      }
+      else if (relation === 'below') {
+        keptBelow.push(entry)
+      }
+      else if (relation === 'above') {
+        keptAbove.push(entry)
       }
       else {
-        kept.push(entry)
+        keptNullish.push(entry)
       }
     }
 
@@ -322,11 +412,21 @@ export async function deleteIcebergPartitionValue(
       skipPriorManifestPaths.add(manifest.url)
       removedFiles += manifestRemovedFiles
       removedRows += manifestRemovedRows
-      for (const entry of kept) {
-        const specId = entry.partition_spec_id!
-        const group = retainedBySpec.get(specId) ?? []
-        group.push(entry)
-        retainedBySpec.set(specId, group)
+      removedFilesSize += manifestRemovedBytes
+      for (const [bucketKey, entries] of [
+        ['below', keptBelow],
+        ['above', keptAbove],
+        ['nullish', keptNullish],
+      ] as const) {
+        for (const entry of entries) {
+          const specId = entry.partition_spec_id!
+          let buckets = retainedBySpec.get(specId)
+          if (!buckets) {
+            buckets = { below: [], above: [], nullish: [] }
+            retainedBySpec.set(specId, buckets)
+          }
+          buckets[bucketKey].push(entry)
+        }
       }
     }
   }
@@ -349,6 +449,8 @@ export async function deleteIcebergPartitionValue(
   }
 
   async function encode(entries: ManifestEntry[], specId: number): Promise<boolean> {
+    if (entries.length === 0)
+      return true
     const writer = boundedWriter()
     const spec = metadata['partition-specs'].find(s => s['spec-id'] === specId)!
     const encoded = await Promise.resolve().then(() => writeExistingDataManifest({
@@ -375,9 +477,13 @@ export async function deleteIcebergPartitionValue(
     return true
   }
 
-  for (const [specId, entries] of retainedBySpec) {
-    if (!await encode(entries, specId))
-      return { _tag: 'Err', reason: 'metadata-limit' }
+  for (const [specId, buckets] of retainedBySpec) {
+    // Encode below/above/nullish into separate manifests so rewritten bounds
+    // strictly exclude `match.value` and never stall bounded follow-up passes.
+    for (const entries of [buckets.below, buckets.above, buckets.nullish]) {
+      if (!await encode(entries, specId))
+        return { _tag: 'Err', reason: 'metadata-limit' }
+    }
   }
 
   const snapshotId = newSnapshotId(metadata)
@@ -409,6 +515,35 @@ export async function deleteIcebergPartitionValue(
     })
   }
 
+  const survivingManifests = [
+    ...prior.filter(manifest => !skipPriorManifestPaths.has(manifest.manifest_path)),
+    ...manifests,
+  ]
+  let totalDataFiles = 0n
+  let totalRecords = 0n
+  for (const manifest of survivingManifests) {
+    totalDataFiles += BigInt((manifest.added_files_count ?? 0) + (manifest.existing_files_count ?? 0))
+    totalRecords += BigInt(manifest.added_rows_count ?? 0n) + BigInt(manifest.existing_rows_count ?? 0n)
+  }
+  const priorTotalFilesSize = parseNonNegativeBigInt(currentSnapshot?.summary?.['total-files-size'])
+  const nextTotalFilesSize = priorTotalFilesSize != null
+    ? (priorTotalFilesSize > removedFilesSize ? priorTotalFilesSize - removedFilesSize : 0n)
+    : null
+
+  const summary: Record<string, string> & { operation: string } = {
+    'operation': 'delete',
+    'deleted-data-files': String(removedFiles),
+    'deleted-records': String(removedRows),
+    'removed-files-size': String(removedFilesSize),
+    'total-data-files': String(totalDataFiles),
+    'total-records': String(totalRecords),
+    'total-delete-files': '0',
+    'total-position-deletes': '0',
+    'total-equality-deletes': '0',
+  }
+  if (nextTotalFilesSize !== null)
+    summary['total-files-size'] = String(nextTotalFilesSize)
+
   const listWriter = boundedWriter()
   const staged = await buildSnapshotUpdate({
     tableUrl: metadata.location,
@@ -422,11 +557,7 @@ export async function deleteIcebergPartitionValue(
     priorManifests: prior,
     skipPriorManifestPaths,
     newManifests: manifests,
-    summary: {
-      'operation': 'delete',
-      'deleted-data-files': String(removedFiles),
-      'deleted-records': String(removedRows),
-    },
+    summary,
     writtenFiles: manifests.map(manifest => manifest.manifest_path),
   }).catch((error: unknown) => {
     if (error === overflow)
