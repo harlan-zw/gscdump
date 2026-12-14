@@ -379,25 +379,49 @@ export const ALL_SQL_TABLE_NAMES: readonly string[] = [
 // Safety guard
 // ---------------------------------------------------------------------------
 
-// Table/file-reading, serialized-SQL execution, and metadata FUNCTION calls
-// (matched as `name(`), so a column or CTE named `query` or `glob` stays allowed.
+// Table/file-reading, serialized-SQL execution, logging, profiling, variable,
+// and introspection FUNCTION calls (matched as `name(`), so a column or CTE
+// named `query` or `glob` stays allowed.
 const BANNED_EXACT_FUNCTIONS: Readonly<Record<string, true>> = {
+  checkpoint: true,
+  current_catalog: true,
+  current_database: true,
+  current_query: true,
+  current_schema: true,
+  current_schemas: true,
   current_setting: true,
+  disable_logging: true,
+  disable_profiling: true,
+  enable_logging: true,
+  enable_profiling: true,
+  force_checkpoint: true,
   getenv: true,
+  getvariable: true,
   glob: true,
   http_get: true,
   http_post: true,
+  inet_client_addr: true,
   json_deserialize_sql: true,
   json_execute_serialized_sql: true,
+  json_serialize_sql: true,
   load_aws_credentials: true,
+  pg_get_viewdef: true,
+  pg_table_is_visible: true,
+  platform: true,
   query: true,
   query_table: true,
+  setvariable: true,
   sniff_csv: true,
   temp_directory: true,
+  test_all_types: true,
+  test_vector_types: true,
+  truncate_duckdb_logs: true,
+  txid_current: true,
+  version: true,
   which_secret: true,
 }
 
-const BANNED_FUNCTION_PATTERN = /^(?:read_|parquet_|duckdb_|pragma_)|_scan$/
+const BANNED_FUNCTION_PATTERN = /^(?:read_|parquet_|duckdb_|pragma_|sqlite_|postgres_|mysql_|iceberg_|delta_|s3_|http_|aws_|azure_|gcs_)|_scan$/
 const FUNCTION_CALL_RE = /\b([a-z_][\w$]*)\s*\(/g
 
 function findDisallowedFunction(lower: string): string | null {
@@ -409,7 +433,30 @@ function findDisallowedFunction(lower: string): string | null {
   return null
 }
 
-// Statement-level DDL/DML/session keywords that must never appear.
+// System catalog schemas and paren-free DuckDB metadata views that expose
+// secrets, databases, files, or internal schemas even without `(...)`.
+const BANNED_SYSTEM_RELATIONS: Readonly<Record<string, true>> = {
+  information_schema: true,
+  pg_catalog: true,
+  sqlite_master: true,
+  sqlite_schema: true,
+  sqlite_temp_master: true,
+  sqlite_temp_schema: true,
+}
+
+const SYSTEM_METADATA_IDENT_RE = /\b([a-z_][\w$]*)\b/g
+const SYSTEM_METADATA_PREFIX_RE = /^(?:duckdb|pragma)_[\w$]+$/
+
+function findDisallowedSystemRelation(lower: string): string | null {
+  for (const match of lower.matchAll(SYSTEM_METADATA_IDENT_RE)) {
+    const ident = match[1]!
+    if (Object.hasOwn(BANNED_SYSTEM_RELATIONS, ident) || SYSTEM_METADATA_PREFIX_RE.test(ident))
+      return ident
+  }
+  return null
+}
+
+// Statement-level DDL/DML/session/replacement-scan keywords that must never appear.
 const BANNED_KEYWORDS = [
   'attach',
   'detach',
@@ -431,6 +478,13 @@ const BANNED_KEYWORDS = [
   'checkpoint',
   'vacuum',
   'analyze',
+  'pivot',
+  'unpivot',
+  'pivot_wider',
+  'pivot_longer',
+  'describe',
+  'summarize',
+  'show',
 ] as const
 
 const PLACEHOLDER_OCCURRENCE = /\{\{([^{}]*)\}\}/g
@@ -487,6 +541,7 @@ const AT_TIME_ZONE = /\bat\s+time\s+zone\b/
 // PostgreSQL/DuckDB dollar-quote tag: empty `$$` or `$tag$` where tag starts
 // with a letter, underscore, or non-ASCII character (never a digit like `$1$`).
 const DOLLAR_TAG_RE = /^\$(?:[A-Z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/i
+const SQL_IDENT_START_RE = /[A-Z_\u0080-\uFFFF]/i
 const SQL_IDENT_CHAR_RE = /[\w$\u0080-\uFFFF]/
 
 type SqlLexSpanKind = 'line-comment' | 'block-comment' | 'string' | 'identifier'
@@ -501,9 +556,11 @@ type SqlLexVisitor = (
 
 /**
  * Single DuckDB/PostgreSQL lexer core shared by `stripSql` and `maskSqlLiterals`:
- * handles `--` line comments, nested `/* ... *\/` block comments, `E'...'`/`e'...'`
- * backslash-escape strings, `'...'` strings with `''` escapes, `"..."` identifiers
- * with `""` escapes, and PostgreSQL `$tag$...$tag$` dollar-quoted strings.
+ * handles `--` line comments (terminated by `\n` or `\r`), nested `/* ... *\/`
+ * block comments, standalone `E'...'`/`e'...'` backslash-escape strings,
+ * full unquoted identifiers (including `$` inside identifiers so `foo$bar$`
+ * never opens a dollar-quoted string), `'...'` strings with `''` escapes,
+ * `"..."` identifiers with `""` escapes, and PostgreSQL `$tag$...$tag$` strings.
  */
 function scanSqlSpans(sql: string, visit: SqlLexVisitor): void {
   let i = 0
@@ -514,7 +571,7 @@ function scanSqlSpans(sql: string, visit: SqlLexVisitor): void {
     if (c === '-' && next === '-') {
       const start = i
       i += 2
-      while (i < n && sql[i] !== '\n')
+      while (i < n && sql[i] !== '\n' && sql[i] !== '\r')
         i++
       visit('line-comment', start, i, start, i)
       continue
@@ -539,28 +596,37 @@ function scanSqlSpans(sql: string, visit: SqlLexVisitor): void {
       visit('block-comment', start, i, start, i)
       continue
     }
-    if ((c === 'E' || c === 'e') && next === '\'' && (i === 0 || !SQL_IDENT_CHAR_RE.test(sql[i - 1]!))) {
-      const start = i
-      const contentStart = i + 2
-      i = contentStart
-      let closed = false
-      while (i < n) {
-        if (sql[i] === '\\') {
-          i = Math.min(i + 2, n)
-          continue
-        }
-        if (sql[i] === '\'' && sql[i + 1] === '\'') {
-          i += 2
-          continue
-        }
-        if (sql[i] === '\'') {
-          closed = true
+    if (SQL_IDENT_START_RE.test(c)) {
+      if ((c === 'E' || c === 'e') && next === '\'') {
+        const start = i
+        const contentStart = i + 2
+        i = contentStart
+        let closed = false
+        while (i < n) {
+          if (sql[i] === '\\') {
+            i = Math.min(i + 2, n)
+            continue
+          }
+          if (sql[i] === '\'' && sql[i + 1] === '\'') {
+            i += 2
+            continue
+          }
+          if (sql[i] === '\'') {
+            closed = true
+            i++
+            break
+          }
           i++
-          break
         }
-        i++
+        visit('string', start, i, contentStart, closed ? i - 1 : n)
+        continue
       }
-      visit('string', start, i, contentStart, closed ? i - 1 : n)
+      // Consume the entire unquoted identifier (including any `$` chars) so
+      // `foo$bar$` cannot open a dollar-quoted string and `date='...'` cannot
+      // trigger an `E'...'` escape string.
+      i++
+      while (i < n && SQL_IDENT_CHAR_RE.test(sql[i]!))
+        i++
       continue
     }
     if (c === '\'') {
@@ -620,14 +686,127 @@ function scanSqlSpans(sql: string, visit: SqlLexVisitor): void {
   }
 }
 
+interface CteScope {
+  name: string
+  start: number
+  end: number
+}
+
+function skipWhitespace(source: string, pos: number): number {
+  let i = pos
+  while (i < source.length && /\s/.test(source[i]!))
+    i++
+  return i
+}
+
+function findMatchingParen(source: string, openIndex: number): number {
+  let depth = 1
+  let i = openIndex + 1
+  while (i < source.length && depth > 0) {
+    if (source[i] === '(')
+      depth++
+    else if (source[i] === ')')
+      depth--
+    i++
+  }
+  return i
+}
+
+function findEnclosingScopeEnd(source: string, startIndex: number): number {
+  let depth = 0
+  for (let i = startIndex; i < source.length; i++) {
+    if (source[i] === '(') {
+      depth++
+    }
+    else if (source[i] === ')') {
+      if (depth === 0)
+        return i
+      depth--
+    }
+  }
+  return source.length
+}
+
+/**
+ * Parse every `WITH [RECURSIVE] cte AS (...)` definition in literal-masked or
+ * token-scanned SQL. Each CTE is in scope strictly AFTER its own body closes
+ * (`[bodyEnd, scopeEnd)`), so a self-named CTE body (`WITH pages AS (SELECT * FROM pages)`)
+ * still resolves its inner reference to the underlying fact table.
+ */
+function findCteScopes(source: string): CteScope[] {
+  const scopes: CteScope[] = []
+  for (const withMatch of source.matchAll(/\bwith\b/gi)) {
+    const scopeEnd = findEnclosingScopeEnd(source, withMatch.index + withMatch[0].length)
+    let pos = skipWhitespace(source, withMatch.index + withMatch[0].length)
+    const recursiveMatch = /^recursive\b/i.exec(source.slice(pos))
+    if (recursiveMatch)
+      pos = skipWhitespace(source, pos + recursiveMatch[0].length)
+
+    while (pos < scopeEnd) {
+      let name: string
+      if (source[pos] === '"') {
+        const quoted = /^"((?:""|[^"])+)"/.exec(source.slice(pos))
+        if (!quoted)
+          break
+        name = quoted[1]!.replace(/""/g, '"').toLowerCase()
+        pos = skipWhitespace(source, pos + quoted[0].length)
+      }
+      else {
+        const ident = /^([A-Z_\u0080-\uFFFF][\w$\u0080-\uFFFF]*)/i.exec(source.slice(pos))
+        if (!ident)
+          break
+        name = ident[1]!.toLowerCase()
+        pos = skipWhitespace(source, pos + ident[0].length)
+      }
+
+      if (source[pos] === '(')
+        pos = skipWhitespace(source, findMatchingParen(source, pos))
+
+      const asMatch = /^as\b/i.exec(source.slice(pos))
+      if (!asMatch)
+        break
+      pos = skipWhitespace(source, pos + asMatch[0].length)
+
+      const matMatch = /^(?:not\s+)?materialized\b/i.exec(source.slice(pos))
+      if (matMatch)
+        pos = skipWhitespace(source, pos + matMatch[0].length)
+
+      if (source[pos] !== '(')
+        break
+      const bodyEnd = findMatchingParen(source, pos)
+      scopes.push({ name, start: bodyEnd, end: scopeEnd })
+      pos = skipWhitespace(source, bodyEnd)
+      if (source[pos] === ',')
+        pos = skipWhitespace(source, pos + 1)
+      else
+        break
+    }
+  }
+  return scopes
+}
+
+function isShadowedByCte(scopes: readonly CteScope[], nameLower: string, index: number): boolean {
+  return scopes.some(scope => scope.name === nameLower && index >= scope.start && index < scope.end)
+}
+
+const QUALIFIER_SUFFIX_RE = /(?:[^\s,()[\].]+\s*\.\s*){1,2}$/
+
+function tablePositionInfo(tokens: string, index: number): { isTable: boolean, qualified: boolean } {
+  const rawPreceding = tokens.slice(0, index).trimEnd()
+  const qualMatch = QUALIFIER_SUFFIX_RE.exec(rawPreceding)
+  const qualified = qualMatch !== null
+  const preceding = qualified ? rawPreceding.slice(0, qualMatch.index).trimEnd() : rawPreceding
+  if (/\b(?:from|join|table|pivot|unpivot|pivot_wider|pivot_longer)(?:\s+lateral)?$/i.test(preceding))
+    return { isTable: true, qualified }
+  const withoutLateral = preceding.replace(/\blateral$/i, '').trimEnd()
+  if (!withoutLateral.endsWith(','))
+    return { isTable: false, qualified }
+  const clause = nearestSameDepthClauseKeyword(tokens, withoutLateral.length - 1)
+  return { isTable: clause === 'FROM' || clause === 'JOIN', qualified }
+}
+
 function denotesTable(tokens: string, index: number): boolean {
-  const preceding = tokens.slice(0, index).trimEnd().replace(/\bmain\s*\.$/, '').trimEnd()
-  if (/\b(?:from|join)(?:\s+lateral)?$/.test(preceding))
-    return true
-  if (!preceding.endsWith(','))
-    return false
-  const clause = nearestSameDepthClauseKeyword(tokens, preceding.length - 1)
-  return clause === 'FROM' || clause === 'JOIN'
+  return tablePositionInfo(tokens, index).isTable
 }
 
 type StripMode = 'drop-identifiers' | 'keep-identifiers' | 'mark-strings'
@@ -667,8 +846,12 @@ function stringSourceScanSql(sql: string): string {
 
 export function namedSqlRelations<Table extends string>(sql: string, candidates: readonly Table[]): Table[] {
   const tokens = tokenScanSql(sql).toLowerCase()
+  const ctes = findCteScopes(tokens)
   return candidates.filter(table => [...tokens.matchAll(new RegExp(`\\b${table}\\b`, 'g'))]
-    .some(match => denotesTable(tokens, match.index)))
+    .some((match) => {
+      const pos = tablePositionInfo(tokens, match.index)
+      return pos.isTable && (pos.qualified || !isShadowedByCte(ctes, table.toLowerCase(), match.index))
+    }))
 }
 
 function maskCastTimestamps(lower: string): string {
@@ -769,13 +952,17 @@ export function assertSafeSql(sql: string, options: AssertSafeSqlOptions = {}): 
   if (disallowedFn)
     return { ok: false, reason: `disallowed function: ${disallowedFn}()` }
 
-  if (/\b(?:from|join)\s+(?:lateral\s+)?(?:\(\s*)?__sql_string__\b/.test(stringSourceLower))
+  if (/\b(?:from|join|table|pivot|unpivot|pivot_wider|pivot_longer|describe|summarize)\s+(?:lateral\s+)?(?:\(\s*)*__sql_string__\b/.test(stringSourceLower))
     return { ok: false, reason: 'disallowed string literal table source' }
 
   for (const match of stringSourceLower.matchAll(/\b__sql_string__\b/g)) {
     if (denotesTable(stringSourceLower, match.index))
       return { ok: false, reason: 'disallowed string literal table source' }
   }
+
+  const disallowedSystem = findDisallowedSystemRelation(lower)
+  if (disallowedSystem)
+    return { ok: false, reason: `disallowed system relation: ${disallowedSystem}` }
 
   for (const kw of BANNED_KEYWORDS) {
     if (new RegExp(`\\b${kw}\\b`).test(keywordLower))
@@ -799,14 +986,15 @@ export function assertSafeSql(sql: string, options: AssertSafeSqlOptions = {}): 
 
   if (options.boundTables !== undefined) {
     const bound = options.boundTables
+    const ctes = findCteScopes(lower)
     for (const table of factTables) {
       if (bound.includes(table))
         continue
-      const boundByCte = new RegExp(`\\b${table}(?:\\s*\\([^)]*\\))?\\s+as\\s+(?:not\\s+)?(?:materialized\\s+)?\\(`).test(lower)
-      if (boundByCte)
-        continue
       for (const match of lower.matchAll(new RegExp(`\\b${table}\\b`, 'g'))) {
-        if (!denotesTable(lower, match.index))
+        const pos = tablePositionInfo(lower, match.index)
+        if (!pos.isTable)
+          continue
+        if (!pos.qualified && isShadowedByCte(ctes, table, match.index))
           continue
         return {
           ok: false,
@@ -842,7 +1030,7 @@ export function maskSqlLiterals(sql: string): string {
   const out = sql.split('')
   const blank = (from: number, to: number): void => {
     for (let i = from; i < to && i < out.length; i++) {
-      if (out[i] !== '\n')
+      if (out[i] !== '\n' && out[i] !== '\r')
         out[i] = ' '
     }
   }
@@ -887,8 +1075,9 @@ function escapeRegExp(value: string): string {
 
 /**
  * Build the table-reference rewrite regex for a given set of logical table names.
- * Matches both bare names (including optional `"main".` schema qualifier) and
- * `{{TABLE_<name>}}` placeholders after `FROM`, `JOIN`, or a continuing comma.
+ * Matches bare, quoted, or catalog/schema-qualified names (1 to 3 parts) and
+ * `{{TABLE_<name>}}` placeholders after `FROM`, `JOIN`, `TABLE`, `PIVOT`,
+ * `UNPIVOT`, optional `LATERAL`, or a continuing comma.
  */
 export function buildTableRe(names: readonly string[]): RegExp {
   if (names.length === 0) {
@@ -899,7 +1088,8 @@ export function buildTableRe(names: readonly string[]): RegExp {
     .sort((a, b) => b.length - a.length)
     .map(escapeRegExp)
     .join('|')
-  return new RegExp(`(\\b(?:FROM|JOIN)\\s+|,\\s*)(?:(?:"?main"?\\s*\\.\\s*)?"?(${alternatives})"?|\\{\\{TABLE_(${alternatives})\\}\\})(?=[\\s,;)]|$)`, 'gi')
+  const qualifier = '(?:(?:"[^"]+"|[A-Za-z_][\\w$]*)\\s*\\.\\s*){1,2}'
+  return new RegExp(`(\\b(?:FROM|JOIN|TABLE|PIVOT|UNPIVOT|PIVOT_WIDER|PIVOT_LONGER)\\s+(?:LATERAL\\s+)?|,\\s*(?:LATERAL\\s+)?)(${qualifier})?(?:"?(${alternatives})"?|\\{\\{TABLE_(${alternatives})\\}\\})(?=[\\s,;)]|$)`, 'gi')
 }
 
 interface TableRefHit {
@@ -908,6 +1098,7 @@ interface TableRefHit {
   length: number
   lead: string
   aliased: boolean
+  qualified: boolean
 }
 
 const NON_ALIAS_KEYWORDS: Readonly<Record<string, true>> = {
@@ -1097,6 +1288,7 @@ function scanTableRefs(masked: string, tableRe: RegExp): TableRefHit[] {
   const scan = globalRe(tableRe)
   scan.lastIndex = 0
   const hits: TableRefHit[] = []
+  const ctes = findCteScopes(masked)
   let itemEnd = -1
   for (let m = scan.exec(masked); m; m = scan.exec(masked)) {
     const lead = m[1]!
@@ -1108,9 +1300,14 @@ function scanTableRefs(masked: string, tableRe: RegExp): TableRefHit[] {
           continue
       }
     }
+    const name = (m[3] ?? m[4])!
+    const qualified = Boolean(m[2])
+    const isPlaceholder = m[4] !== undefined
     const alias = aliasAfter(masked, m.index + m[0].length)
-    hits.push({ name: (m[2] ?? m[3])!, index: m.index, length: m[0].length, lead, aliased: alias.aliased })
     itemEnd = alias.end
+    if (!qualified && !isPlaceholder && isShadowedByCte(ctes, name.toLowerCase(), m.index))
+      continue
+    hits.push({ name, index: m.index, length: m[0].length, lead, aliased: alias.aliased, qualified })
   }
   return hits
 }
@@ -1127,6 +1324,7 @@ export function findTableRefs(sql: string, tableRe: RegExp): string[] {
  * Rewrite every logical table reference to a concrete view name and optional
  * date-window subquery, preserving caller aliases and re-attaching `AS "<table>"`
  * when unaliased so bare qualifiers (`pages.clicks`) keep resolving.
+ * Unqualified references shadowed by an in-scope CTE are left untouched.
  */
 export function rewriteTableRefs(
   sql: string,
@@ -1143,7 +1341,8 @@ export function rewriteTableRefs(
     const view = `"${viewFor(lower)}"`
     const period = periodFor?.(lower)
     const source = period ? `(SELECT * FROM ${view} WHERE date BETWEEN DATE '${period.start}' AND DATE '${period.end}')` : view
-    const relation = `${hit.lead}${source}`
+    const lead = /^table\s+/i.test(hit.lead) ? hit.lead.replace(/^table\s+/i, 'SELECT * FROM ') : hit.lead
+    const relation = `${lead}${source}`
     out += sql.slice(last, hit.index) + (hit.aliased ? relation : `${relation} AS "${hit.name}"`)
     last = hit.index + hit.length
   }

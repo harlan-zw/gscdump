@@ -51,6 +51,31 @@ describe('@gscdump/contracts/sql', () => {
       ['escape string backslash before read_parquet', 'SELECT E\'foo\\\\\' FROM read_parquet(\'x.parquet\')', 'disallowed function: read_parquet()'],
       ['dollar param $1/$2 not misread as dollar quote', 'SELECT $1, $2 FROM read_parquet(\'x.parquet\')', 'disallowed function: read_parquet()'],
       ['digit dollar tag $1$ not treated as dollar quote', 'SELECT $1$ FROM read_parquet(\'x.parquet\') $1$', 'disallowed function: read_parquet()'],
+      ['CR terminates line comment before semicolon statement', 'SELECT 1 -- comment\r; DROP TABLE pages', 'single statement'],
+      ['dollar inside identifier does not open dollar-quoted string', 'SELECT foo$bar$, read_parquet(\'x.parquet\') -- $bar$', 'disallowed function: read_parquet()'],
+      ['dollar inside identifier does not hide DROP', 'SELECT foo$bar$; DROP TABLE pages -- $bar$', 'single statement'],
+      ['TABLE string replacement scan', 'SELECT * FROM (TABLE \'/etc/passwd\')', 'disallowed string literal table source'],
+      ['PIVOT string replacement scan', 'SELECT * FROM (PIVOT \'/etc/passwd\')', 'disallowed string literal table source'],
+      ['UNPIVOT clause', 'SELECT * FROM (UNPIVOT pages ON clicks)', 'disallowed keyword: unpivot'],
+      ['DESCRIBE clause', 'SELECT * FROM (DESCRIBE pages)', 'disallowed keyword: describe'],
+      ['SUMMARIZE clause', 'SELECT * FROM (SUMMARIZE pages)', 'disallowed keyword: summarize'],
+      ['information_schema catalog', 'SELECT * FROM information_schema.tables', 'disallowed system relation: information_schema'],
+      ['quoted information_schema catalog', 'SELECT * FROM "information_schema"."tables"', 'disallowed system relation: information_schema'],
+      ['pg_catalog schema', 'SELECT * FROM pg_catalog.pg_tables', 'disallowed system relation: pg_catalog'],
+      ['sqlite_master table', 'SELECT * FROM sqlite_master', 'disallowed system relation: sqlite_master'],
+      ['sqlite_temp_master table', 'SELECT * FROM sqlite_temp_master', 'disallowed system relation: sqlite_temp_master'],
+      ['paren-free duckdb_secrets view', 'SELECT * FROM duckdb_secrets', 'disallowed system relation: duckdb_secrets'],
+      ['paren-free pragma_database_list view', 'SELECT * FROM pragma_database_list', 'disallowed system relation: pragma_database_list'],
+      ['getvariable call', 'SELECT getvariable(\'x\')', 'disallowed function: getvariable()'],
+      ['setvariable call', 'SELECT setvariable(\'x\', 1)', 'disallowed function: setvariable()'],
+      ['json_serialize_sql call', 'SELECT json_serialize_sql(\'SELECT 1\')', 'disallowed function: json_serialize_sql()'],
+      ['current_database call', 'SELECT current_database()', 'disallowed function: current_database()'],
+      ['current_schema call', 'SELECT current_schema()', 'disallowed function: current_schema()'],
+      ['version call', 'SELECT version()', 'disallowed function: version()'],
+      ['enable_logging call', 'SELECT enable_logging()', 'disallowed function: enable_logging()'],
+      ['force_checkpoint call', 'SELECT force_checkpoint()', 'disallowed function: force_checkpoint()'],
+      ['s3_* prefix call', 'SELECT s3_list(\'s3://bucket/\')', 'disallowed function: s3_list()'],
+      ['aws_* prefix call', 'SELECT aws_secret()', 'disallowed function: aws_secret()'],
       ['string literal FROM scan', 'SELECT * FROM \'s3://bucket/other.parquet\'', 'disallowed string literal table source'],
       ['string literal JOIN scan', 'SELECT * FROM pages JOIN \'other.parquet\' ON true', 'disallowed string literal table source'],
       ['string literal comma FROM scan', 'SELECT * FROM pages, \'other.parquet\'', 'disallowed string literal table source'],
@@ -89,6 +114,30 @@ describe('@gscdump/contracts/sql', () => {
 
     it('enforces boundTables when specified while allowing caller CTEs', () => {
       expect(assertSafeSql('SELECT * FROM pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM memory.main.pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM "memory"."main"."pages"', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (TABLE pages)', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM LATERAL pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('WITH pages AS (SELECT * FROM pages) SELECT * FROM pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('WITH pages AS (SELECT 1) SELECT * FROM main.pages', { boundTables: [] })).toEqual({
         ok: false,
         reason: expect.stringContaining('{{TABLE_pages}}'),
       })
@@ -194,6 +243,57 @@ describe('@gscdump/contracts/sql', () => {
       expect(masked).not.toContain('bing_traffic')
       expect(masked).toContain('$1, $2')
       expect(findTableRefs(sql, buildTableRe(['pages', 'dates', 'queries', 'countries', 'bing_traffic']))).toEqual(['pages'])
+
+      const crSql = 'SELECT 1 -- from dates\rFROM pages'
+      const maskedCr = maskSqlLiterals(crSql)
+      expect(maskedCr.length).toBe(crSql.length)
+      expect(maskedCr).toContain('\rFROM pages')
+      expect(findTableRefs(crSql, buildTableRe(['pages', 'dates']))).toEqual(['pages'])
+
+      const dollarIdentSql = 'SELECT foo$bar$ + 1, baz$bar$ FROM pages'
+      expect(maskSqlLiterals(dollarIdentSql)).toBe(dollarIdentSql)
+      expect(findTableRefs(dollarIdentSql, buildTableRe(['pages']))).toEqual(['pages'])
+    })
+
+    it('detects and rewrites catalog-qualified, LATERAL, TABLE, and CTE-shadowed references accurately', () => {
+      const tableRe = buildTableRe(['pages', 'dates'])
+
+      expect(findTableRefs('SELECT * FROM memory.main.pages', tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs('SELECT * FROM memory.main.pages', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM "v_pages" AS "pages"',
+      )
+      expect(rewriteTableRefs('SELECT * FROM "memory"."main"."pages" p', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM "v_pages" p',
+      )
+
+      expect(findTableRefs('SELECT * FROM (TABLE pages)', tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs('SELECT * FROM (TABLE pages)', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM (SELECT * FROM "v_pages" AS "pages")',
+      )
+
+      expect(findTableRefs('SELECT * FROM LATERAL pages', tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs('SELECT * FROM LATERAL pages', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM LATERAL "v_pages" AS "pages"',
+      )
+
+      // Unqualified reference shadowed by an in-scope CTE is not rewritten or reported.
+      const shadowed = 'WITH dates AS (SELECT 1 AS n) SELECT * FROM dates'
+      expect(findTableRefs(shadowed, tableRe)).toEqual([])
+      expect(rewriteTableRefs(shadowed, tableRe, name => `v_${name}`).sql).toBe(shadowed)
+
+      // Inner self-named CTE body reads the real table; outer query reads the CTE.
+      const innerReadsReal = 'WITH dates AS (SELECT * FROM dates) SELECT * FROM dates'
+      expect(findTableRefs(innerReadsReal, tableRe)).toEqual(['dates'])
+      expect(rewriteTableRefs(innerReadsReal, tableRe, name => `v_${name}`).sql).toBe(
+        'WITH dates AS (SELECT * FROM "v_dates" AS "dates") SELECT * FROM dates',
+      )
+
+      // Schema-qualified reference bypasses the CTE and IS rewritten.
+      const qualifiedBypassesCte = 'WITH dates AS (SELECT 1 AS n) SELECT * FROM main.dates'
+      expect(findTableRefs(qualifiedBypassesCte, tableRe)).toEqual(['dates'])
+      expect(rewriteTableRefs(qualifiedBypassesCte, tableRe, name => `v_${name}`).sql).toBe(
+        'WITH dates AS (SELECT 1 AS n) SELECT * FROM "v_dates" AS "dates"',
+      )
     })
 
     it('detects and rewrites comma-joined tables after JOIN ON and JOIN USING without matching USING columns', () => {
