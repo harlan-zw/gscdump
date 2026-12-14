@@ -28,6 +28,12 @@
   coerceBigIntToNumber: function
   encodeJsonBigintSafe: function
   stringifyBigintSafe: function
+./bing:
+  BING_ICEBERG_DATASETS: object
+  bingCrawlDataset: object
+  bingKeywordsDataset: object
+  bingPagesDataset: object
+  bingTrafficDataset: object
 ./dataset:
   defineIcebergDataset: function
   deriveTableSpec: function

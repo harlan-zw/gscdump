@@ -46,6 +46,11 @@
       "import": "./dist/search-types.mjs",
       "default": "./dist/search-types.mjs"
     },
+    "./sql": {
+      "types": "./dist/sql.d.mts",
+      "import": "./dist/sql.mjs",
+      "default": "./dist/sql.mjs"
+    },
     "./v1": {
       "types": "./dist/v1/index.d.mts",
       "import": "./dist/v1/index.mjs",

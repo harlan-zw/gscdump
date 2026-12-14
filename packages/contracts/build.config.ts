@@ -10,6 +10,7 @@ export default defineBuildConfig({
         './src/partner.ts',
         './src/archetypes.ts',
         './src/search-types.ts',
+        './src/sql.ts',
         './src/v1/index.ts',
         './src/v1/browser.ts',
         './src/v1/http.ts',

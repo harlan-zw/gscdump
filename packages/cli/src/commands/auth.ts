@@ -53,6 +53,7 @@ export const HOSTED_COMMANDS = [
   'fleet',
   'annotations',
   'query',
+  'sql',
   'analyze',
   'report',
   'sitemaps current',

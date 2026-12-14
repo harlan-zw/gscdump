@@ -58,13 +58,26 @@ Read saved `Indexing Evidence` first; saved reads spend no URL Inspection allowa
    - `inspect-sitemap` (`searchEngine: "google"` or `"bing"`, `url`): exact sitemap evidence without submitting a sitemap.
 7. Delivery checks (IndexNow or Google Indexing API): `get-submissions` (`view: "summary"`, `"receipts"`, or `"outcomes"`). A `Submission Receipt` proves delivery only; a `Submission outcome` shows time order only, never proof of crawling or indexing.
 
-## 5. Compare a Fleet and open visual views
+## 5. Run custom SQL queries
+
+Use `run-sql` when standard tools do not express the join, cohort, or cross-engine slice you need.
+
+1. Call `run-sql` with `schemaOnly: true` first to inspect available tables, columns, date ranges, grains, and macros for the Site.
+2. Write a single read-only `SELECT` or `WITH` DuckDB SQL statement.
+   - GSC tables: `dates` (authoritative daily Site totals + device pivot), `pages`, `queries`, `countries`, `page_queries`, `search_appearance*`.
+   - Generative AI tables: `generative_ai_dates`, `generative_ai_pages`, `generative_ai_queries`, `generative_ai_countries`, `generative_ai_devices`. Overall GSC traffic already includes generative AI rows.
+   - Bing tables (when Bing is linked): `bing_traffic` (authoritative daily Bing totals), `bing_pages`, `bing_keywords`, `bing_crawl`.
+   - `bing_pages` and `bing_keywords` use weekly ranked grain. Never sum them into Site totals; use `bing_traffic` for Bing Site totals.
+3. Use `gsc_position(sum_position, impressions)` for impression-weighted Google average position with `GROUP BY`. Never average `sum_position` directly.
+4. For portable date math across DuckDB builds, prefer `now()::TIMESTAMP::DATE` and `INTERVAL N DAY` over `CURRENT_DATE - N`.
+
+## 6. Compare a Fleet and open visual views
 
 1. For multi-Site questions, use `get-fleet-analytics` instead of per-Site `get-analytics`. Read `deduplicatedTotals` so shared `siteUrl` entries count once; report any held or unsynced Sites returned.
 2. Add `includeIndexing: true` or `includeTrajectory: true` when the Fleet question needs that context.
 3. Interactive dashboard: call `open-explorer`. Omit `siteUrl` for Fleet overview, or pass `siteUrl`, `tab` (`"overview"`, `"pages"`, `"queries"`, `"indexing"`), `period`, and `comparison`.
 
-## 6. Report tool issues and workflow outcomes
+## 7. Report tool issues and workflow outcomes
 
 Ask for explicit user permission before calling either reporting tool. OAuth connections require the `feedback:write` scope.
 
@@ -79,7 +92,7 @@ Ask for explicit user permission before calling either reporting tool. OAuth con
 3. **Sanitize every report:** Never include secrets, tokens, cookies, emails, private URLs, prompts, raw arguments, or customer rows. Use placeholder arguments and opaque IDs.
 4. **Never retry uncertain reports:** If reporting fails, mention the failure and continue the user's task. Never retry an uncertain submission.
 
-## 7. Guardrails and evidence honesty
+## 8. Guardrails and evidence honesty
 
 - **Search Console lag:** State Google Search Console's 2 to 3 day delay whenever recent dates affect the answer.
 - **Sync boundaries:** Check `syncStatus`, `oldestDateSynced`, and `newestDateSynced` in metadata. Never estimate past synced dates or treat unsynced days as zero traffic.

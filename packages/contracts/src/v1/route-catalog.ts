@@ -127,6 +127,8 @@ export const GSCDUMP_V1_ROUTE_CATALOG = {
     'analytics.reports.query': { surface: 'analytics', method: 'POST', template: '/sites/{siteId}/reports' },
     'analytics.reports.run': { surface: 'analytics', method: 'POST', template: '/sites/{siteId}/reports/run' },
     'analytics.reports.detail.query': { surface: 'analytics', method: 'POST', template: '/sites/{siteId}/reports/detail' },
+    'analytics.sql.query': { surface: 'analytics', method: 'POST', template: '/sites/{siteId}/sql' },
+    'analytics.sql.schema': { surface: 'analytics', method: 'GET', template: '/sites/{siteId}/sql/schema' },
     'realtime.stream.head.get': { surface: 'realtime', method: 'GET', template: '/stream/head' },
     'realtime.tickets.create': { surface: 'realtime', method: 'POST', template: '/tickets' },
   },

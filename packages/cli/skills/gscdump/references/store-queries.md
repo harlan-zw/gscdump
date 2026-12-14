@@ -22,29 +22,27 @@ gscdump query --site example.com --dimensions page,query \
   Do not switch dimensions to make a failed query succeed.
 - `--explain` prints the request body or planned SQL without executing.
 
-## SQL over the Store
+## SQL over Hosted or Store tables
 
 ```sh
-gscdump query --schema --format json
-gscdump query --format json --sql "SELECT search_type, SUM(clicks) AS clicks,
-  gsc_position(sum_position, impressions) AS position
-  FROM pages WHERE date >= DATE '2026-08-01' GROUP BY search_type"
+gscdump sql --schema --site example.com --json
+gscdump sql --site example.com "SELECT date, clicks, impressions FROM dates ORDER BY date DESC LIMIT 14"
+gscdump sql --file query.sql --site example.com --format csv
+gscdump sql --local "SELECT search_type, SUM(clicks) AS clicks, gsc_position(sum_position, impressions) AS position FROM pages GROUP BY search_type"
 ```
 
-- `--sql` runs DuckDB SQL over one view per Store table: `pages`, `queries`,
-  `page_queries`, `countries`, `dates`, `hourly_pages`, and the
-  `search_appearance*` tables. Join views on `site`, `search_type`, `url`, and `date`.
-- `--schema` lists each view, its columns, its Sites, and its date range.
-- Every view has `site` (the Site URL) and `search_type`. The Store keeps
-  every search type, so filter or group by `search_type`. A plain `SUM` adds
-  web, image, and Discover rows together.
-- `url` holds the page path. `page` is the same value.
-- `sum_position` is the zero-based position times impressions. Use
-  `gsc_position(sum_position, impressions)` for the average position. It adds 1
-  and weights by impressions. Never average a per-row position.
-- The views cover every Site in the Store. `--site` and `--type` narrow them.
+- `gscdump sql` runs a single read-only `SELECT` or `WITH` DuckDB SQL query.
+- In Hosted mode, `gscdump sql` queries the Site's hosted record through the v1 SQL API, covering GSC tables (`dates`, `pages`, `queries`, `countries`, `page_queries`, `search_appearance*`), generative AI tables (`generative_ai_*`), and Bing tables (`bing_traffic`, `bing_pages`, `bing_keywords`, `bing_crawl`). Pass `--local` to read the local Store instead.
+- `bing_pages` and `bing_keywords` use weekly ranked grain. Never sum them into Site totals; use `bing_traffic` for Bing Site totals.
+- Pass SQL as a positional statement, `--sql`, `--file <path>`, or `--stdin`. Pass `--schema` to list available tables, columns, grains, date ranges, and macros.
+- `--start` and `--end` (paired `YYYY-MM-DD`), `--type`, and `--limit` (1 to 10000) narrow the query.
+- `gscdump query --sql` and `gscdump query --schema` read the local Store views directly:
+  `pages`, `queries`, `page_queries`, `countries`, `dates`, `hourly_pages`, `search_appearance*`, and `generative_ai_*`.
+- Local Store views include `site` (the Site URL) and `search_type`. Filter or group by `search_type`, or a plain `SUM` adds web, image, and Discover rows together.
+- `url` holds the page path. `page` is the same value in local Store views.
+- `sum_position` is the zero-based position times impressions. Use `gsc_position(sum_position, impressions)` for average position. It adds 1 and weights by impressions. Never average a per-row position.
 - Dates return as `YYYY-MM-DD`. Integers return as numbers.
-- If a query names a table with no synced data, the JSON has a `warnings` list.
+- If a query names a table with no synced data, the JSON includes a `warnings` list.
 
 ## Export the Store
 

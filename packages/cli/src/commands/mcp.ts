@@ -42,6 +42,7 @@ export async function startMcpServer(transport: Transport, runtime: CliRuntime =
     name: 'gscdump',
     version: VERSION,
     allowWrites: options.allowWrites === true,
+    getStore: async () => (await createCommandContext({ needsStore: true })).store!,
     getContext: async () => {
       const probe = await probeAuth()
       if (probe === 'hosted')

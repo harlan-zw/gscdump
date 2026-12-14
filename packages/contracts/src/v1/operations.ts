@@ -150,6 +150,12 @@ import { runReportV1DataSchemas, runReportV1RequestSchema } from './report'
 import { gscdumpV1OperationRoute, gscdumpV1Surface } from './route-catalog'
 import { sitemapEvidenceV1Schemas, sitemapInspectQueryV1Schema } from './sitemap-evidence'
 import { sitemapSubmissionV1Schemas, sitemapSubmitResultV1Schemas } from './sitemap-submission'
+import {
+  analyticsSqlDataV1Schemas,
+  analyticsSqlRequestV1Schema,
+  analyticsSqlSchemaDataV1Schemas,
+  analyticsSqlSchemaQueryV1Schema,
+} from './sql'
 import { googleReceiptListQueryV1Schema, indexNowReceiptListQueryV1Schema, submissionOutcomesQueryV1Schema, submissionOutcomesV1Schemas, submissionSummaryQueryV1Schema, submissionSummaryV1Schemas } from './submissions'
 import { GSCDUMP_HTTP_V1_VERSION } from './version'
 
@@ -209,6 +215,8 @@ export function createGscdumpV1Protocol() {
   const recordExportManifestResponse = defineSuccessResponse(recordExportManifestV1Schemas, partnerResponseMeta)
   const runReportResponse = defineSuccessResponse(runReportV1DataSchemas, responseMeta)
   const fleetSummaryResponse = defineSuccessResponse(fleetSummaryV1DataSchemas, responseMeta)
+  const analyticsSqlResponse = defineSuccessResponse(analyticsSqlDataV1Schemas, responseMeta)
+  const analyticsSqlSchemaResponse = defineSuccessResponse(analyticsSqlSchemaDataV1Schemas, responseMeta)
   const realtimeResponseMeta = defineResponseObject({
     requestId: realtimeSchemas.publicRequestId,
     surface: z.literal('realtime'),
@@ -1117,6 +1125,11 @@ export function createGscdumpV1Protocol() {
     'rate_limited',
     'internal_error',
     'contract_violation',
+  ] as const
+  const analyticsSqlErrors = [
+    ...analyticsRowsErrors,
+    'conflict',
+    'service_unavailable',
   ] as const
   const analyticsFleetErrors = [
     'invalid_request',
@@ -4815,6 +4828,160 @@ export function createGscdumpV1Protocol() {
                 sourceName: 'hosted-report',
                 sourceKind: 'sql',
                 queryMs: 12,
+              },
+            },
+          },
+        },
+      }),
+      queryAnalyticsSql: defineHttpOperation({
+        ...gscdumpV1OperationRoute('analytics.sql.query'),
+        visibility: 'public',
+        semantics: {
+          kind: 'query',
+          sideEffects: 'none',
+          idempotent: true,
+          retry: 'idempotent',
+          readConsistency: 'primary',
+        },
+        auth: {
+          credentials: ['user_key', 'partner_key'],
+          scopes: ['analytics:execute'],
+          ownership: [
+            { credential: 'user_key', rule: 'authorized_site' },
+            { credential: 'partner_key', rule: 'authorized_site' },
+          ],
+        },
+        request: {
+          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          query: null,
+          headers: requestHeaders,
+          body: analyticsSqlRequestV1Schema,
+        },
+        responses: { 200: analyticsSqlResponse },
+        errors: analyticsSqlErrors,
+        errorResponse: errorEnvelopeSchemas(
+          analyticsSqlErrors,
+          realtimeSchemas.publicRequestId,
+        ),
+        resources: {
+          reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
+          changes: [],
+        },
+        lifecycle: { introduced: '8.8.0' },
+        docs: {
+          summary: 'Run read-only DuckDB SQL against a Site record',
+          description: 'Executes a single read-only SELECT or WITH DuckDB SQL query over the Site GSC, generative AI, and Bing tables.',
+          tags: ['Analytics SQL'],
+          examples: {
+            request: {
+              params: { siteId: 's_01' },
+              body: {
+                sql: 'SELECT date, clicks, impressions FROM dates ORDER BY date DESC LIMIT 7',
+                searchType: 'web',
+                limit: 100,
+              },
+            },
+            response: {
+              data: {
+                columns: [
+                  { name: 'date', type: 'DATE' },
+                  { name: 'clicks', type: 'INTEGER' },
+                  { name: 'impressions', type: 'INTEGER' },
+                ],
+                rows: [{ date: '2026-11-22', clicks: 120, impressions: 3400 }],
+                meta: {
+                  rowCount: 1,
+                  truncated: false,
+                  queryMs: 18,
+                  engine: 'duckdb',
+                  searchType: 'web',
+                  requestedRange: null,
+                  tables: ['dates'],
+                  warnings: [],
+                },
+              },
+              meta: {
+                requestId: 'req_01',
+                surface: 'analytics',
+                version: '1.0',
+              },
+            },
+          },
+        },
+      }),
+      getAnalyticsSqlSchema: defineHttpOperation({
+        ...gscdumpV1OperationRoute('analytics.sql.schema'),
+        visibility: 'public',
+        semantics: {
+          kind: 'query',
+          sideEffects: 'none',
+          idempotent: true,
+          retry: 'idempotent',
+          readConsistency: 'primary',
+        },
+        auth: {
+          credentials: ['user_key', 'partner_key'],
+          scopes: ['analytics:execute'],
+          ownership: [
+            { credential: 'user_key', rule: 'authorized_site' },
+            { credential: 'partner_key', rule: 'authorized_site' },
+          ],
+        },
+        request: {
+          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          query: analyticsSqlSchemaQueryV1Schema,
+          headers: requestHeaders,
+          body: null,
+        },
+        responses: { 200: analyticsSqlSchemaResponse },
+        errors: analyticsSqlErrors,
+        errorResponse: errorEnvelopeSchemas(
+          analyticsSqlErrors,
+          realtimeSchemas.publicRequestId,
+        ),
+        resources: {
+          reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
+          changes: [],
+        },
+        lifecycle: { introduced: '8.8.0' },
+        docs: {
+          summary: 'List SQL tables, columns, and macros for a Site',
+          description: 'Returns available GSC, generative AI, and Bing SQL tables, their columns, grains, date ranges, and DuckDB macros for the Site.',
+          tags: ['Analytics SQL'],
+          examples: {
+            request: {
+              params: { siteId: 's_01' },
+              query: { searchType: 'web' },
+            },
+            response: {
+              data: {
+                tables: [
+                  {
+                    name: 'dates',
+                    source: 'gsc',
+                    available: true,
+                    grain: 'One row per day with authoritative Site totals and desktop/mobile/tablet pivot columns.',
+                    dateRange: { start: '2026-01-01', end: '2026-11-22' },
+                    rowCount: 326,
+                    columns: [
+                      { name: 'date', type: 'DATE', description: 'Reporting date (YYYY-MM-DD).' },
+                      { name: 'clicks', type: 'INTEGER', description: 'Authoritative daily Site clicks.' },
+                    ],
+                  },
+                ],
+                macros: [
+                  {
+                    name: 'gsc_position',
+                    signature: 'gsc_position(sum_position, impressions)',
+                    description: 'Impression-weighted average Google Search position (adds 1 to zero-based sum_position / impressions). Use with GROUP BY.',
+                  },
+                ],
+                notes: [],
+              },
+              meta: {
+                requestId: 'req_01',
+                surface: 'analytics',
+                version: '1.0',
               },
             },
           },

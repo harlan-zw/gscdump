@@ -21,6 +21,7 @@ import {
   sitemapsCommandMeta,
   sitesCommandMeta,
   skillCommandMeta,
+  sqlCommandMeta,
   storeCommandMeta,
   syncCommandMeta,
   telemetryCommandMeta,
@@ -188,6 +189,10 @@ export const CLI_SUBCOMMANDS = {
   query: shallowCommand(
     queryCommandMeta,
     () => import('./commands/query').then(module => module.queryCommand),
+  ),
+  sql: shallowCommand(
+    sqlCommandMeta,
+    () => import('./commands/sql').then(module => module.sqlCommand),
   ),
   sites: shallowCommand(
     sitesCommandMeta,
