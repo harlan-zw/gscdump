@@ -79,6 +79,17 @@ describe('@gscdump/contracts/sql', () => {
       ['show_tables call', 'SELECT * FROM show_tables()', 'disallowed function: show_tables()'],
       ['show_databases call', 'SELECT * FROM show_databases()', 'disallowed function: show_databases()'],
       ['show_tables_expanded call', 'SELECT * FROM show_tables_expanded()', 'disallowed function: show_tables_expanded()'],
+      ['json_serialize_plan call', 'SELECT json_serialize_plan(\'SELECT 1\')', 'disallowed function: json_serialize_plan()'],
+      ['sql_auto_complete call', 'SELECT * FROM sql_auto_complete(\'SEL\')', 'disallowed function: sql_auto_complete()'],
+      ['pg_sleep call', 'SELECT pg_sleep(1)', 'disallowed function: pg_sleep()'],
+      ['sleep call', 'SELECT sleep(1)', 'disallowed function: sleep()'],
+      ['sleep_ms call', 'SELECT sleep_ms(1)', 'disallowed function: sleep_ms()'],
+      ['write_log call', 'SELECT write_log(\'hi\')', 'disallowed function: write_log()'],
+      ['enable_peg_parser call', 'SELECT enable_peg_parser()', 'disallowed function: enable_peg_parser()'],
+      ['disable_peg_parser call', 'SELECT disable_peg_parser()', 'disallowed function: disable_peg_parser()'],
+      ['check_peg_parser call', 'SELECT check_peg_parser(\'SELECT 1\')', 'disallowed function: check_peg_parser()'],
+      ['enable_object_cache call', 'SELECT enable_object_cache()', 'disallowed function: enable_object_cache()'],
+      ['disable_optimizer call', 'SELECT disable_optimizer()', 'disallowed function: disable_optimizer()'],
       ['pg_views catalog view', 'SELECT * FROM pg_views', 'disallowed system relation: pg_views'],
       ['quoted pg_views catalog view', 'SELECT * FROM "pg_views"', 'disallowed system relation: pg_views'],
       ['schema-qualified pg_settings catalog view', 'SELECT * FROM main.pg_settings', 'disallowed system relation: pg_settings'],
@@ -93,6 +104,8 @@ describe('@gscdump/contracts/sql', () => {
       ['comma ONLY string literal FROM scan', 'SELECT * FROM (SELECT 1) a, ONLY \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal comma after AS where alias', 'SELECT * FROM (SELECT 1) AS where, \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal comma after qualified order column', 'SELECT * FROM dates d JOIN queries q ON d.order = q.order, \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal comma after bare values alias', 'SELECT * FROM (SELECT 1) values, \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal comma after struct literal in JOIN ON', 'SELECT * FROM pages d JOIN queries q ON d.meta = {\'a\': 1, \'b\': 2}, \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal JOIN scan', 'SELECT * FROM pages JOIN \'other.parquet\' ON true', 'disallowed string literal table source'],
       ['string literal comma FROM scan', 'SELECT * FROM pages, \'other.parquet\'', 'disallowed string literal table source'],
       ['string literal comma after subquery', 'SELECT * FROM (SELECT 1) a, \'/etc/passwd\'', 'disallowed string literal table source'],
@@ -146,6 +159,9 @@ describe('@gscdump/contracts/sql', () => {
       expect(assertSafeSql('SELECT 1 IS NOT DISTINCT FROM \'foo\' FROM pages')).toEqual({ ok: true })
       expect(assertSafeSql('SELECT a IS DISTINCT FROM \'foo\', pages FROM dates', { boundTables: ['dates'] })).toEqual({ ok: true })
       expect(assertSafeSql('SELECT * FROM dates WHERE a IS NOT DISTINCT FROM pages', { boundTables: ['dates'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT * FROM pages WHERE x = {\'a\': 1, \'b\': 2}')).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT * FROM pages d JOIN queries q ON d.meta = {\'a\': 1, \'b\': \'/etc/passwd\'}', { boundTables: ['pages', 'queries'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT * FROM pages d JOIN queries q ON d.meta = {\'a\': 1, \'b\': dates}', { boundTables: ['pages', 'queries'] })).toEqual({ ok: true })
       expect(assertSafeSql('WITH "pages as (select 1)" AS (SELECT 1) SELECT * FROM pages', { boundTables: [] })).toEqual({
         ok: false,
         reason: expect.stringContaining('{{TABLE_pages}}'),
@@ -214,6 +230,10 @@ describe('@gscdump/contracts/sql', () => {
         reason: expect.stringContaining('{{TABLE_pages}}'),
       })
       expect(assertSafeSql('SELECT * FROM {{TABLE_dates}} d JOIN {{TABLE_queries}} q ON d.order = q.order, pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (SELECT 1) values, pages', { boundTables: [] })).toEqual({
         ok: false,
         reason: expect.stringContaining('{{TABLE_pages}}'),
       })
@@ -402,16 +422,27 @@ describe('@gscdump/contracts/sql', () => {
       // ONLY clauses, aliased/qualified stop keywords, and IS [NOT] DISTINCT FROM
       expect(findTableRefs('SELECT * FROM ONLY pages', tableRe)).toEqual(['pages'])
       expect(rewriteTableRefs('SELECT * FROM ONLY pages', tableRe, name => `v_${name}`).sql).toBe(
-        'SELECT * FROM ONLY "v_pages" AS "pages"',
+        'SELECT * FROM "v_pages" AS "pages"',
+      )
+      expect(rewriteTableRefs(
+        'SELECT * FROM ONLY pages',
+        tableRe,
+        name => `v_${name}`,
+        () => ({ start: '2026-08-01', end: '2026-08-28' }),
+      ).sql).toBe(
+        'SELECT * FROM (SELECT * FROM "v_pages" WHERE date BETWEEN DATE \'2026-08-01\' AND DATE \'2026-08-28\') AS "pages"',
       )
       expect(findTableRefs('SELECT * FROM (SELECT 1) a, ONLY pages', tableRe)).toEqual(['pages'])
       expect(rewriteTableRefs('SELECT * FROM (SELECT 1) a, ONLY pages', tableRe, name => `v_${name}`).sql).toBe(
-        'SELECT * FROM (SELECT 1) a, ONLY "v_pages" AS "pages"',
+        'SELECT * FROM (SELECT 1) a, "v_pages" AS "pages"',
       )
       expect(findTableRefs('SELECT * FROM (SELECT 1) AS where, pages', tableRe)).toEqual(['pages'])
+      expect(findTableRefs('SELECT * FROM (SELECT 1) values, pages', tableRe)).toEqual(['pages'])
+      expect(findTableRefs('SELECT * FROM (SELECT 1) set, pages', tableRe)).toEqual(['pages'])
       expect(findTableRefs('SELECT * FROM dates d JOIN queries q ON d.order = q.order, pages', tableRe)).toEqual(['dates', 'pages'])
       expect(findTableRefs('SELECT a IS DISTINCT FROM \'foo\', pages FROM dates', tableRe)).toEqual(['dates'])
       expect(findTableRefs('SELECT * FROM dates WHERE a IS NOT DISTINCT FROM pages', tableRe)).toEqual(['dates'])
+      expect(findTableRefs('SELECT * FROM pages d JOIN queries q ON d.meta = {\'a\': 1, \'b\': dates}', tableRe)).toEqual(['pages'])
 
       // Unqualified reference shadowed by an in-scope CTE is not rewritten or reported.
       const shadowed = 'WITH dates AS (SELECT 1 AS n) SELECT * FROM dates'

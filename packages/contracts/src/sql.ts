@@ -383,6 +383,7 @@ export const ALL_SQL_TABLE_NAMES: readonly string[] = [
 // and introspection FUNCTION calls (matched as `name(`), so a column or CTE
 // named `query` or `glob` stays allowed.
 const BANNED_EXACT_FUNCTIONS: Readonly<Record<string, true>> = {
+  check_peg_parser: true,
   checkpoint: true,
   current_catalog: true,
   current_database: true,
@@ -403,9 +404,11 @@ const BANNED_EXACT_FUNCTIONS: Readonly<Record<string, true>> = {
   inet_client_addr: true,
   json_deserialize_sql: true,
   json_execute_serialized_sql: true,
+  json_serialize_plan: true,
   json_serialize_sql: true,
   load_aws_credentials: true,
   pg_get_viewdef: true,
+  pg_sleep: true,
   pg_table_is_visible: true,
   platform: true,
   query: true,
@@ -415,7 +418,10 @@ const BANNED_EXACT_FUNCTIONS: Readonly<Record<string, true>> = {
   show_databases: true,
   show_tables: true,
   show_tables_expanded: true,
+  sleep: true,
+  sleep_ms: true,
   sniff_csv: true,
+  sql_auto_complete: true,
   temp_directory: true,
   test_all_types: true,
   test_vector_types: true,
@@ -423,9 +429,10 @@ const BANNED_EXACT_FUNCTIONS: Readonly<Record<string, true>> = {
   txid_current: true,
   version: true,
   which_secret: true,
+  write_log: true,
 }
 
-const BANNED_FUNCTION_PATTERN = /^(?:read_|parquet_|duckdb_|pragma_|show_|sqlite_|postgres_|mysql_|iceberg_|delta_|s3_|http_|aws_|azure_|gcs_)|_scan$/
+const BANNED_FUNCTION_PATTERN = /^(?:read_|parquet_|duckdb_|pragma_|show_|enable_|disable_|sqlite_|postgres_|mysql_|iceberg_|delta_|s3_|http_|aws_|azure_|gcs_)|_scan$/
 
 function findDisallowedFunction(tokens: readonly SqlToken[]): string | null {
   for (let i = 0; i < tokens.length; i++) {
@@ -899,7 +906,6 @@ const TABLE_LIST_STOP_KEYWORDS: Readonly<Record<string, true>> = {
   QUALIFY: true,
   RETURNING: true,
   SELECT: true,
-  SET: true,
   UNION: true,
   VALUES: true,
   WHERE: true,
@@ -920,6 +926,21 @@ function isDistinctFromToken(tokens: readonly SqlToken[], idx: number): boolean 
   return prev !== undefined && prev.kind === 'word' && prev.value === 'distinct'
 }
 
+function isValuesClauseToken(tokens: readonly SqlToken[], idx: number): boolean {
+  const prev = tokens[idx - 1]
+  if (!prev)
+    return true
+  if (prev.kind === 'punct')
+    return prev.value === '('
+  return prev.kind === 'word' && (
+    prev.value === 'union'
+    || prev.value === 'intersect'
+    || prev.value === 'except'
+    || prev.value === 'all'
+    || prev.value === 'distinct'
+  )
+}
+
 function isCommaInTableList(
   tokens: readonly SqlToken[],
   commaIdx: number,
@@ -927,6 +948,7 @@ function isCommaInTableList(
 ): boolean {
   let parenDepth = 0
   let bracketDepth = 0
+  let braceDepth = 0
   for (let i = commaIdx - 1; i >= 0; i--) {
     const tok = tokens[i]!
     if (tok.kind === 'punct') {
@@ -950,14 +972,26 @@ function isCommaInTableList(
         bracketDepth--
         continue
       }
+      if (tok.value === '}') {
+        braceDepth++
+        continue
+      }
+      if (tok.value === '{') {
+        if (braceDepth === 0)
+          return false
+        braceDepth--
+        continue
+      }
       continue
     }
-    if (parenDepth === 0 && bracketDepth === 0 && tok.kind === 'word') {
+    if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && tok.kind === 'word') {
       const upper = tok.value.toUpperCase()
       if (Object.hasOwn(TABLE_LIST_STOP_KEYWORDS, upper)) {
         if (isAliasedOrQualifiedWord(tokens, i))
           continue
         if (upper === 'FROM' && isDistinctFromToken(tokens, i))
+          continue
+        if (upper === 'VALUES' && !isValuesClauseToken(tokens, i))
           continue
         return upper === 'FROM' || upper === 'JOIN'
       }
@@ -1476,6 +1510,7 @@ function aliasAfter(masked: string, from: number): { aliased: boolean, end: numb
 function nearestSameDepthClauseKeyword(masked: string, index: number): string | null {
   let parenDepth = 0
   let bracketDepth = 0
+  let braceDepth = 0
   let i = index - 1
   while (i >= 0) {
     const c = masked[i]!
@@ -1503,7 +1538,19 @@ function nearestSameDepthClauseKeyword(masked: string, index: number): string | 
       i--
       continue
     }
-    if (parenDepth === 0 && bracketDepth === 0 && /[A-Z_]/i.test(c)) {
+    if (c === '}') {
+      braceDepth++
+      i--
+      continue
+    }
+    if (c === '{') {
+      if (braceDepth === 0)
+        return null
+      braceDepth--
+      i--
+      continue
+    }
+    if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && /[A-Z_]/i.test(c)) {
       let start = i
       while (start > 0 && /[\w$]/.test(masked[start - 1]!))
         start--
@@ -1515,6 +1562,10 @@ function nearestSameDepthClauseKeyword(masked: string, index: number): string | 
           continue
         }
         if (word === 'FROM' && /\bdistinct$/i.test(before)) {
+          i = start - 1
+          continue
+        }
+        if (word === 'VALUES' && before !== '' && !before.endsWith('(') && !/\b(?:union|intersect|except|all|distinct)$/i.test(before)) {
           i = start - 1
           continue
         }
@@ -1562,9 +1613,13 @@ function scanTableRefsFromTokens(sql: string, names: ReadonlySet<string>): Table
       continue
 
     const aliased = isAliasedAfterToken(tokens, i)
+    const prevBeforeFirst = tokens[pos.firstTokenIdx - 1]
+    const replaceFirstIdx = prevBeforeFirst && prevBeforeFirst.kind === 'word' && prevBeforeFirst.value === 'only'
+      ? pos.firstTokenIdx - 1
+      : pos.firstTokenIdx
     if (pos.leadKeyword === 'table' && pos.leadTokenIdx >= 0) {
       const leadTok = tokens[pos.leadTokenIdx]!
-      const between = sql.slice(leadTok.end, tokens[pos.firstTokenIdx]!.start)
+      const between = sql.slice(leadTok.end, tokens[replaceFirstIdx]!.start)
       hits.push({
         name,
         replaceStart: leadTok.start,
@@ -1576,7 +1631,7 @@ function scanTableRefsFromTokens(sql: string, names: ReadonlySet<string>): Table
     else {
       hits.push({
         name,
-        replaceStart: tokens[pos.firstTokenIdx]!.start,
+        replaceStart: tokens[replaceFirstIdx]!.start,
         replaceEnd: tok.end,
         prefix: '',
         aliased,
