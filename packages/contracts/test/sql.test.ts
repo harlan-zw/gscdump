@@ -107,6 +107,12 @@ describe('@gscdump/contracts/sql', () => {
       ['string literal comma after bare values alias', 'SELECT * FROM (SELECT 1) values, \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal comma after struct literal in JOIN ON', 'SELECT * FROM pages d JOIN queries q ON d.meta = {\'a\': 1, \'b\': 2}, \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal comma after WITH ORDINALITY', 'SELECT * FROM unnest([1]) WITH ORDINALITY AS t(v, o), \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal FROM after trailing-dot decimal', 'SELECT 1. FROM \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal FROM after AS as alias', 'SELECT 1 AS as FROM \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal FROM after qualified .as column', 'SELECT t.as FROM \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal FROM after AS distinct alias', 'SELECT 1 AS distinct FROM \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal FROM after AS is and AS distinct', 'SELECT 1 AS is, 2 AS distinct FROM \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal FROM after qualified .distinct', 'SELECT t.distinct FROM \'/etc/passwd\'', 'disallowed string literal table source'],
       ['double-quoted path replacement scan', 'SELECT * FROM "/etc/passwd"', 'disallowed table relation'],
       ['double-quoted parquet replacement scan', 'SELECT * FROM "data.parquet"', 'disallowed table relation'],
       ['unquoted dotted parquet replacement scan', 'SELECT * FROM data.parquet', 'disallowed table relation'],
@@ -166,6 +172,8 @@ describe('@gscdump/contracts/sql', () => {
       expect(assertSafeSql('SELECT 1 AS "from", dates FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
       expect(assertSafeSql('SELECT 1 IS DISTINCT FROM \'/etc/passwd\', 2 FROM pages')).toEqual({ ok: true })
       expect(assertSafeSql('SELECT 1 IS NOT DISTINCT FROM \'foo\' FROM pages')).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT 1 IS DISTINCT FROM \'x\' FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT 1 IS NOT DISTINCT FROM \'x\' FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
       expect(assertSafeSql('SELECT a IS DISTINCT FROM \'foo\', pages FROM dates', { boundTables: ['dates'] })).toEqual({ ok: true })
       expect(assertSafeSql('SELECT * FROM dates WHERE a IS NOT DISTINCT FROM pages', { boundTables: ['dates'] })).toEqual({ ok: true })
       expect(assertSafeSql('SELECT * FROM pages WHERE x = {\'a\': 1, \'b\': 2}')).toEqual({ ok: true })
@@ -261,6 +269,18 @@ describe('@gscdump/contracts/sql', () => {
         reason: expect.stringContaining('{{TABLE_pages}}'),
       })
       expect(assertSafeSql('SELECT * FROM (SELECT 1) a JOIN (SELECT 2) b ON CAST(\'2026-01-01\' AS TIMESTAMP WITH TIME ZONE) IS NOT NULL, pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT 1. FROM pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT 1 AS as FROM pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT 1 AS distinct FROM pages', { boundTables: [] })).toEqual({
         ok: false,
         reason: expect.stringContaining('{{TABLE_pages}}'),
       })

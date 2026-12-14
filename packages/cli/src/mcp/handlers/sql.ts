@@ -67,7 +67,8 @@ export async function runSqlHandler(
       throw new Error('Provide a read-only SQL query in `sql`, or set `schemaOnly: true` to inspect Store views.')
 
     const normalized = normalizeEngineDialect(rawSql)
-    const guard = assertSafeSql(normalized, { boundTables: allTables() })
+    const tables = allTables()
+    const guard = assertSafeSql(normalized, { factTables: tables, boundTables: tables })
     if (!guard.ok)
       throw new Error(`Unsafe SQL: ${guard.reason}`)
 

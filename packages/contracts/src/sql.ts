@@ -715,6 +715,8 @@ interface SqlToken {
   end: number
 }
 
+const SQL_NUMBER_RE = /^(?:0x[0-9a-f_]+|0b[01_]+|\d[\d_]*(?:\.[\d_]*)?(?:e[+-]?\d[\d_]*)?|\.\d[\d_]*(?:e[+-]?\d[\d_]*)?)/i
+
 function tokenizeGap(sql: string, from: number, to: number, out: SqlToken[]): void {
   let i = from
   while (i < to) {
@@ -743,14 +745,14 @@ function tokenizeGap(sql: string, from: number, to: number, out: SqlToken[]): vo
       i = j
       continue
     }
-    if (c >= '0' && c <= '9') {
-      let j = i + 1
-      while (j < to && sql[j]! >= '0' && sql[j]! <= '9')
-        j++
-      const raw = sql.slice(i, j)
-      out.push({ kind: 'number', value: raw, raw, start: i, end: j })
-      i = j
-      continue
+    if ((c >= '0' && c <= '9') || (c === '.' && i + 1 < to && sql[i + 1]! >= '0' && sql[i + 1]! <= '9')) {
+      const m = SQL_NUMBER_RE.exec(sql.slice(i, to))
+      if (m) {
+        const raw = m[0]
+        out.push({ kind: 'number', value: raw, raw, start: i, end: i + raw.length })
+        i += raw.length
+        continue
+      }
     }
     out.push({ kind: 'punct', value: c, raw: c, start: i, end: i + 1 })
     i++
@@ -915,15 +917,32 @@ const TABLE_LIST_STOP_KEYWORDS: Readonly<Record<string, true>> = {
 
 function isAliasedOrQualifiedWord(tokens: readonly SqlToken[], idx: number): boolean {
   const prev = tokens[idx - 1]
-  return prev !== undefined && (
-    (prev.kind === 'punct' && prev.value === '.')
-    || (prev.kind === 'word' && prev.value === 'as')
-  )
+  if (!prev)
+    return false
+  if (prev.kind === 'punct' && prev.value === '.')
+    return true
+  if (prev.kind === 'word' && prev.value === 'as')
+    return !isAliasedOrQualifiedWord(tokens, idx - 1)
+  return false
 }
 
 function isDistinctFromToken(tokens: readonly SqlToken[], idx: number): boolean {
-  const prev = tokens[idx - 1]
-  return prev !== undefined && prev.kind === 'word' && prev.value === 'distinct'
+  const prev1 = tokens[idx - 1]
+  if (!prev1 || prev1.kind !== 'word' || prev1.value !== 'distinct' || isAliasedOrQualifiedWord(tokens, idx - 1))
+    return false
+  const prev2 = tokens[idx - 2]
+  if (!prev2 || prev2.kind !== 'word')
+    return false
+  if (prev2.value === 'is')
+    return !isAliasedOrQualifiedWord(tokens, idx - 2)
+  if (prev2.value === 'not') {
+    const prev3 = tokens[idx - 3]
+    return prev3 !== undefined
+      && prev3.kind === 'word'
+      && prev3.value === 'is'
+      && !isAliasedOrQualifiedWord(tokens, idx - 3)
+  }
+  return false
 }
 
 const FROM_EXPR_FUNCTIONS: Readonly<Record<string, true>> = {
@@ -1210,8 +1229,7 @@ function assertNoIcuOnlyDateFunctions(tokens: readonly SqlToken[], maskedLower: 
         return unavailable(`${tok.value}()`, 'there is no replacement; icu collation and calendar helpers are not available here')
     }
     if (tok.kind === 'word' && tok.value === 'current_date') {
-      const prev = tokens[i - 1]
-      if (prev && ((prev.kind === 'word' && prev.value === 'as') || (prev.kind === 'punct' && prev.value === '.')))
+      if (isAliasedOrQualifiedWord(tokens, i))
         continue
       return unavailable('current_date', `use now()::TIMESTAMP::DATE instead; ${ICU_DATE_NOTE}`)
     }
@@ -1596,82 +1614,6 @@ function aliasAfter(masked: string, from: number): { aliased: boolean, end: numb
   return { aliased: true, end: from + m[0].length + (named?.[0].length ?? 0) }
 }
 
-function nearestSameDepthClauseKeyword(masked: string, index: number): string | null {
-  let parenDepth = 0
-  let bracketDepth = 0
-  let braceDepth = 0
-  let i = index - 1
-  while (i >= 0) {
-    const c = masked[i]!
-    if (c === ')') {
-      parenDepth++
-      i--
-      continue
-    }
-    if (c === '(') {
-      if (parenDepth === 0)
-        return null
-      parenDepth--
-      i--
-      continue
-    }
-    if (c === ']') {
-      bracketDepth++
-      i--
-      continue
-    }
-    if (c === '[') {
-      if (bracketDepth === 0)
-        return null
-      bracketDepth--
-      i--
-      continue
-    }
-    if (c === '}') {
-      braceDepth++
-      i--
-      continue
-    }
-    if (c === '{') {
-      if (braceDepth === 0)
-        return null
-      braceDepth--
-      i--
-      continue
-    }
-    if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && /[A-Z_]/i.test(c)) {
-      let start = i
-      while (start > 0 && /[\w$]/.test(masked[start - 1]!))
-        start--
-      const word = masked.slice(start, i + 1).toUpperCase()
-      if (Object.hasOwn(TABLE_LIST_STOP_KEYWORDS, word)) {
-        const before = masked.slice(0, start).trimEnd()
-        if (before.endsWith('.') || /\bas$/i.test(before)) {
-          i = start - 1
-          continue
-        }
-        if (word === 'FROM' && /\bdistinct$/i.test(before)) {
-          i = start - 1
-          continue
-        }
-        if (word === 'VALUES' && before !== '' && !before.endsWith('(') && !/\b(?:union|intersect|except|all|distinct)$/i.test(before)) {
-          i = start - 1
-          continue
-        }
-        if (word === 'WITH' && before !== '' && !before.endsWith('(') && !before.endsWith(';')) {
-          i = start - 1
-          continue
-        }
-        return word
-      }
-      i = start - 1
-      continue
-    }
-    i--
-  }
-  return null
-}
-
 function scanTableRefsFromTokens(sql: string, names: ReadonlySet<string>): TableRefHit[] {
   if (names.size === 0)
     return []
@@ -1751,8 +1693,8 @@ function scanTableRefs(sql: string, tableRe: RegExp): TableRefHit[] {
     if (lead.startsWith(',')) {
       const continuesPrevItem = itemEnd >= 0 && masked.slice(itemEnd, m.index).trim() === ''
       if (!continuesPrevItem) {
-        const clause = nearestSameDepthClauseKeyword(masked, m.index)
-        if (clause !== 'FROM' && clause !== 'JOIN')
+        const commaIdx = tokens.findIndex(tok => tok.start === m.index && tok.kind === 'punct' && tok.value === ',')
+        if (commaIdx < 0 || !isCommaInTableList(tokens, commaIdx))
           continue
       }
     }
