@@ -212,4 +212,16 @@ describe('gscdump sql command', () => {
     })
     expect(state.hostedQuery).not.toHaveBeenCalled()
   })
+
+  it('rejects impossible calendar dates for --start and --end', async () => {
+    await expect(run('SELECT * FROM pages', '--start', '2026-02-30', '--end', '2026-03-01')).rejects.toMatchObject({
+      message: expect.stringContaining('--start'),
+    })
+    await expect(run('SELECT * FROM pages', '--start', '2026-02-01', '--end', '2026-13-01')).rejects.toMatchObject({
+      message: expect.stringContaining('--end'),
+    })
+    await expect(run('SELECT * FROM pages', '--start', '2026-02-29', '--end', '2026-03-01')).rejects.toMatchObject({
+      message: expect.stringContaining('--start'),
+    })
+  })
 })

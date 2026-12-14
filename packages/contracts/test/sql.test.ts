@@ -107,6 +107,14 @@ describe('@gscdump/contracts/sql', () => {
       ['string literal comma after bare values alias', 'SELECT * FROM (SELECT 1) values, \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal comma after struct literal in JOIN ON', 'SELECT * FROM pages d JOIN queries q ON d.meta = {\'a\': 1, \'b\': 2}, \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal comma after WITH ORDINALITY', 'SELECT * FROM unnest([1]) WITH ORDINALITY AS t(v, o), \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['double-quoted path replacement scan', 'SELECT * FROM "/etc/passwd"', 'disallowed table relation'],
+      ['double-quoted parquet replacement scan', 'SELECT * FROM "data.parquet"', 'disallowed table relation'],
+      ['unquoted dotted parquet replacement scan', 'SELECT * FROM data.parquet', 'disallowed table relation'],
+      ['double-quoted S3 URI replacement scan', 'SELECT * FROM "s3://bucket/file.parquet"', 'disallowed table relation'],
+      ['double-quoted glob CSV replacement scan', 'SELECT * FROM "foo/*.csv"', 'disallowed table relation'],
+      ['unknown non-fact table name', 'SELECT * FROM some_unknown_table', 'disallowed table relation'],
+      ['disallowed table schema qualifier', 'SELECT * FROM other_schema.pages', 'disallowed table relation'],
+      ['4-part dotted replacement scan', 'SELECT * FROM a.b.c.parquet', 'disallowed table relation'],
       ['string literal JOIN scan', 'SELECT * FROM pages JOIN \'other.parquet\' ON true', 'disallowed string literal table source'],
       ['string literal comma FROM scan', 'SELECT * FROM pages, \'other.parquet\'', 'disallowed string literal table source'],
       ['string literal comma after subquery', 'SELECT * FROM (SELECT 1) a, \'/etc/passwd\'', 'disallowed string literal table source'],
@@ -280,8 +288,16 @@ describe('@gscdump/contracts/sql', () => {
       expect(assertSafeSql('SELECT * FROM {{TABLE_dates}} d JOIN {{TABLE_queries}} q ON d.url IN (q.url, pages)', { boundTables: [] })).toEqual({ ok: true })
       expect(assertSafeSql('SELECT * FROM {{TABLE_dates}} d JOIN {{TABLE_queries}} q ON d.arr[1, pages] = 1', { boundTables: [] })).toEqual({ ok: true })
       expect(assertSafeSql('SELECT * FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT * FROM main.pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT * FROM memory.main.pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('WITH tmp AS (SELECT 1 AS n) SELECT * FROM tmp', { boundTables: [] })).toEqual({ ok: true })
       expect(assertSafeSql('WITH pages AS (SELECT 1 AS clicks) SELECT * FROM pages', { boundTables: [] })).toEqual({ ok: true })
       expect(assertSafeSql('SELECT * FROM {{TABLE_pages}}', { boundTables: [] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT * FROM unnest([1, 2]) AS t(x)', { boundTables: [] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT * FROM some_unknown_table', { boundTables: ['pages'] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('disallowed table relation'),
+      })
     })
 
     it('rejects icu-only date idioms by default and allows them when allowIcuFunctions is true', () => {

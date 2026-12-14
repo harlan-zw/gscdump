@@ -1080,6 +1080,22 @@ function tableLeadInfo(
   return { isTable: false, leadKeyword: null, leadTokenIdx: -1 }
 }
 
+const NON_TABLE_LEAD_WORDS: Readonly<Record<string, true>> = {
+  describe: true,
+  from: true,
+  lateral: true,
+  only: true,
+  pivot: true,
+  pivot_longer: true,
+  pivot_wider: true,
+  select: true,
+  summarize: true,
+  table: true,
+  unpivot: true,
+  values: true,
+  with: true,
+}
+
 function tableTokenInfo(
   tokens: readonly SqlToken[],
   idx: number,
@@ -1087,22 +1103,21 @@ function tableTokenInfo(
 ): { isTable: boolean, qualified: boolean, firstTokenIdx: number, leadKeyword: string | null, leadTokenIdx: number } {
   const tok = tokens[idx]!
   const next = tokens[idx + 1]
+  if (tok.kind === 'word' && Object.hasOwn(NON_TABLE_LEAD_WORDS, tok.value))
+    return { isTable: false, qualified: false, firstTokenIdx: idx, leadKeyword: null, leadTokenIdx: -1 }
   if (tok.kind !== 'string' && next && next.kind === 'punct' && (next.value === '.' || next.value === '('))
     return { isTable: false, qualified: false, firstTokenIdx: idx, leadKeyword: null, leadTokenIdx: -1 }
 
   let firstTokenIdx = idx
   let qualified = false
   if (tok.kind === 'word' || tok.kind === 'quoted_ident') {
-    let qualCount = 0
     while (
-      qualCount < 2
-      && firstTokenIdx >= 2
+      firstTokenIdx >= 2
       && tokens[firstTokenIdx - 1]!.kind === 'punct'
       && tokens[firstTokenIdx - 1]!.value === '.'
       && (tokens[firstTokenIdx - 2]!.kind === 'word' || tokens[firstTokenIdx - 2]!.kind === 'quoted_ident')
     ) {
       firstTokenIdx -= 2
-      qualCount++
       qualified = true
     }
   }
@@ -1114,6 +1129,18 @@ function tableTokenInfo(
     leadKeyword: lead.leadKeyword,
     leadTokenIdx: lead.leadTokenIdx,
   }
+}
+
+const REPLACEMENT_SCAN_IDENT_RE = /[\\/*?[\]]|:\/\/|\.(?:parquet|csv|tsv|json|ndjson|jsonl|arrow|ipc|xlsx|avro|duckdb|db|sqlite3?|txt|gz|zst|orc|iceberg)$/i
+
+function isAllowedTableQualifiers(qualifiers: readonly string[]): boolean {
+  if (qualifiers.length === 0)
+    return true
+  if (qualifiers.length === 1)
+    return qualifiers[0] === 'main'
+  if (qualifiers.length === 2)
+    return qualifiers[0] === 'memory' && qualifiers[1] === 'main'
+  return false
 }
 
 type StripMode = 'drop-identifiers' | 'keep-identifiers'
@@ -1284,29 +1311,53 @@ export function assertSafeSql(sql: string, options: AssertSafeSqlOptions = {}): 
     }
   }
 
-  if (options.boundTables !== undefined) {
-    const bound = new Set(options.boundTables.map(name => name.toLowerCase()))
-    const unboundFacts = new Set<string>()
-    for (const table of factTables) {
-      const lowerTable = table.toLowerCase()
-      if (!bound.has(lowerTable))
-        unboundFacts.add(lowerTable)
-    }
-    const ctes = findCteScopes(tokens)
-    for (let i = 0; i < tokens.length; i++) {
-      const tok = tokens[i]!
-      if (tok.kind !== 'word' && tok.kind !== 'quoted_ident')
-        continue
-      if (!unboundFacts.has(tok.value))
-        continue
-      const pos = tableTokenInfo(tokens, i)
-      if (!pos.isTable)
-        continue
-      if (!pos.qualified && isShadowedByCte(ctes, tok.value, i))
-        continue
+  const factSet = new Set(factTables.map(name => name.toLowerCase()))
+  const allowedTables = options.boundTables !== undefined
+    ? new Set(options.boundTables.map(name => name.toLowerCase()))
+    : factSet
+  const ctes = findCteScopes(tokens)
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    if (tok.kind !== 'word' && tok.kind !== 'quoted_ident')
+      continue
+    const pos = tableTokenInfo(tokens, i)
+    if (!pos.isTable)
+      continue
+
+    const relationParts: string[] = []
+    for (let j = pos.firstTokenIdx; j <= i; j += 2)
+      relationParts.push(tokens[j]!.raw)
+    const relationText = relationParts.join('.')
+
+    if (REPLACEMENT_SCAN_IDENT_RE.test(relationText)) {
       return {
         ok: false,
-        reason: `bare table name '${tok.value}' is not bound on this endpoint: reference fact tables via {{TABLE_${tok.value}}} placeholders`,
+        reason: `disallowed table relation: ${relationText}`,
+      }
+    }
+
+    if (!pos.qualified && isShadowedByCte(ctes, tok.value, i))
+      continue
+
+    const qualifiers = relationParts.slice(0, -1).map(part => part.toLowerCase())
+    if (!isAllowedTableQualifiers(qualifiers)) {
+      return {
+        ok: false,
+        reason: `disallowed table relation: ${relationText}`,
+      }
+    }
+
+    if (!allowedTables.has(tok.value)) {
+      if (options.boundTables !== undefined && factSet.has(tok.value)) {
+        return {
+          ok: false,
+          reason: `bare table name '${tok.value}' is not bound on this endpoint: reference fact tables via {{TABLE_${tok.value}}} placeholders`,
+        }
+      }
+      return {
+        ok: false,
+        reason: `disallowed table relation: ${relationText}`,
       }
     }
   }

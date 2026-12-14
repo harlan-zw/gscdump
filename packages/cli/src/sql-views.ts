@@ -119,13 +119,23 @@ interface SqlViewDateBounds {
   endDate: string
 }
 
+function isValidIsoDate(value: string): boolean {
+  if (!ISO_DATE_RE.test(value))
+    return false
+  const [year, month, day] = value.split('-').map(Number)
+  const utc = new Date(Date.UTC(year!, month! - 1, day!))
+  return utc.getUTCFullYear() === year
+    && utc.getUTCMonth() === month! - 1
+    && utc.getUTCDate() === day
+}
+
 function resolveDateBounds(scope: SqlViewScope): SqlViewDateBounds | undefined {
   if (scope.startDate === undefined && scope.endDate === undefined)
     return undefined
   if (!scope.startDate || !scope.endDate)
     throw new Error('Provide both startDate and endDate together.')
-  if (!ISO_DATE_RE.test(scope.startDate) || !ISO_DATE_RE.test(scope.endDate))
-    throw new Error('Date bounds must use YYYY-MM-DD.')
+  if (!isValidIsoDate(scope.startDate) || !isValidIsoDate(scope.endDate))
+    throw new Error('Date bounds must use a valid YYYY-MM-DD calendar date.')
   if (scope.startDate > scope.endDate)
     throw new Error('endDate must be on or after startDate.')
   return { startDate: scope.startDate, endDate: scope.endDate }

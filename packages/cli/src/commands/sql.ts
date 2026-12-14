@@ -32,15 +32,25 @@ function parseOptionalLimit(raw: unknown): number | undefined {
   return value
 }
 
+function isValidIsoDate(value: string): boolean {
+  if (!ISO_DATE_RE.test(value))
+    return false
+  const [year, month, day] = value.split('-').map(Number)
+  const utc = new Date(Date.UTC(year!, month! - 1, day!))
+  return utc.getUTCFullYear() === year
+    && utc.getUTCMonth() === month! - 1
+    && utc.getUTCDate() === day
+}
+
 function parseOptionalRange(startRaw: unknown, endRaw: unknown): { startDate?: string, endDate?: string } {
   const startDate = startRaw != null && String(startRaw).trim() !== '' ? String(startRaw).trim() : undefined
   const endDate = endRaw != null && String(endRaw).trim() !== '' ? String(endRaw).trim() : undefined
   if (Boolean(startDate) !== Boolean(endDate))
     throw commandLineError('Provide both --start and --end together.')
-  if (startDate && !ISO_DATE_RE.test(startDate))
-    throw commandLineError('Invalid --start date. Use YYYY-MM-DD.')
-  if (endDate && !ISO_DATE_RE.test(endDate))
-    throw commandLineError('Invalid --end date. Use YYYY-MM-DD.')
+  if (startDate && !isValidIsoDate(startDate))
+    throw commandLineError('Invalid --start date. Use a valid YYYY-MM-DD calendar date.')
+  if (endDate && !isValidIsoDate(endDate))
+    throw commandLineError('Invalid --end date. Use a valid YYYY-MM-DD calendar date.')
   if (startDate && endDate && startDate > endDate)
     throw commandLineError('--end must be on or after --start.')
   return { startDate, endDate }
