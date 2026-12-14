@@ -222,28 +222,102 @@ describe('deleteIcebergPartitionValue', () => {
       await f.appendBingPage(20, `2026-10-0${batch + 1}`, `/s20-${batch}`, `b${batch}-20`)
     }
 
-    // Pass 1 takes only the compacted 3-entry manifest under maxEntries=3 and rewrites it into disjoint <10 and >10 manifests.
+    // Pass 1 prioritizes the two exact site_id=10 manifests under maxEntries=3, leaving the compacted mixed manifest.
     const first = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxEntries: 3 })
-    expect(first).toMatchObject({ _tag: 'Deleted', removedFiles: 1, rewrittenManifests: 2, moreRemaining: true })
+    expect(first).toMatchObject({ _tag: 'Deleted', removedFiles: 2, rewrittenManifests: 0, moreRemaining: true })
 
-    // Pass 2 deletes the remaining site_id=10 manifests without stalling on the rewritten manifests.
-    let passes = 1
-    while (passes < 10) {
-      passes++
-      const next = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxEntries: 3 })
-      if (next._tag === 'Unchanged')
-        break
-      expect(next._tag).toBe('Deleted')
-      if (next._tag === 'Deleted' && !next.moreRemaining)
-        break
-    }
-    expect(passes).toBeLessThanOrEqual(4)
+    // Pass 2 deletes site_id=10 from the compacted mixed manifest and rewrites disjoint <10 and >10 manifests.
+    const second = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxEntries: 3 })
+    expect(second).toMatchObject({ _tag: 'Deleted', removedFiles: 1, rewrittenManifests: 2, moreRemaining: false })
+
+    expect(await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxEntries: 3 })).toEqual({ _tag: 'Unchanged' })
 
     const remaining = await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })
     const siteIds = remaining.flatMap(m => m.entries.map(e => e.data_file.partition.site_id))
     expect(siteIds).not.toContain(10)
     expect(siteIds.filter(id => id === 5)).toHaveLength(3)
     expect(siteIds.filter(id => id === 20)).toHaveLength(3)
+  })
+
+  it('splits non-matching spanning manifests instead of stalling bounded passes', async () => {
+    const f = await createPartitionedFixture()
+    // Build two compacted non-matching spanning manifests: [5, 20] and [4, 21].
+    await f.appendBingPage(5, '2026-09-01', '/g5', 'g5')
+    await f.appendBingPage(20, '2026-09-01', '/g20', 'g20')
+    await f.appendBingPage(4, '2026-09-02', '/g4', 'g4')
+    await f.appendBingPage(21, '2026-09-02', '/g21', 'g21')
+
+    const priorA = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    const listA = f.metadata().snapshots!.at(-1)!['manifest-list']!
+    const budgetTwo = f.objects.get(listA)!.offset + Number(priorA[0]!.manifest_length) + Number(priorA[1]!.manifest_length)
+    expect((await mergeIcebergManifests(f.conn, 'pages', { maxInputBytes: budgetTwo }))._tag).toBe('Merged')
+
+    const priorB = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    const listB = f.metadata().snapshots!.at(-1)!['manifest-list']!
+    const budgetNextTwo = f.objects.get(listB)!.offset + Number(priorB[0]!.manifest_length) + Number(priorB[1]!.manifest_length)
+    expect((await mergeIcebergManifests(f.conn, 'pages', { maxInputBytes: budgetNextTwo }))._tag).toBe('Merged')
+    expect(await loadPriorManifests(f.metadata(), f.conn.resolver)).toHaveLength(2)
+
+    // With maxEntries=2, pass 1 inspects only the first spanning manifest, splits it into <10 and >10, and advances.
+    const splitPass = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxEntries: 2 })
+    expect(splitPass).toMatchObject({ _tag: 'Deleted', removedFiles: 0, rewrittenManifests: 2, droppedManifests: 1, moreRemaining: true })
+
+    // Pass 2 skips the split manifests, inspects the second spanning manifest, and concludes Unchanged.
+    const finishPass = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxEntries: 2 })
+    expect(finishPass).toEqual({ _tag: 'Unchanged' })
+  })
+
+  it('orders string partition bounds and buckets in UTF-8 code-point order', async () => {
+    const stringMetadata: TableMetadata = {
+      'format-version': 2,
+      'table-uuid': '00000000-0000-4000-8000-000000000099',
+      'location': 's3://local/string-table',
+      'last-sequence-number': 0,
+      'last-updated-ms': 1,
+      'last-column-id': 2,
+      'current-schema-id': 0,
+      'schemas': [{
+        'type': 'struct',
+        'schema-id': 0,
+        'fields': [
+          { id: 1, name: 'site_id', required: true, type: 'string' },
+          { id: 2, name: 'url', required: true, type: 'string' },
+        ],
+      }],
+      'default-spec-id': 0,
+      'partition-specs': [{
+        'spec-id': 0,
+        'fields': [{ 'source-id': 1, 'field-id': 1000, 'name': 'site_id', 'transform': 'identity' }],
+      }],
+      'last-partition-id': 1000,
+      'default-sort-order-id': 0,
+      'sort-orders': [{ 'order-id': 0, 'fields': [] }],
+      'properties': { 'write.parquet.compression-codec': 'uncompressed' },
+      'snapshots': [],
+      'refs': {},
+    }
+    const f = await createPartitionedFixture({ metadata: stringMetadata })
+    // In UTF-8 / code-point order: '\uE000' (U+E000) < '\uF000' (U+F000) < '😀' (U+1F600).
+    // In UTF-16 code units, '😀' (\uD83D\uDE00) compares smaller than '\uE000'.
+    for (const [siteId, id] of [['\uE000', 'u1'], ['\uF000', 'u2'], ['😀', 'u3']] as const) {
+      await icebergAppendRetrying({
+        ...f.conn,
+        table: 'pages',
+        records: [{ site_id: siteId, url: `/${id}` }],
+      }, { appendId: id })
+    }
+    expect((await mergeIcebergManifests(f.conn, 'pages'))._tag).toBe('Merged')
+
+    const res = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: '\uF000', encoding: 'string' })
+    expect(res).toMatchObject({ _tag: 'Deleted', removedFiles: 1, rewrittenManifests: 2, moreRemaining: false })
+
+    // Rewritten bounds strictly exclude '\uF000' in UTF-8 order so follow-up reads 0 data manifests.
+    const readsBefore = f.read.length
+    expect(await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: '\uF000', encoding: 'string' })).toEqual({ _tag: 'Unchanged' })
+    expect(f.read.slice(readsBefore)).toHaveLength(1)
+
+    const remaining = await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })
+    expect(remaining.flatMap(m => m.entries.map(e => e.data_file.partition.site_id)).sort()).toEqual(['\uE000', '😀'].sort())
   })
 
   it('produces an empty current snapshot when deleting the last site in the table', async () => {

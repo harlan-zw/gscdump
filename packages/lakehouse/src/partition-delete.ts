@@ -102,33 +102,61 @@ function decodeStringBound(bytes: Uint8Array | ArrayBuffer | null | undefined): 
   return u == null ? null : UTF8_DECODER.decode(u)
 }
 
+/** Iceberg string ordering is UTF-8 byte order, which equals Unicode code-point order. */
+function compareStringsCodePoint(a: string, b: string): number {
+  let i = 0
+  while (i < a.length && i < b.length) {
+    const ca = a.codePointAt(i)!
+    const cb = b.codePointAt(i)!
+    if (ca !== cb)
+      return ca - cb
+    i += ca > 0xFFFF ? 2 : 1
+  }
+  return a.length - b.length
+}
+
+type ManifestBoundMatch = 'excluded' | 'exact' | 'spanning'
+
 /**
  * Evaluate a single identity-partition field summary at `fieldIndex`.
- * Returns `false` only when decoded lower/upper bounds prove `match.value`
- * cannot exist in the manifest. Unknown/missing summaries conservatively keep.
+ * - `'excluded'`: decoded bounds prove `match.value` cannot exist in the manifest.
+ * - `'exact'`: decoded lower and upper bounds both equal `match.value`.
+ * - `'spanning'`: bounds bracket `match.value` or are absent/unknown.
  */
-function manifestMayContainMatch(
+function classifyManifestBound(
   partitions: readonly FieldSummary[] | undefined,
   fieldIndex: number,
   match: PartitionValueMatch,
-): boolean {
+): ManifestBoundMatch {
   if (!partitions || fieldIndex < 0 || fieldIndex >= partitions.length)
-    return true
+    return 'spanning'
   const summary = partitions[fieldIndex]
   if (!summary || summary.lower_bound == null || summary.upper_bound == null)
-    return true
+    return 'spanning'
   if (match.encoding === 'int32') {
     const lo = decodeInt32Bound(summary.lower_bound)
     const hi = decodeInt32Bound(summary.upper_bound)
-    if (lo != null && hi != null && lo <= hi && ((match.value as number) < lo || (match.value as number) > hi))
-      return false
-    return true
+    if (lo != null && hi != null && lo <= hi) {
+      const target = match.value as number
+      if (target < lo || target > hi)
+        return 'excluded'
+      if (lo === target && hi === target)
+        return 'exact'
+    }
+    return 'spanning'
   }
   const lo = decodeStringBound(summary.lower_bound)
   const hi = decodeStringBound(summary.upper_bound)
-  if (lo != null && hi != null && lo <= hi && ((match.value as string) < lo || (match.value as string) > hi))
-    return false
-  return true
+  if (lo != null && hi != null && compareStringsCodePoint(lo, hi) <= 0) {
+    const target = match.value as string
+    const cmpLo = compareStringsCodePoint(target, lo)
+    const cmpHi = compareStringsCodePoint(target, hi)
+    if (cmpLo < 0 || cmpHi > 0)
+      return 'excluded'
+    if (cmpLo === 0 && cmpHi === 0)
+      return 'exact'
+  }
+  return 'spanning'
 }
 
 function resolveIdentityPartitionField(
@@ -191,10 +219,10 @@ function compareEntryPartition(
   }
   if (typeof value !== 'string')
     return 'nullish'
-  const target = match.value as string
-  if (value === target)
+  const cmp = compareStringsCodePoint(value, match.value as string)
+  if (cmp === 0)
     return 'match'
-  return value < target ? 'below' : 'above'
+  return cmp < 0 ? 'below' : 'above'
 }
 
 interface RetainedBuckets {
@@ -303,7 +331,8 @@ export async function deleteIcebergPartitionValue(
   }
 
   const seenPaths = new Set<string>()
-  const candidateManifests: Manifest[] = []
+  const exactCandidates: Manifest[] = []
+  const spanningCandidates: Manifest[] = []
   for (const manifest of prior) {
     const bytes = Number(manifest.manifest_length)
     if (!Number.isSafeInteger(bytes) || bytes <= 0 || seenPaths.has(manifest.manifest_path))
@@ -315,9 +344,16 @@ export async function deleteIcebergPartitionValue(
     if (!specInfo)
       return { _tag: 'Err', reason: 'invalid-partition-field' }
 
-    if (manifestMayContainMatch(manifest.partitions, specInfo.fieldIndex, match))
-      candidateManifests.push(manifest)
+    const boundMatch = classifyManifestBound(manifest.partitions, specInfo.fieldIndex, match)
+    if (boundMatch === 'exact')
+      exactCandidates.push(manifest)
+    else if (boundMatch === 'spanning')
+      spanningCandidates.push(manifest)
   }
+
+  // Prioritize exact-bound manifests ahead of spanning ones so bounded passes
+  // delete known-matching manifests before spending budget on spanning ones.
+  const candidateManifests = [...exactCandidates, ...spanningCandidates]
 
   if (candidateManifests.length === 0)
     return { _tag: 'Unchanged' }
@@ -358,11 +394,30 @@ export async function deleteIcebergPartitionValue(
 
   const skipPriorManifestPaths = new Set<string>()
   const retainedBySpec = new Map<number, RetainedBuckets>()
+  const spanningNonMatching: Array<{ url: string, below: ManifestEntry[], above: ManifestEntry[], nullish: ManifestEntry[] }> = []
   const seenFilePaths = new Set<string>()
   let scannedEntries = 0
   let removedFiles = 0
   let removedRows = 0n
   let removedFilesSize = 0n
+
+  function addRetainedEntries(buckets: { below: ManifestEntry[], above: ManifestEntry[], nullish: ManifestEntry[] }): void {
+    for (const [bucketKey, entries] of [
+      ['below', buckets.below],
+      ['above', buckets.above],
+      ['nullish', buckets.nullish],
+    ] as const) {
+      for (const entry of entries) {
+        const specId = entry.partition_spec_id!
+        let target = retainedBySpec.get(specId)
+        if (!target) {
+          target = { below: [], above: [], nullish: [] }
+          retainedBySpec.set(specId, target)
+        }
+        target[bucketKey].push(entry)
+      }
+    }
+  }
 
   for (const manifest of inventory) {
     const keptBelow: ManifestEntry[] = []
@@ -413,27 +468,26 @@ export async function deleteIcebergPartitionValue(
       removedFiles += manifestRemovedFiles
       removedRows += manifestRemovedRows
       removedFilesSize += manifestRemovedBytes
-      for (const [bucketKey, entries] of [
-        ['below', keptBelow],
-        ['above', keptAbove],
-        ['nullish', keptNullish],
-      ] as const) {
-        for (const entry of entries) {
-          const specId = entry.partition_spec_id!
-          let buckets = retainedBySpec.get(specId)
-          if (!buckets) {
-            buckets = { below: [], above: [], nullish: [] }
-            retainedBySpec.set(specId, buckets)
-          }
-          buckets[bucketKey].push(entry)
-        }
-      }
+      addRetainedEntries({ below: keptBelow, above: keptAbove, nullish: keptNullish })
+    }
+    else if (keptBelow.length > 0 && keptAbove.length > 0) {
+      spanningNonMatching.push({ url: manifest.url, below: keptBelow, above: keptAbove, nullish: keptNullish })
     }
   }
 
   const moreRemaining = selected.size < candidateManifests.length
-  if (removedFiles === 0)
-    return moreRemaining ? { _tag: 'Err', reason: 'metadata-limit' } : { _tag: 'Unchanged' }
+  if (removedFiles === 0) {
+    if (!moreRemaining)
+      return { _tag: 'Unchanged' }
+    if (spanningNonMatching.length === 0)
+      return { _tag: 'Err', reason: 'metadata-limit' }
+    // Split non-matching spanning manifests into disjoint <match and >match
+    // manifests so subsequent bounded passes skip them and reach later candidates.
+    for (const spanning of spanningNonMatching) {
+      skipPriorManifestPaths.add(spanning.url)
+      addRetainedEntries(spanning)
+    }
+  }
 
   const planned: { bytes: Uint8Array<ArrayBuffer>, entries: ManifestEntry[], specId: number }[] = []
   let outputBytes = 0
@@ -531,15 +585,17 @@ export async function deleteIcebergPartitionValue(
     : null
 
   const summary: Record<string, string> & { operation: string } = {
-    'operation': 'delete',
-    'deleted-data-files': String(removedFiles),
-    'deleted-records': String(removedRows),
-    'removed-files-size': String(removedFilesSize),
+    'operation': removedFiles > 0 ? 'delete' : 'replace',
     'total-data-files': String(totalDataFiles),
     'total-records': String(totalRecords),
     'total-delete-files': '0',
     'total-position-deletes': '0',
     'total-equality-deletes': '0',
+  }
+  if (removedFiles > 0) {
+    summary['deleted-data-files'] = String(removedFiles)
+    summary['deleted-records'] = String(removedRows)
+    summary['removed-files-size'] = String(removedFilesSize)
   }
   if (nextTotalFilesSize !== null)
     summary['total-files-size'] = String(nextTotalFilesSize)
