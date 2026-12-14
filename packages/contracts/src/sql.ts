@@ -411,6 +411,10 @@ const BANNED_EXACT_FUNCTIONS: Readonly<Record<string, true>> = {
   query: true,
   query_table: true,
   setvariable: true,
+  show_all_tables: true,
+  show_databases: true,
+  show_tables: true,
+  show_tables_expanded: true,
   sniff_csv: true,
   temp_directory: true,
   test_all_types: true,
@@ -421,20 +425,24 @@ const BANNED_EXACT_FUNCTIONS: Readonly<Record<string, true>> = {
   which_secret: true,
 }
 
-const BANNED_FUNCTION_PATTERN = /^(?:read_|parquet_|duckdb_|pragma_|sqlite_|postgres_|mysql_|iceberg_|delta_|s3_|http_|aws_|azure_|gcs_)|_scan$/
-const FUNCTION_CALL_RE = /\b([a-z_][\w$]*)\s*\(/g
+const BANNED_FUNCTION_PATTERN = /^(?:read_|parquet_|duckdb_|pragma_|show_|sqlite_|postgres_|mysql_|iceberg_|delta_|s3_|http_|aws_|azure_|gcs_)|_scan$/
 
-function findDisallowedFunction(lower: string): string | null {
-  for (const match of lower.matchAll(FUNCTION_CALL_RE)) {
-    const fn = match[1]!
-    if (Object.hasOwn(BANNED_EXACT_FUNCTIONS, fn) || BANNED_FUNCTION_PATTERN.test(fn))
-      return fn
+function findDisallowedFunction(tokens: readonly SqlToken[]): string | null {
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    if (tok.kind !== 'word' && tok.kind !== 'quoted_ident')
+      continue
+    const next = tokens[i + 1]
+    if (!next || next.kind !== 'punct' || next.value !== '(')
+      continue
+    if (Object.hasOwn(BANNED_EXACT_FUNCTIONS, tok.value) || BANNED_FUNCTION_PATTERN.test(tok.value))
+      return tok.value
   }
   return null
 }
 
-// System catalog schemas and paren-free DuckDB metadata views that expose
-// secrets, databases, files, or internal schemas even without `(...)`.
+// System catalog schemas and paren-free DuckDB/PostgreSQL metadata views that
+// expose secrets, databases, files, or internal schemas even without `(...)`.
 const BANNED_SYSTEM_RELATIONS: Readonly<Record<string, true>> = {
   information_schema: true,
   pg_catalog: true,
@@ -444,93 +452,95 @@ const BANNED_SYSTEM_RELATIONS: Readonly<Record<string, true>> = {
   sqlite_temp_schema: true,
 }
 
-const SYSTEM_METADATA_IDENT_RE = /\b([a-z_][\w$]*)\b/g
 const SYSTEM_METADATA_PREFIX_RE = /^(?:duckdb|pragma)_[\w$]+$/
+const PG_SYSTEM_RELATION_RE = /^pg_[\w$]+$/
 
-function findDisallowedSystemRelation(lower: string): string | null {
-  for (const match of lower.matchAll(SYSTEM_METADATA_IDENT_RE)) {
-    const ident = match[1]!
-    if (Object.hasOwn(BANNED_SYSTEM_RELATIONS, ident) || SYSTEM_METADATA_PREFIX_RE.test(ident))
-      return ident
+function findDisallowedSystemRelation(tokens: readonly SqlToken[]): string | null {
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    if (tok.kind !== 'word' && tok.kind !== 'quoted_ident')
+      continue
+    if (Object.hasOwn(BANNED_SYSTEM_RELATIONS, tok.value) || SYSTEM_METADATA_PREFIX_RE.test(tok.value))
+      return tok.value
+    if (PG_SYSTEM_RELATION_RE.test(tok.value) && tableTokenInfo(tokens, i).isTable)
+      return tok.value
   }
   return null
 }
 
 // Statement-level DDL/DML/session/replacement-scan keywords that must never appear.
-const BANNED_KEYWORDS = [
-  'attach',
-  'detach',
-  'copy',
-  'create',
-  'drop',
-  'alter',
-  'insert',
-  'update',
-  'delete',
-  'set',
-  'reset',
-  'install',
-  'load',
-  'pragma',
-  'call',
-  'export',
-  'import',
-  'checkpoint',
-  'vacuum',
-  'analyze',
-  'pivot',
-  'unpivot',
-  'pivot_wider',
-  'pivot_longer',
-  'describe',
-  'summarize',
-  'show',
-] as const
-
-const PLACEHOLDER_OCCURRENCE = /\{\{([^{}]*)\}\}/g
+const BANNED_KEYWORDS: Readonly<Record<string, true>> = {
+  alter: true,
+  analyze: true,
+  attach: true,
+  call: true,
+  checkpoint: true,
+  copy: true,
+  create: true,
+  delete: true,
+  describe: true,
+  detach: true,
+  drop: true,
+  export: true,
+  import: true,
+  insert: true,
+  install: true,
+  load: true,
+  pivot: true,
+  pivot_longer: true,
+  pivot_wider: true,
+  pragma: true,
+  reset: true,
+  set: true,
+  show: true,
+  summarize: true,
+  unpivot: true,
+  update: true,
+  vacuum: true,
+}
 
 const ICU_DATE_NOTE = 'note CAST(now() AS DATE) does NOT work either (TIMESTAMP WITH TIME ZONE -> DATE is unimplemented); the cast must go via ::TIMESTAMP'
 
-const ICU_ONLY_FUNCTIONS: ReadonlyArray<readonly [name: string, hint: string]> = [
-  ['today', `use now()::TIMESTAMP::DATE instead; ${ICU_DATE_NOTE}`],
-  ['current_localtimestamp', 'use now()::TIMESTAMP instead (it is already UTC)'],
-  ['current_localtime', 'use now()::TIMESTAMP instead (it is already UTC)'],
-  ['make_timestamptz', 'there is no replacement; build a TIMESTAMP literal and keep it in UTC'],
-  ['timezone', 'there is no replacement; now() is already UTC, so cast with ::TIMESTAMP instead of converting'],
-]
+const ICU_ONLY_FUNCTIONS: Readonly<Record<string, string>> = {
+  current_localtime: 'use now()::TIMESTAMP instead (it is already UTC)',
+  current_localtimestamp: 'use now()::TIMESTAMP instead (it is already UTC)',
+  make_timestamptz: 'there is no replacement; build a TIMESTAMP literal and keep it in UTC',
+  timezone: 'there is no replacement; now() is already UTC, so cast with ::TIMESTAMP instead of converting',
+  today: `use now()::TIMESTAMP::DATE instead; ${ICU_DATE_NOTE}`,
+}
 
-const ICU_PREFIXED_FUNCTION = /\b(icu_\w+)\s*\(/
+const ICU_PREFIXED_IDENT = /^icu_\w+$/
 
-const ICU_TZ_OVERLOAD_FUNCTIONS = [
-  'date_trunc',
-  'datetrunc',
-  'date_part',
-  'datepart',
-  'date_diff',
-  'datediff',
-  'date_sub',
-  'datesub',
-  'date_add',
-  'dateadd',
-  'extract',
-  'age',
-  'last_day',
-  'monthname',
-  'dayname',
-  'time_bucket',
-  'epoch',
-  'year',
-  'month',
-  'day',
-  'hour',
-  'minute',
-  'second',
-  'quarter',
-  'week',
-  'dayofweek',
-  'dayofyear',
-  'weekofyear',
-] as const
+const ICU_TZ_OVERLOAD_FUNCTIONS: Readonly<Record<string, true>> = {
+  age: true,
+  date_add: true,
+  date_diff: true,
+  date_part: true,
+  date_sub: true,
+  date_trunc: true,
+  dateadd: true,
+  datediff: true,
+  datepart: true,
+  datesub: true,
+  datetrunc: true,
+  day: true,
+  dayname: true,
+  dayofweek: true,
+  dayofyear: true,
+  epoch: true,
+  extract: true,
+  hour: true,
+  last_day: true,
+  minute: true,
+  month: true,
+  monthname: true,
+  quarter: true,
+  second: true,
+  time_bucket: true,
+  week: true,
+  weekofyear: true,
+  year: true,
+}
 
 const TZ_SOURCE = /\b(?:now\s*\(\s*\)|get_current_timestamp\s*\(\s*\)|current_timestamp|to_timestamp\s*\([^()]*\))/
 const TZ_SOURCE_CAST = /\b(?:now\s*\(\s*\)|get_current_timestamp\s*\(\s*\)|current_timestamp|to_timestamp\s*\([^()]*\))\s*::\s*timestamp\b/g
@@ -686,98 +696,169 @@ function scanSqlSpans(sql: string, visit: SqlLexVisitor): void {
   }
 }
 
-interface CteScope {
-  name: string
+type SqlTokenKind = 'word' | 'quoted_ident' | 'string' | 'placeholder' | 'number' | 'punct'
+
+interface SqlToken {
+  kind: SqlTokenKind
+  /** Lowercased value for `word`/`quoted_ident`, raw inner name for `placeholder`, char for `punct`. */
+  value: string
+  /** Original-case identifier text (unquoted for `quoted_ident`), inner name for `placeholder`, or raw token slice. */
+  raw: string
   start: number
   end: number
 }
 
-function skipWhitespace(source: string, pos: number): number {
-  let i = pos
-  while (i < source.length && /\s/.test(source[i]!))
-    i++
-  return i
-}
-
-function findMatchingParen(source: string, openIndex: number): number {
-  let depth = 1
-  let i = openIndex + 1
-  while (i < source.length && depth > 0) {
-    if (source[i] === '(')
-      depth++
-    else if (source[i] === ')')
-      depth--
+function tokenizeGap(sql: string, from: number, to: number, out: SqlToken[]): void {
+  let i = from
+  while (i < to) {
+    const c = sql[i]!
+    if (/\s/.test(c)) {
+      i++
+      continue
+    }
+    if (c === '{' && i + 1 < to && sql[i + 1] === '{') {
+      let j = i + 2
+      while (j < to && sql[j] !== '{' && sql[j] !== '}')
+        j++
+      if (j + 1 < to && sql[j] === '}' && sql[j + 1] === '}') {
+        const inner = sql.slice(i + 2, j)
+        out.push({ kind: 'placeholder', value: inner, raw: inner, start: i, end: j + 2 })
+        i = j + 2
+        continue
+      }
+    }
+    if (SQL_IDENT_START_RE.test(c)) {
+      let j = i + 1
+      while (j < to && SQL_IDENT_CHAR_RE.test(sql[j]!))
+        j++
+      const raw = sql.slice(i, j)
+      out.push({ kind: 'word', value: raw.toLowerCase(), raw, start: i, end: j })
+      i = j
+      continue
+    }
+    if (c >= '0' && c <= '9') {
+      let j = i + 1
+      while (j < to && sql[j]! >= '0' && sql[j]! <= '9')
+        j++
+      const raw = sql.slice(i, j)
+      out.push({ kind: 'number', value: raw, raw, start: i, end: j })
+      i = j
+      continue
+    }
+    out.push({ kind: 'punct', value: c, raw: c, start: i, end: i + 1 })
     i++
   }
-  return i
-}
-
-function findEnclosingScopeEnd(source: string, startIndex: number): number {
-  let depth = 0
-  for (let i = startIndex; i < source.length; i++) {
-    if (source[i] === '(') {
-      depth++
-    }
-    else if (source[i] === ')') {
-      if (depth === 0)
-        return i
-      depth--
-    }
-  }
-  return source.length
 }
 
 /**
- * Parse every `WITH [RECURSIVE] cte AS (...)` definition in literal-masked or
- * token-scanned SQL. Each CTE is in scope strictly AFTER its own body closes
- * (`[bodyEnd, scopeEnd)`), so a self-named CTE body (`WITH pages AS (SELECT * FROM pages)`)
- * still resolves its inner reference to the underlying fact table.
+ * Tokenize SQL on top of `scanSqlSpans`, keeping comments omitted, string
+ * literals opaque, and double-quoted identifiers as dedicated `quoted_ident`
+ * tokens so their contents never leak into keyword, clause, or CTE scans.
  */
-function findCteScopes(source: string): CteScope[] {
+function tokenizeSql(sql: string): SqlToken[] {
+  const tokens: SqlToken[] = []
+  let last = 0
+  scanSqlSpans(sql, (kind, start, end, contentStart, contentEnd) => {
+    if (start > last)
+      tokenizeGap(sql, last, start, tokens)
+    if (kind === 'string') {
+      tokens.push({ kind: 'string', value: '', raw: '', start, end })
+    }
+    else if (kind === 'identifier') {
+      const raw = sql.slice(contentStart, contentEnd).replace(/""/g, '"')
+      tokens.push({ kind: 'quoted_ident', value: raw.toLowerCase(), raw, start, end })
+    }
+    last = end
+  })
+  if (last < sql.length)
+    tokenizeGap(sql, last, sql.length, tokens)
+  return tokens
+}
+
+interface CteScope {
+  name: string
+  startToken: number
+  endToken: number
+}
+
+function findMatchingParenToken(tokens: readonly SqlToken[], openIdx: number): number {
+  let depth = 1
+  let i = openIdx + 1
+  while (i < tokens.length && depth > 0) {
+    const tok = tokens[i]!
+    if (tok.kind === 'punct') {
+      if (tok.value === '(')
+        depth++
+      else if (tok.value === ')')
+        depth--
+    }
+    i++
+  }
+  return i
+}
+
+function findEnclosingScopeEndToken(tokens: readonly SqlToken[], startIdx: number): number {
+  let depth = 0
+  for (let i = startIdx; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    if (tok.kind === 'punct') {
+      if (tok.value === '(') {
+        depth++
+      }
+      else if (tok.value === ')') {
+        if (depth === 0)
+          return i
+        depth--
+      }
+    }
+  }
+  return tokens.length
+}
+
+/**
+ * Parse every `WITH [RECURSIVE] cte AS (...)` definition from `SqlToken[]`.
+ * Each CTE is in scope strictly AFTER its own body closes (`[bodyEnd, scopeEnd)`),
+ * so a self-named CTE body (`WITH pages AS (SELECT * FROM pages)`) still resolves
+ * its inner reference to the underlying fact table, and double-quoted strings like
+ * `"with"` or `"pages as (select 1)"` never create false CTEs.
+ */
+function findCteScopes(tokens: readonly SqlToken[]): CteScope[] {
   const scopes: CteScope[] = []
-  for (const withMatch of source.matchAll(/\bwith\b/gi)) {
-    const scopeEnd = findEnclosingScopeEnd(source, withMatch.index + withMatch[0].length)
-    let pos = skipWhitespace(source, withMatch.index + withMatch[0].length)
-    const recursiveMatch = /^recursive\b/i.exec(source.slice(pos))
-    if (recursiveMatch)
-      pos = skipWhitespace(source, pos + recursiveMatch[0].length)
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    if (tok.kind !== 'word' || tok.value !== 'with')
+      continue
+    const scopeEnd = findEnclosingScopeEndToken(tokens, i + 1)
+    let pos = i + 1
+    if (pos < scopeEnd && tokens[pos]!.kind === 'word' && tokens[pos]!.value === 'recursive')
+      pos++
 
     while (pos < scopeEnd) {
-      let name: string
-      if (source[pos] === '"') {
-        const quoted = /^"((?:""|[^"])+)"/.exec(source.slice(pos))
-        if (!quoted)
-          break
-        name = quoted[1]!.replace(/""/g, '"').toLowerCase()
-        pos = skipWhitespace(source, pos + quoted[0].length)
-      }
-      else {
-        const ident = /^([A-Z_\u0080-\uFFFF][\w$\u0080-\uFFFF]*)/i.exec(source.slice(pos))
-        if (!ident)
-          break
-        name = ident[1]!.toLowerCase()
-        pos = skipWhitespace(source, pos + ident[0].length)
-      }
-
-      if (source[pos] === '(')
-        pos = skipWhitespace(source, findMatchingParen(source, pos))
-
-      const asMatch = /^as\b/i.exec(source.slice(pos))
-      if (!asMatch)
+      const nameTok = tokens[pos]
+      if (!nameTok || (nameTok.kind !== 'word' && nameTok.kind !== 'quoted_ident'))
         break
-      pos = skipWhitespace(source, pos + asMatch[0].length)
+      const name = nameTok.value
+      pos++
 
-      const matMatch = /^(?:not\s+)?materialized\b/i.exec(source.slice(pos))
-      if (matMatch)
-        pos = skipWhitespace(source, pos + matMatch[0].length)
+      if (pos < scopeEnd && tokens[pos]!.kind === 'punct' && tokens[pos]!.value === '(')
+        pos = findMatchingParenToken(tokens, pos)
 
-      if (source[pos] !== '(')
+      if (pos >= scopeEnd || tokens[pos]!.kind !== 'word' || tokens[pos]!.value !== 'as')
         break
-      const bodyEnd = findMatchingParen(source, pos)
-      scopes.push({ name, start: bodyEnd, end: scopeEnd })
-      pos = skipWhitespace(source, bodyEnd)
-      if (source[pos] === ',')
-        pos = skipWhitespace(source, pos + 1)
+      pos++
+
+      if (pos < scopeEnd && tokens[pos]!.kind === 'word' && tokens[pos]!.value === 'not')
+        pos++
+      if (pos < scopeEnd && tokens[pos]!.kind === 'word' && tokens[pos]!.value === 'materialized')
+        pos++
+
+      if (pos >= scopeEnd || tokens[pos]!.kind !== 'punct' || tokens[pos]!.value !== '(')
+        break
+      const bodyEnd = findMatchingParenToken(tokens, pos)
+      scopes.push({ name, startToken: bodyEnd, endToken: scopeEnd })
+      pos = bodyEnd
+      if (pos < scopeEnd && tokens[pos]!.kind === 'punct' && tokens[pos]!.value === ',')
+        pos++
       else
         break
     }
@@ -785,48 +866,173 @@ function findCteScopes(source: string): CteScope[] {
   return scopes
 }
 
-function isShadowedByCte(scopes: readonly CteScope[], nameLower: string, index: number): boolean {
-  return scopes.some(scope => scope.name === nameLower && index >= scope.start && index < scope.end)
+function isShadowedByCte(scopes: readonly CteScope[], nameLower: string, tokenIndex: number): boolean {
+  return scopes.some(scope => scope.name === nameLower && tokenIndex >= scope.startToken && tokenIndex < scope.endToken)
 }
 
-const QUALIFIER_SUFFIX_RE = /(?:[^\s,()[\].]+\s*\.\s*){1,2}$/
-
-function tablePositionInfo(tokens: string, index: number): { isTable: boolean, qualified: boolean } {
-  const rawPreceding = tokens.slice(0, index).trimEnd()
-  const qualMatch = QUALIFIER_SUFFIX_RE.exec(rawPreceding)
-  const qualified = qualMatch !== null
-  const preceding = qualified ? rawPreceding.slice(0, qualMatch.index).trimEnd() : rawPreceding
-  if (/\b(?:from|join|table|pivot|unpivot|pivot_wider|pivot_longer)(?:\s+lateral)?$/i.test(preceding))
-    return { isTable: true, qualified }
-  const withoutLateral = preceding.replace(/\blateral$/i, '').trimEnd()
-  if (!withoutLateral.endsWith(','))
-    return { isTable: false, qualified }
-  const clause = nearestSameDepthClauseKeyword(tokens, withoutLateral.length - 1)
-  return { isTable: clause === 'FROM' || clause === 'JOIN', qualified }
+const TABLE_LEAD_KEYWORDS: Readonly<Record<string, true>> = {
+  from: true,
+  join: true,
+  pivot: true,
+  pivot_longer: true,
+  pivot_wider: true,
+  table: true,
+  unpivot: true,
 }
 
-function denotesTable(tokens: string, index: number): boolean {
-  return tablePositionInfo(tokens, index).isTable
+const STRING_SOURCE_EXTRA_LEAD_KEYWORDS: Readonly<Record<string, true>> = {
+  describe: true,
+  summarize: true,
 }
 
-type StripMode = 'drop-identifiers' | 'keep-identifiers' | 'mark-strings'
+const TABLE_LIST_STOP_KEYWORDS: Readonly<Record<string, true>> = {
+  EXCEPT: true,
+  FROM: true,
+  GROUP: true,
+  HAVING: true,
+  INTERSECT: true,
+  INTO: true,
+  JOIN: true,
+  LIMIT: true,
+  OFFSET: true,
+  ORDER: true,
+  QUALIFY: true,
+  RETURNING: true,
+  SELECT: true,
+  SET: true,
+  UNION: true,
+  VALUES: true,
+  WHERE: true,
+  WINDOW: true,
+  WITH: true,
+}
+
+function isCommaInTableList(
+  tokens: readonly SqlToken[],
+  commaIdx: number,
+  includeDescribeSummarize = false,
+): boolean {
+  let parenDepth = 0
+  let bracketDepth = 0
+  for (let i = commaIdx - 1; i >= 0; i--) {
+    const tok = tokens[i]!
+    if (tok.kind === 'punct') {
+      if (tok.value === ')') {
+        parenDepth++
+        continue
+      }
+      if (tok.value === '(') {
+        if (parenDepth === 0)
+          return tableLeadInfo(tokens, i - 1, includeDescribeSummarize).isTable
+        parenDepth--
+        continue
+      }
+      if (tok.value === ']') {
+        bracketDepth++
+        continue
+      }
+      if (tok.value === '[') {
+        if (bracketDepth === 0)
+          return false
+        bracketDepth--
+        continue
+      }
+      continue
+    }
+    if (parenDepth === 0 && bracketDepth === 0 && tok.kind === 'word') {
+      const upper = tok.value.toUpperCase()
+      if (Object.hasOwn(TABLE_LIST_STOP_KEYWORDS, upper))
+        return upper === 'FROM' || upper === 'JOIN'
+    }
+  }
+  return false
+}
+
+function tableLeadInfo(
+  tokens: readonly SqlToken[],
+  beforeIdx: number,
+  includeDescribeSummarize = false,
+): { isTable: boolean, leadKeyword: string | null, leadTokenIdx: number } {
+  let p = beforeIdx
+  while (p >= 0) {
+    const tok = tokens[p]!
+    if (tok.kind === 'punct' && tok.value === '(') {
+      p--
+      continue
+    }
+    if (tok.kind === 'word' && tok.value === 'lateral') {
+      p--
+      continue
+    }
+    break
+  }
+  if (p < 0)
+    return { isTable: false, leadKeyword: null, leadTokenIdx: -1 }
+  const lead = tokens[p]!
+  if (lead.kind === 'word') {
+    if (
+      Object.hasOwn(TABLE_LEAD_KEYWORDS, lead.value)
+      || (includeDescribeSummarize && Object.hasOwn(STRING_SOURCE_EXTRA_LEAD_KEYWORDS, lead.value))
+    ) {
+      return { isTable: true, leadKeyword: lead.value, leadTokenIdx: p }
+    }
+    return { isTable: false, leadKeyword: null, leadTokenIdx: -1 }
+  }
+  if (lead.kind === 'punct' && lead.value === ',') {
+    return isCommaInTableList(tokens, p, includeDescribeSummarize)
+      ? { isTable: true, leadKeyword: ',', leadTokenIdx: p }
+      : { isTable: false, leadKeyword: null, leadTokenIdx: -1 }
+  }
+  return { isTable: false, leadKeyword: null, leadTokenIdx: -1 }
+}
+
+function tableTokenInfo(
+  tokens: readonly SqlToken[],
+  idx: number,
+  includeDescribeSummarize = false,
+): { isTable: boolean, qualified: boolean, firstTokenIdx: number, leadKeyword: string | null, leadTokenIdx: number } {
+  const tok = tokens[idx]!
+  const next = tokens[idx + 1]
+  if (tok.kind !== 'string' && next && next.kind === 'punct' && (next.value === '.' || next.value === '('))
+    return { isTable: false, qualified: false, firstTokenIdx: idx, leadKeyword: null, leadTokenIdx: -1 }
+
+  let firstTokenIdx = idx
+  let qualified = false
+  if (tok.kind === 'word' || tok.kind === 'quoted_ident') {
+    let qualCount = 0
+    while (
+      qualCount < 2
+      && firstTokenIdx >= 2
+      && tokens[firstTokenIdx - 1]!.kind === 'punct'
+      && tokens[firstTokenIdx - 1]!.value === '.'
+      && (tokens[firstTokenIdx - 2]!.kind === 'word' || tokens[firstTokenIdx - 2]!.kind === 'quoted_ident')
+    ) {
+      firstTokenIdx -= 2
+      qualCount++
+      qualified = true
+    }
+  }
+  const lead = tableLeadInfo(tokens, firstTokenIdx - 1, includeDescribeSummarize)
+  return {
+    isTable: lead.isTable,
+    qualified,
+    firstTokenIdx,
+    leadKeyword: lead.leadKeyword,
+    leadTokenIdx: lead.leadTokenIdx,
+  }
+}
+
+type StripMode = 'drop-identifiers' | 'keep-identifiers'
 
 function stripSql(sql: string, mode: StripMode): string {
   let out = ''
   let last = 0
   scanSqlSpans(sql, (kind, start, end, contentStart, contentEnd) => {
     out += sql.slice(last, start)
-    if (kind === 'string') {
-      out += mode === 'mark-strings' ? ' __SQL_STRING__ ' : ' '
-    }
-    else if (kind === 'identifier') {
-      out += mode === 'keep-identifiers'
-        ? ` ${sql.slice(contentStart, contentEnd).replace(/""/g, '"')} `
-        : ' '
-    }
-    else {
+    if (kind === 'identifier' && mode === 'keep-identifiers')
+      out += ` ${sql.slice(contentStart, contentEnd).replace(/""/g, '"')} `
+    else
       out += ' '
-    }
     last = end
   })
   return out + sql.slice(last)
@@ -840,18 +1046,25 @@ export function tokenScanSql(sql: string): string {
   return stripSql(sql, 'keep-identifiers')
 }
 
-function stringSourceScanSql(sql: string): string {
-  return stripSql(sql, 'mark-strings')
-}
-
 export function namedSqlRelations<Table extends string>(sql: string, candidates: readonly Table[]): Table[] {
-  const tokens = tokenScanSql(sql).toLowerCase()
+  const tokens = tokenizeSql(sql)
   const ctes = findCteScopes(tokens)
-  return candidates.filter(table => [...tokens.matchAll(new RegExp(`\\b${table}\\b`, 'g'))]
-    .some((match) => {
-      const pos = tablePositionInfo(tokens, match.index)
-      return pos.isTable && (pos.qualified || !isShadowedByCte(ctes, table.toLowerCase(), match.index))
-    }))
+  const candidateByLower = new Map<string, Table>()
+  for (const table of candidates)
+    candidateByLower.set(table.toLowerCase(), table)
+  const found = new Set<Table>()
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    if (tok.kind !== 'word' && tok.kind !== 'quoted_ident')
+      continue
+    const matched = candidateByLower.get(tok.value)
+    if (matched === undefined || found.has(matched))
+      continue
+    const pos = tableTokenInfo(tokens, i)
+    if (pos.isTable && (pos.qualified || !isShadowedByCte(ctes, tok.value, i)))
+      found.add(matched)
+  }
+  return candidates.filter(table => found.has(table))
 }
 
 function maskCastTimestamps(lower: string): string {
@@ -860,53 +1073,47 @@ function maskCastTimestamps(lower: string): string {
     .replace(TZ_SOURCE_CAST, ' __tzcast__ ')
 }
 
-function callArgumentLists(lower: string, name: string): string[] {
-  const out: string[] = []
-  for (const match of lower.matchAll(new RegExp(`\\b${name}\\s*\\(`, 'g'))) {
-    const start = match.index + match[0].length
-    let depth = 1
-    let i = start
-    while (i < lower.length && depth > 0) {
-      if (lower[i] === '(')
-        depth++
-      else if (lower[i] === ')')
-        depth--
-      i++
-    }
-    out.push(lower.slice(start, depth === 0 ? i - 1 : lower.length))
-  }
-  return out
-}
-
-function assertNoIcuOnlyDateFunctions(lower: string, keywordLower: string): SqlGuardResult | null {
+function assertNoIcuOnlyDateFunctions(tokens: readonly SqlToken[], maskedLower: string): SqlGuardResult | null {
   const unavailable = (subject: string, hint: string): SqlGuardResult => ({
     ok: false,
     reason: `${subject} is unavailable on this endpoint: it lives in DuckDB's icu extension, which this build cannot load; ${hint}`,
   })
 
-  for (const [fn, hint] of ICU_ONLY_FUNCTIONS) {
-    if (new RegExp(`\\b${fn}\\s*\\(`).test(lower))
-      return unavailable(`${fn}()`, hint)
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    const next = tokens[i + 1]
+    if ((tok.kind === 'word' || tok.kind === 'quoted_ident') && next && next.kind === 'punct' && next.value === '(') {
+      if (Object.hasOwn(ICU_ONLY_FUNCTIONS, tok.value))
+        return unavailable(`${tok.value}()`, ICU_ONLY_FUNCTIONS[tok.value]!)
+      if (ICU_PREFIXED_IDENT.test(tok.value))
+        return unavailable(`${tok.value}()`, 'there is no replacement; icu collation and calendar helpers are not available here')
+    }
+    if (tok.kind === 'word' && tok.value === 'current_date') {
+      const prev = tokens[i - 1]
+      if (prev && ((prev.kind === 'word' && prev.value === 'as') || (prev.kind === 'punct' && prev.value === '.')))
+        continue
+      return unavailable('current_date', `use now()::TIMESTAMP::DATE instead; ${ICU_DATE_NOTE}`)
+    }
   }
-  const prefixed = ICU_PREFIXED_FUNCTION.exec(lower)
-  if (prefixed)
-    return unavailable(`${prefixed[1]}()`, 'there is no replacement; icu collation and calendar helpers are not available here')
 
-  for (const match of keywordLower.matchAll(/\bcurrent_date\b/g)) {
-    const preceding = keywordLower.slice(0, match.index).trimEnd()
-    if (/\bas$/.test(preceding) || preceding.endsWith('.'))
+  const masked = maskCastTimestamps(maskedLower)
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    const next = tokens[i + 1]
+    if ((tok.kind !== 'word' && tok.kind !== 'quoted_ident') || !next || next.kind !== 'punct' || next.value !== '(')
       continue
-    return unavailable('current_date', `use now()::TIMESTAMP::DATE instead; ${ICU_DATE_NOTE}`)
-  }
-
-  const masked = maskCastTimestamps(lower)
-  for (const fn of ICU_TZ_OVERLOAD_FUNCTIONS) {
-    for (const args of callArgumentLists(masked, fn)) {
-      if (TZ_SOURCE.test(args)) {
-        return {
-          ok: false,
-          reason: `${fn}() has no TIMESTAMP WITH TIME ZONE overload on this endpoint: that overload lives in DuckDB's icu extension, which this build cannot load. Cast the argument first, e.g. ${fn}(..., now()::TIMESTAMP). ${ICU_DATE_NOTE}`,
-        }
+    if (!Object.hasOwn(ICU_TZ_OVERLOAD_FUNCTIONS, tok.value))
+      continue
+    const closeAfter = findMatchingParenToken(tokens, i + 1)
+    const argsStart = next.end
+    const argsEnd = closeAfter > i + 1 && tokens[closeAfter - 1]?.kind === 'punct' && tokens[closeAfter - 1]?.value === ')'
+      ? tokens[closeAfter - 1]!.start
+      : maskedLower.length
+    const args = maskCastTimestamps(maskedLower.slice(argsStart, argsEnd))
+    if (TZ_SOURCE.test(args)) {
+      return {
+        ok: false,
+        reason: `${tok.value}() has no TIMESTAMP WITH TIME ZONE overload on this endpoint: that overload lives in DuckDB's icu extension, which this build cannot load. Cast the argument first, e.g. ${tok.value}(..., now()::TIMESTAMP). ${ICU_DATE_NOTE}`,
       }
     }
   }
@@ -916,7 +1123,7 @@ function assertNoIcuOnlyDateFunctions(lower: string, keywordLower: string): SqlG
       reason: `INTERVAL arithmetic on now() / current_timestamp is unavailable on this endpoint: the TIMESTAMP WITH TIME ZONE +/- INTERVAL operator lives in DuckDB's icu extension, which this build cannot load. Cast first, e.g. now()::TIMESTAMP - INTERVAL 28 DAY, or now()::TIMESTAMP::DATE - INTERVAL 28 DAY for a date. ${ICU_DATE_NOTE}`,
     }
   }
-  if (AT_TIME_ZONE.test(keywordLower))
+  if (AT_TIME_ZONE.test(maskedLower))
     return unavailable('AT TIME ZONE', 'now() is already UTC, so cast with ::TIMESTAMP instead of converting')
 
   return null
@@ -934,45 +1141,44 @@ export function assertSafeSql(sql: string, options: AssertSafeSqlOptions = {}): 
   if (typeof sql !== 'string' || !sql.trim())
     return { ok: false, reason: 'empty query' }
 
-  const naked = stripLiteralsAndComments(sql).trim()
-  if (!naked)
+  const tokens = tokenizeSql(sql)
+  if (tokens.length === 0)
     return { ok: false, reason: 'empty query' }
 
-  if (/;\s*\S/.test(naked))
-    return { ok: false, reason: 'only a single statement is allowed' }
+  for (let i = 0; i < tokens.length - 1; i++) {
+    const tok = tokens[i]!
+    if (tok.kind === 'punct' && tok.value === ';')
+      return { ok: false, reason: 'only a single statement is allowed' }
+  }
 
-  if (!/^(?:select|with)\b/i.test(naked))
+  const first = tokens[0]!
+  if (first.kind !== 'word' || (first.value !== 'select' && first.value !== 'with'))
     return { ok: false, reason: 'only SELECT / WITH queries are allowed' }
 
-  const lower = tokenScanSql(sql).toLowerCase()
-  const keywordLower = naked.toLowerCase()
-  const stringSourceLower = stringSourceScanSql(sql).toLowerCase()
-
-  const disallowedFn = findDisallowedFunction(lower)
+  const disallowedFn = findDisallowedFunction(tokens)
   if (disallowedFn)
     return { ok: false, reason: `disallowed function: ${disallowedFn}()` }
 
-  if (/\b(?:from|join|table|pivot|unpivot|pivot_wider|pivot_longer|describe|summarize)\s+(?:lateral\s+)?(?:\(\s*)*__sql_string__\b/.test(stringSourceLower))
-    return { ok: false, reason: 'disallowed string literal table source' }
-
-  for (const match of stringSourceLower.matchAll(/\b__sql_string__\b/g)) {
-    if (denotesTable(stringSourceLower, match.index))
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i]!.kind === 'string' && tableTokenInfo(tokens, i, true).isTable)
       return { ok: false, reason: 'disallowed string literal table source' }
   }
 
-  const disallowedSystem = findDisallowedSystemRelation(lower)
+  const disallowedSystem = findDisallowedSystemRelation(tokens)
   if (disallowedSystem)
     return { ok: false, reason: `disallowed system relation: ${disallowedSystem}` }
 
-  for (const kw of BANNED_KEYWORDS) {
-    if (new RegExp(`\\b${kw}\\b`).test(keywordLower))
-      return { ok: false, reason: `disallowed keyword: ${kw}` }
+  for (const tok of tokens) {
+    if (tok.kind === 'word' && Object.hasOwn(BANNED_KEYWORDS, tok.value))
+      return { ok: false, reason: `disallowed keyword: ${tok.value}` }
   }
 
   const factTables = options.factTables ?? ALL_SQL_TABLE_NAMES
 
-  for (const match of sql.matchAll(PLACEHOLDER_OCCURRENCE)) {
-    const name = match[1] ?? ''
+  for (const tok of tokens) {
+    if (tok.kind !== 'placeholder')
+      continue
+    const name = tok.raw
     if (name === 'TABLE')
       continue
     const table = name.startsWith('TABLE_') ? name.slice('TABLE_'.length) : null
@@ -985,27 +1191,34 @@ export function assertSafeSql(sql: string, options: AssertSafeSqlOptions = {}): 
   }
 
   if (options.boundTables !== undefined) {
-    const bound = options.boundTables
-    const ctes = findCteScopes(lower)
+    const bound = new Set(options.boundTables.map(name => name.toLowerCase()))
+    const unboundFacts = new Set<string>()
     for (const table of factTables) {
-      if (bound.includes(table))
+      const lowerTable = table.toLowerCase()
+      if (!bound.has(lowerTable))
+        unboundFacts.add(lowerTable)
+    }
+    const ctes = findCteScopes(tokens)
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i]!
+      if (tok.kind !== 'word' && tok.kind !== 'quoted_ident')
         continue
-      for (const match of lower.matchAll(new RegExp(`\\b${table}\\b`, 'g'))) {
-        const pos = tablePositionInfo(lower, match.index)
-        if (!pos.isTable)
-          continue
-        if (!pos.qualified && isShadowedByCte(ctes, table, match.index))
-          continue
-        return {
-          ok: false,
-          reason: `bare table name '${table}' is not bound on this endpoint: reference fact tables via {{TABLE_${table}}} placeholders`,
-        }
+      if (!unboundFacts.has(tok.value))
+        continue
+      const pos = tableTokenInfo(tokens, i)
+      if (!pos.isTable)
+        continue
+      if (!pos.qualified && isShadowedByCte(ctes, tok.value, i))
+        continue
+      return {
+        ok: false,
+        reason: `bare table name '${tok.value}' is not bound on this endpoint: reference fact tables via {{TABLE_${tok.value}}} placeholders`,
       }
     }
   }
 
   if (!options.allowIcuFunctions) {
-    const icuVerdict = assertNoIcuOnlyDateFunctions(lower, keywordLower)
+    const icuVerdict = assertNoIcuOnlyDateFunctions(tokens, maskSqlLiterals(sql).toLowerCase())
     if (icuVerdict)
       return icuVerdict
   }
@@ -1023,8 +1236,9 @@ function globalRe(re: RegExp): RegExp {
 
 /**
  * Blank the contents of single-quoted / `E'...'` string literals, dollar-quoted
- * blocks, and `--` / nested block comments while preserving every offset and
- * length. Double-quoted identifiers remain intact so table rewrites still see them.
+ * blocks, double-quoted identifiers, and `--` / nested block comments while
+ * preserving every offset, newline, and length so keyword, clause, and dialect
+ * scans never match inside literals or quoted identifiers.
  */
 export function maskSqlLiterals(sql: string): string {
   const out = sql.split('')
@@ -1035,9 +1249,7 @@ export function maskSqlLiterals(sql: string): string {
     }
   }
   scanSqlSpans(sql, (kind, start, end, contentStart, contentEnd) => {
-    if (kind === 'identifier')
-      return
-    if (kind === 'string')
+    if (kind === 'string' || kind === 'identifier')
       blank(contentStart, contentEnd)
     else
       blank(start, end)
@@ -1073,32 +1285,39 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+let tableReNames: WeakMap<RegExp, ReadonlySet<string>> | undefined
+
 /**
  * Build the table-reference rewrite regex for a given set of logical table names.
  * Matches bare, quoted, or catalog/schema-qualified names (1 to 3 parts) and
  * `{{TABLE_<name>}}` placeholders after `FROM`, `JOIN`, `TABLE`, `PIVOT`,
- * `UNPIVOT`, optional `LATERAL`, or a continuing comma.
+ * `UNPIVOT`, optional `LATERAL`, opening parentheses, or a continuing comma.
  */
 export function buildTableRe(names: readonly string[]): RegExp {
+  tableReNames ??= new WeakMap()
   if (names.length === 0) {
     // eslint-disable-next-line regexp/no-empty-lookarounds-assertion -- empty table list intentionally matches nothing
-    return /(?!)/g
+    const empty = /(?!)/g
+    tableReNames.set(empty, new Set())
+    return empty
   }
   const alternatives = [...names]
     .sort((a, b) => b.length - a.length)
     .map(escapeRegExp)
     .join('|')
   const qualifier = '(?:(?:"[^"]+"|[A-Za-z_][\\w$]*)\\s*\\.\\s*){1,2}'
-  return new RegExp(`(\\b(?:FROM|JOIN|TABLE|PIVOT|UNPIVOT|PIVOT_WIDER|PIVOT_LONGER)\\s+(?:LATERAL\\s+)?|,\\s*(?:LATERAL\\s+)?)(${qualifier})?(?:"?(${alternatives})"?|\\{\\{TABLE_(${alternatives})\\}\\})(?=[\\s,;)]|$)`, 'gi')
+  const parenOrLateral = '(?:(?:\\(|\\bLATERAL\\b)\\s*)*'
+  const re = new RegExp(`(\\b(?:FROM|JOIN|TABLE|PIVOT|UNPIVOT|PIVOT_WIDER|PIVOT_LONGER)(?:\\s+${parenOrLateral}|\\s*\\(\\s*${parenOrLateral})|,\\s*${parenOrLateral})(${qualifier})?(?:"?(${alternatives})"?|\\{\\{TABLE_(${alternatives})\\}\\})(?=[\\s,;)]|$)`, 'gi')
+  tableReNames.set(re, new Set(names.map(name => name.toLowerCase())))
+  return re
 }
 
 interface TableRefHit {
   name: string
-  index: number
-  length: number
-  lead: string
+  replaceStart: number
+  replaceEnd: number
+  prefix: string
   aliased: boolean
-  qualified: boolean
 }
 
 const NON_ALIAS_KEYWORDS: Readonly<Record<string, true>> = {
@@ -1202,6 +1421,21 @@ const NON_ALIAS_KEYWORDS: Readonly<Record<string, true>> = {
   WITH: true,
 }
 
+function isAliasedAfterToken(tokens: readonly SqlToken[], tableTokenIdx: number): boolean {
+  const next = tokens[tableTokenIdx + 1]
+  if (!next)
+    return false
+  if (next.kind === 'quoted_ident')
+    return true
+  if (next.kind !== 'word')
+    return false
+  if (next.value === 'as') {
+    const afterAs = tokens[tableTokenIdx + 2]
+    return afterAs !== undefined && (afterAs.kind === 'word' || afterAs.kind === 'quoted_ident')
+  }
+  return !Object.hasOwn(NON_ALIAS_KEYWORDS, next.value.toUpperCase())
+}
+
 function aliasAfter(masked: string, from: number): { aliased: boolean, end: number } {
   const rest = masked.slice(from)
   const m = /^\s+("?)([A-Z_$][\w$]*)\1/i.exec(rest)
@@ -1215,28 +1449,6 @@ function aliasAfter(masked: string, from: number): { aliased: boolean, end: numb
     return { aliased: true, end: from + m[0].length }
   const named = /^\s+("?)[A-Z_$][\w$]*\1/i.exec(rest.slice(m[0].length))
   return { aliased: true, end: from + m[0].length + (named?.[0].length ?? 0) }
-}
-
-const TABLE_LIST_STOP_KEYWORDS: Readonly<Record<string, true>> = {
-  EXCEPT: true,
-  FROM: true,
-  GROUP: true,
-  HAVING: true,
-  INTERSECT: true,
-  INTO: true,
-  JOIN: true,
-  LIMIT: true,
-  OFFSET: true,
-  ORDER: true,
-  QUALIFY: true,
-  RETURNING: true,
-  SELECT: true,
-  SET: true,
-  UNION: true,
-  VALUES: true,
-  WHERE: true,
-  WINDOW: true,
-  WITH: true,
 }
 
 function nearestSameDepthClauseKeyword(masked: string, index: number): string | null {
@@ -1284,11 +1496,75 @@ function nearestSameDepthClauseKeyword(masked: string, index: number): string | 
   return null
 }
 
-function scanTableRefs(masked: string, tableRe: RegExp): TableRefHit[] {
+function scanTableRefsFromTokens(sql: string, names: ReadonlySet<string>): TableRefHit[] {
+  if (names.size === 0)
+    return []
+  const tokens = tokenizeSql(sql)
+  const ctes = findCteScopes(tokens)
+  const hits: TableRefHit[] = []
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    let name: string
+    let isPlaceholder = false
+    if (tok.kind === 'placeholder') {
+      if (!tok.raw.startsWith('TABLE_'))
+        continue
+      name = tok.raw.slice('TABLE_'.length)
+      if (!names.has(name.toLowerCase()))
+        continue
+      isPlaceholder = true
+    }
+    else if (tok.kind === 'word' || tok.kind === 'quoted_ident') {
+      if (!names.has(tok.value))
+        continue
+      name = tok.raw
+    }
+    else {
+      continue
+    }
+
+    const pos = tableTokenInfo(tokens, i)
+    if (!pos.isTable)
+      continue
+    if (!pos.qualified && !isPlaceholder && isShadowedByCte(ctes, name.toLowerCase(), i))
+      continue
+
+    const aliased = isAliasedAfterToken(tokens, i)
+    if (pos.leadKeyword === 'table' && pos.leadTokenIdx >= 0) {
+      const leadTok = tokens[pos.leadTokenIdx]!
+      const between = sql.slice(leadTok.end, tokens[pos.firstTokenIdx]!.start)
+      hits.push({
+        name,
+        replaceStart: leadTok.start,
+        replaceEnd: tok.end,
+        prefix: `SELECT * FROM${between}`,
+        aliased,
+      })
+    }
+    else {
+      hits.push({
+        name,
+        replaceStart: tokens[pos.firstTokenIdx]!.start,
+        replaceEnd: tok.end,
+        prefix: '',
+        aliased,
+      })
+    }
+  }
+  return hits
+}
+
+function scanTableRefs(sql: string, tableRe: RegExp): TableRefHit[] {
+  const registeredNames = tableReNames?.get(tableRe)
+  if (registeredNames !== undefined)
+    return scanTableRefsFromTokens(sql, registeredNames)
+
+  const masked = maskSqlLiterals(sql)
+  const tokens = tokenizeSql(sql)
+  const ctes = findCteScopes(tokens)
   const scan = globalRe(tableRe)
   scan.lastIndex = 0
   const hits: TableRefHit[] = []
-  const ctes = findCteScopes(masked)
   let itemEnd = -1
   for (let m = scan.exec(masked); m; m = scan.exec(masked)) {
     const lead = m[1]!
@@ -1305,9 +1581,11 @@ function scanTableRefs(masked: string, tableRe: RegExp): TableRefHit[] {
     const isPlaceholder = m[4] !== undefined
     const alias = aliasAfter(masked, m.index + m[0].length)
     itemEnd = alias.end
-    if (!qualified && !isPlaceholder && isShadowedByCte(ctes, name.toLowerCase(), m.index))
+    const tokIdx = tokens.findIndex(tok => tok.start >= m.index && tok.end <= m.index + m[0].length && tok.value === name.toLowerCase())
+    if (!qualified && !isPlaceholder && tokIdx >= 0 && isShadowedByCte(ctes, name.toLowerCase(), tokIdx))
       continue
-    hits.push({ name, index: m.index, length: m[0].length, lead, aliased: alias.aliased, qualified })
+    const prefix = /^table\s+/i.test(lead) ? lead.replace(/^table\s+/i, 'SELECT * FROM ') : lead
+    hits.push({ name, replaceStart: m.index, replaceEnd: m.index + m[0].length, prefix, aliased: alias.aliased })
   }
   return hits
 }
@@ -1315,7 +1593,7 @@ function scanTableRefs(masked: string, tableRe: RegExp): TableRefHit[] {
 /** Tables a query references, lowercased, in first-seen order. */
 export function findTableRefs(sql: string, tableRe: RegExp): string[] {
   const out = new Set<string>()
-  for (const hit of scanTableRefs(maskSqlLiterals(sql), tableRe))
+  for (const hit of scanTableRefs(sql, tableRe))
     out.add(hit.name.toLowerCase())
   return [...out]
 }
@@ -1335,16 +1613,15 @@ export function rewriteTableRefs(
   const referenced = new Set<string>()
   let out = ''
   let last = 0
-  for (const hit of scanTableRefs(maskSqlLiterals(sql), tableRe)) {
+  for (const hit of scanTableRefs(sql, tableRe)) {
     const lower = hit.name.toLowerCase()
     referenced.add(lower)
     const view = `"${viewFor(lower)}"`
     const period = periodFor?.(lower)
     const source = period ? `(SELECT * FROM ${view} WHERE date BETWEEN DATE '${period.start}' AND DATE '${period.end}')` : view
-    const lead = /^table\s+/i.test(hit.lead) ? hit.lead.replace(/^table\s+/i, 'SELECT * FROM ') : hit.lead
-    const relation = `${lead}${source}`
-    out += sql.slice(last, hit.index) + (hit.aliased ? relation : `${relation} AS "${hit.name}"`)
-    last = hit.index + hit.length
+    const relation = `${hit.prefix}${source}`
+    out += sql.slice(last, hit.replaceStart) + (hit.aliased ? relation : `${relation} AS "${hit.name}"`)
+    last = hit.replaceEnd
   }
   return { sql: out + sql.slice(last), referenced }
 }

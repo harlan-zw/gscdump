@@ -9,7 +9,7 @@ import type { TableSource } from './table-sources'
 import { DuckDBInstance, DuckDBTypeId } from '@duckdb/node-api'
 import { attachParquetIndex } from '@gscdump/engine/node'
 import { SCHEMAS } from '@gscdump/engine/schema'
-import { buildTableRe, findTableRefs, GSC_POSITION_MACRO_SQL, maskSqlLiterals } from 'gscdump/sql'
+import { buildTableRe, findTableRefs, GSC_POSITION_MACRO_SQL } from 'gscdump/sql'
 import { allTables } from './local-store'
 import { readSiteMap } from './store-sites'
 import { exportColumns, groupTableSources } from './table-sources'
@@ -62,49 +62,12 @@ export interface SqlViews {
   close: () => void
 }
 
-const CTE_DEF_RE = /\b([a-z_][\w$]*)(?:\s*\([^)]*\))?\s+as\s+(?:not\s+)?(?:materialized\s+)?\(/gi
-
-/**
- * Extract CTE definitions and their parenthesized body spans from literal-masked SQL.
- * Used so `referencedTables` does not mistake a caller's CTE named `dates` or `pages`
- * for the Store table of the same name unless the CTE body itself reads that Store table.
- */
-function cteBodyByName(masked: string): Map<string, string> {
-  const bodies = new Map<string, string>()
-  CTE_DEF_RE.lastIndex = 0
-  for (let m = CTE_DEF_RE.exec(masked); m; m = CTE_DEF_RE.exec(masked)) {
-    const name = m[1]!.toLowerCase()
-    const bodyStart = m.index + m[0].length
-    let depth = 1
-    let i = bodyStart
-    while (i < masked.length && depth > 0) {
-      if (masked[i] === '(')
-        depth++
-      else if (masked[i] === ')')
-        depth--
-      i++
-    }
-    bodies.set(name, masked.slice(bodyStart, depth === 0 ? i - 1 : masked.length))
-  }
-  return bodies
-}
-
 /** The Store tables of `tables` that a query actually reads in FROM/JOIN position, excluding shadowed CTEs. */
 export function referencedTables(sql: string, tables: readonly TableName[]): TableName[] {
   if (tables.length === 0)
     return []
-  const masked = maskSqlLiterals(sql)
-  const tableRe = buildTableRe(tables)
-  const refs = new Set(findTableRefs(masked, tableRe))
-  const ctes = cteBodyByName(masked)
-  return tables.filter((table) => {
-    if (!refs.has(table))
-      return false
-    const cteBody = ctes.get(table)
-    if (cteBody === undefined)
-      return true
-    return findTableRefs(cteBody, buildTableRe([table])).includes(table)
-  })
+  const refs = new Set(findTableRefs(sql, buildTableRe(tables)))
+  return tables.filter(table => refs.has(table))
 }
 
 /**

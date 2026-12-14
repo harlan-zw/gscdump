@@ -76,9 +76,27 @@ describe('@gscdump/contracts/sql', () => {
       ['force_checkpoint call', 'SELECT force_checkpoint()', 'disallowed function: force_checkpoint()'],
       ['s3_* prefix call', 'SELECT s3_list(\'s3://bucket/\')', 'disallowed function: s3_list()'],
       ['aws_* prefix call', 'SELECT aws_secret()', 'disallowed function: aws_secret()'],
+      ['show_tables call', 'SELECT * FROM show_tables()', 'disallowed function: show_tables()'],
+      ['show_databases call', 'SELECT * FROM show_databases()', 'disallowed function: show_databases()'],
+      ['show_tables_expanded call', 'SELECT * FROM show_tables_expanded()', 'disallowed function: show_tables_expanded()'],
+      ['pg_views catalog view', 'SELECT * FROM pg_views', 'disallowed system relation: pg_views'],
+      ['quoted pg_views catalog view', 'SELECT * FROM "pg_views"', 'disallowed system relation: pg_views'],
+      ['schema-qualified pg_settings catalog view', 'SELECT * FROM main.pg_settings', 'disallowed system relation: pg_settings'],
+      ['pg_tables catalog view', 'SELECT * FROM pg_tables', 'disallowed system relation: pg_tables'],
+      ['pg_class catalog view', 'SELECT * FROM pg_class', 'disallowed system relation: pg_class'],
+      ['pg_namespace catalog view', 'SELECT * FROM pg_namespace', 'disallowed system relation: pg_namespace'],
+      ['pg_attribute catalog view', 'SELECT * FROM pg_attribute', 'disallowed system relation: pg_attribute'],
+      ['pg_proc catalog view', 'SELECT * FROM pg_proc', 'disallowed system relation: pg_proc'],
+      ['quoted duckdb_secrets view', 'SELECT * FROM "duckdb_secrets"', 'disallowed system relation: duckdb_secrets'],
       ['string literal FROM scan', 'SELECT * FROM \'s3://bucket/other.parquet\'', 'disallowed string literal table source'],
       ['string literal JOIN scan', 'SELECT * FROM pages JOIN \'other.parquet\' ON true', 'disallowed string literal table source'],
       ['string literal comma FROM scan', 'SELECT * FROM pages, \'other.parquet\'', 'disallowed string literal table source'],
+      ['string literal comma after subquery', 'SELECT * FROM (SELECT 1) a, \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['parenthesized string literal comma after subquery', 'SELECT * FROM (SELECT 1) a, (\'/etc/passwd\')', 'disallowed string literal table source'],
+      ['LATERAL string literal comma after subquery', 'SELECT * FROM (SELECT 1) a, LATERAL \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['parenthesized LATERAL string literal comma after subquery', 'SELECT * FROM (SELECT 1) a, LATERAL (\'/etc/passwd\')', 'disallowed string literal table source'],
+      ['deeply parenthesized string literal FROM scan', 'SELECT * FROM (((\'/etc/passwd\')))', 'disallowed string literal table source'],
+      ['parenthesized string literal comma after JOIN ON', 'SELECT * FROM pages JOIN queries ON pages.date = queries.date, (\'/etc/passwd\')', 'disallowed string literal table source'],
       ['string literal comma after JOIN ON', 'SELECT * FROM {{TABLE_dates}} d JOIN {{TABLE_queries}} q ON d.date = q.date, \'other.parquet\'', 'disallowed string literal table source'],
       ['unknown placeholder', 'SELECT * FROM {{pages}}', 'unknown placeholder'],
       ['unknown TABLE placeholder', 'SELECT * FROM {{TABLE_secrets}}', 'unknown placeholder'],
@@ -112,6 +130,20 @@ describe('@gscdump/contracts/sql', () => {
       expect(assertSafeSql('SELECT * FROM {{TABLE_dates}} JOIN {{TABLE_bing_traffic}} USING (date)')).toEqual({ ok: true })
     })
 
+    it('allows legitimate string expressions in unnest and VALUES and masks quoted identifiers as non-keywords', () => {
+      expect(assertSafeSql('SELECT * FROM unnest([\'a\', \'b\']) AS t(x)')).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT * FROM (VALUES (\'/blog\'), (\'/docs\')) AS v(url)')).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT 1 AS "select; drop table x" FROM pages')).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT 1 AS "from", clicks FROM pages')).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT "from pages" AS "with" FROM pages')).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT "current_date" FROM pages')).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT 1 AS "from", dates FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('WITH "pages as (select 1)" AS (SELECT 1) SELECT * FROM pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+    })
+
     it('enforces boundTables when specified while allowing caller CTEs', () => {
       expect(assertSafeSql('SELECT * FROM pages', { boundTables: [] })).toEqual({
         ok: false,
@@ -130,6 +162,30 @@ describe('@gscdump/contracts/sql', () => {
         reason: expect.stringContaining('{{TABLE_pages}}'),
       })
       expect(assertSafeSql('SELECT * FROM LATERAL pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (pages)', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM ((pages))', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (pages JOIN {{TABLE_queries}} ON pages.date = {{TABLE_queries}}.date)', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (LATERAL pages)', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (SELECT 1) a, (pages)', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (SELECT 1) a, LATERAL (pages)', { boundTables: [] })).toEqual({
         ok: false,
         reason: expect.stringContaining('{{TABLE_pages}}'),
       })
@@ -199,6 +255,13 @@ describe('@gscdump/contracts/sql', () => {
       expect(once).not.toMatch(/\btoday\s*\(/i)
       expect(assertSafeSql(once)).toEqual({ ok: true })
       expect(normalizeEngineDialect(once)).toBe(once)
+    })
+
+    it('leaves double-quoted identifiers untouched during dialect normalization', () => {
+      const sql = 'SELECT "current_date", CURRENT_DATE AS "today()" FROM pages'
+      const normalized = normalizeEngineDialect(sql)
+      expect(normalized).toBe('SELECT "current_date", (now()::TIMESTAMP::DATE) AS "today()" FROM pages')
+      expect(normalizeEngineDialect(normalized)).toBe(normalized)
     })
   })
 
@@ -275,6 +338,38 @@ describe('@gscdump/contracts/sql', () => {
       expect(rewriteTableRefs('SELECT * FROM LATERAL pages', tableRe, name => `v_${name}`).sql).toBe(
         'SELECT * FROM LATERAL "v_pages" AS "pages"',
       )
+
+      // Parenthesized and LATERAL table terms
+      expect(findTableRefs('SELECT * FROM (pages)', tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs('SELECT * FROM (pages)', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM ("v_pages" AS "pages")',
+      )
+      expect(findTableRefs('SELECT * FROM ((pages))', tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs('SELECT * FROM ((pages))', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM (("v_pages" AS "pages"))',
+      )
+      const parenJoinRe = buildTableRe(['pages', 'queries'])
+      const parenJoin = 'SELECT * FROM (pages JOIN queries ON pages.date = queries.date)'
+      expect(findTableRefs(parenJoin, parenJoinRe)).toEqual(['pages', 'queries'])
+      expect(rewriteTableRefs(parenJoin, parenJoinRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM ("v_pages" AS "pages" JOIN "v_queries" AS "queries" ON pages.date = queries.date)',
+      )
+      expect(findTableRefs('SELECT * FROM (LATERAL pages)', tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs('SELECT * FROM (LATERAL pages)', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM (LATERAL "v_pages" AS "pages")',
+      )
+      expect(findTableRefs('SELECT * FROM (SELECT 1) a, (pages)', tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs('SELECT * FROM (SELECT 1) a, (pages)', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM (SELECT 1) a, ("v_pages" AS "pages")',
+      )
+      expect(findTableRefs('SELECT * FROM (SELECT 1) a, LATERAL (pages)', tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs('SELECT * FROM (SELECT 1) a, LATERAL (pages)', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM (SELECT 1) a, LATERAL ("v_pages" AS "pages")',
+      )
+
+      // Quoted identifier contents do not create fake FROM clauses or CTEs
+      expect(findTableRefs('SELECT 1 AS "from", dates FROM pages', tableRe)).toEqual(['pages'])
+      expect(findTableRefs('WITH "pages as (select 1)" AS (SELECT 1) SELECT * FROM pages', tableRe)).toEqual(['pages'])
 
       // Unqualified reference shadowed by an in-scope CTE is not rewritten or reported.
       const shadowed = 'WITH dates AS (SELECT 1 AS n) SELECT * FROM dates'
