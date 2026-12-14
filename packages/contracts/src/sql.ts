@@ -379,45 +379,35 @@ export const ALL_SQL_TABLE_NAMES: readonly string[] = [
 // Safety guard
 // ---------------------------------------------------------------------------
 
-// Table/file-reading + code-executing FUNCTION calls (matched as `name(`), so a
-// column or CTE named `query` or `glob` stays allowed.
-const BANNED_FUNCTIONS = [
-  'read_parquet',
-  'read_csv',
-  'read_csv_auto',
-  'read_xlsx',
-  'read_avro',
-  'read_json',
-  'read_json_auto',
-  'read_json_objects',
-  'read_ndjson',
-  'read_ndjson_auto',
-  'read_text',
-  'read_blob',
-  'read_arrow',
-  'parquet_scan',
-  'parquet_metadata',
-  'parquet_schema',
-  'parquet_file_metadata',
-  'parquet_kv_metadata',
-  'csv_scan',
-  'arrow_scan',
-  'iceberg_scan',
-  'delta_scan',
-  'sqlite_scan',
-  'postgres_scan',
-  'mysql_scan',
-  'glob',
-  'sniff_csv',
-  'query',
-  'query_table',
-  'duckdb_secrets',
-  'duckdb_settings',
-  'load_aws_credentials',
-  'which_secret',
-  'http_get',
-  'http_post',
-] as const
+// Table/file-reading, serialized-SQL execution, and metadata FUNCTION calls
+// (matched as `name(`), so a column or CTE named `query` or `glob` stays allowed.
+const BANNED_EXACT_FUNCTIONS: Readonly<Record<string, true>> = {
+  current_setting: true,
+  getenv: true,
+  glob: true,
+  http_get: true,
+  http_post: true,
+  json_deserialize_sql: true,
+  json_execute_serialized_sql: true,
+  load_aws_credentials: true,
+  query: true,
+  query_table: true,
+  sniff_csv: true,
+  temp_directory: true,
+  which_secret: true,
+}
+
+const BANNED_FUNCTION_PATTERN = /^(?:read_|parquet_|duckdb_|pragma_)|_scan$/
+const FUNCTION_CALL_RE = /\b([a-z_][\w$]*)\s*\(/g
+
+function findDisallowedFunction(lower: string): string | null {
+  for (const match of lower.matchAll(FUNCTION_CALL_RE)) {
+    const fn = match[1]!
+    if (Object.hasOwn(BANNED_EXACT_FUNCTIONS, fn) || BANNED_FUNCTION_PATTERN.test(fn))
+      return fn
+  }
+  return null
+}
 
 // Statement-level DDL/DML/session keywords that must never appear.
 const BANNED_KEYWORDS = [
@@ -443,7 +433,6 @@ const BANNED_KEYWORDS = [
   'analyze',
 ] as const
 
-const CLAUSE_KEYWORDS = /\b(?:select|from|join|where|group|order|having|union|intersect|except|on|using|qualify|window|limit|offset)\b/g
 const PLACEHOLDER_OCCURRENCE = /\{\{([^{}]*)\}\}/g
 
 const ICU_DATE_NOTE = 'note CAST(now() AS DATE) does NOT work either (TIMESTAMP WITH TIME ZONE -> DATE is unimplemented); the cast must go via ::TIMESTAMP'
@@ -495,106 +484,173 @@ const TZ_SOURCE_CAST_FN = /\bcast\s*\(\s*(?:now\s*\(\s*\)|get_current_timestamp\
 const TZ_INTERVAL_ARITHMETIC = /\b(?:now\s*\(\s*\)|get_current_timestamp\s*\(\s*\)|current_timestamp|to_timestamp\s*\([^()]*\))\s*[-+]\s*interval\b/
 const AT_TIME_ZONE = /\bat\s+time\s+zone\b/
 
-interface KeywordPosition { index: number, word: string }
+// PostgreSQL/DuckDB dollar-quote tag: empty `$$` or `$tag$` where tag starts
+// with a letter, underscore, or non-ASCII character (never a digit like `$1$`).
+const DOLLAR_TAG_RE = /^\$(?:[A-Z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/i
+const SQL_IDENT_CHAR_RE = /[\w$\u0080-\uFFFF]/
 
-function clauseKeywordPositions(lower: string): KeywordPosition[] {
-  return [...lower.matchAll(CLAUSE_KEYWORDS)].map(match => ({ index: match.index, word: match[0] }))
-}
+type SqlLexSpanKind = 'line-comment' | 'block-comment' | 'string' | 'identifier'
 
-function nearestKeywordBefore(keywords: KeywordPosition[], index: number): string | null {
-  let nearest: string | null = null
-  for (const keyword of keywords) {
-    if (keyword.index >= index)
-      break
-    nearest = keyword.word
-  }
-  return nearest
-}
+type SqlLexVisitor = (
+  kind: SqlLexSpanKind,
+  start: number,
+  end: number,
+  contentStart: number,
+  contentEnd: number,
+) => void
 
-function denotesTable(tokens: string, clauses: KeywordPosition[], index: number): boolean {
-  const preceding = tokens.slice(0, index).trimEnd()
-  return /\b(?:from|join)$/.test(preceding)
-    || (preceding.endsWith(',') && ['from', 'join'].includes(nearestKeywordBefore(clauses, index) ?? ''))
-}
-
-type StripMode = 'drop-identifiers' | 'keep-identifiers' | 'mark-strings'
-
-function stripSql(sql: string, mode: StripMode): string {
-  let out = ''
+/**
+ * Single DuckDB/PostgreSQL lexer core shared by `stripSql` and `maskSqlLiterals`:
+ * handles `--` line comments, nested `/* ... *\/` block comments, `E'...'`/`e'...'`
+ * backslash-escape strings, `'...'` strings with `''` escapes, `"..."` identifiers
+ * with `""` escapes, and PostgreSQL `$tag$...$tag$` dollar-quoted strings.
+ */
+function scanSqlSpans(sql: string, visit: SqlLexVisitor): void {
   let i = 0
   const n = sql.length
-  const emitString = (): void => {
-    out += mode === 'mark-strings' ? ' __SQL_STRING__ ' : ' '
-  }
   while (i < n) {
-    const c = sql[i]
+    const c = sql[i]!
     const next = sql[i + 1]
     if (c === '-' && next === '-') {
+      const start = i
       i += 2
       while (i < n && sql[i] !== '\n')
         i++
-      out += ' '
+      visit('line-comment', start, i, start, i)
       continue
     }
     if (c === '/' && next === '*') {
+      const start = i
       i += 2
-      while (i < n && !(sql[i] === '*' && sql[i + 1] === '/'))
+      let depth = 1
+      while (i < n && depth > 0) {
+        if (sql[i] === '/' && sql[i + 1] === '*') {
+          depth++
+          i += 2
+          continue
+        }
+        if (sql[i] === '*' && sql[i + 1] === '/') {
+          depth--
+          i += 2
+          continue
+        }
         i++
-      i += 2
-      out += ' '
+      }
+      visit('block-comment', start, i, start, i)
+      continue
+    }
+    if ((c === 'E' || c === 'e') && next === '\'' && (i === 0 || !SQL_IDENT_CHAR_RE.test(sql[i - 1]!))) {
+      const start = i
+      const contentStart = i + 2
+      i = contentStart
+      let closed = false
+      while (i < n) {
+        if (sql[i] === '\\') {
+          i = Math.min(i + 2, n)
+          continue
+        }
+        if (sql[i] === '\'' && sql[i + 1] === '\'') {
+          i += 2
+          continue
+        }
+        if (sql[i] === '\'') {
+          closed = true
+          i++
+          break
+        }
+        i++
+      }
+      visit('string', start, i, contentStart, closed ? i - 1 : n)
       continue
     }
     if (c === '\'') {
-      i++
+      const start = i
+      const contentStart = i + 1
+      i = contentStart
+      let closed = false
       while (i < n) {
         if (sql[i] === '\'' && sql[i + 1] === '\'') {
           i += 2
           continue
         }
         if (sql[i] === '\'') {
+          closed = true
           i++
           break
         }
         i++
       }
-      emitString()
+      visit('string', start, i, contentStart, closed ? i - 1 : n)
       continue
     }
     if (c === '"') {
-      i++
-      let ident = ''
+      const start = i
+      const contentStart = i + 1
+      i = contentStart
+      let closed = false
       while (i < n) {
         if (sql[i] === '"' && sql[i + 1] === '"') {
-          if (mode === 'keep-identifiers')
-            ident += '"'
           i += 2
           continue
         }
         if (sql[i] === '"') {
+          closed = true
           i++
           break
         }
-        if (mode === 'keep-identifiers')
-          ident += sql[i]
         i++
       }
-      out += mode === 'keep-identifiers' ? ` ${ident} ` : ' '
+      visit('identifier', start, i, contentStart, closed ? i - 1 : n)
       continue
     }
     if (c === '$') {
-      const m = /^\$\w*\$/.exec(sql.slice(i))
+      const m = DOLLAR_TAG_RE.exec(sql.slice(i))
       if (m) {
         const tag = m[0]
-        const end = sql.indexOf(tag, i + tag.length)
-        i = end === -1 ? n : end + tag.length
-        emitString()
+        const start = i
+        const contentStart = i + tag.length
+        const close = sql.indexOf(tag, contentStart)
+        const contentEnd = close === -1 ? n : close
+        i = close === -1 ? n : close + tag.length
+        visit('string', start, i, contentStart, contentEnd)
         continue
       }
     }
-    out += c
     i++
   }
-  return out
+}
+
+function denotesTable(tokens: string, index: number): boolean {
+  const preceding = tokens.slice(0, index).trimEnd().replace(/\bmain\s*\.$/, '').trimEnd()
+  if (/\b(?:from|join)(?:\s+lateral)?$/.test(preceding))
+    return true
+  if (!preceding.endsWith(','))
+    return false
+  const clause = nearestSameDepthClauseKeyword(tokens, preceding.length - 1)
+  return clause === 'FROM' || clause === 'JOIN'
+}
+
+type StripMode = 'drop-identifiers' | 'keep-identifiers' | 'mark-strings'
+
+function stripSql(sql: string, mode: StripMode): string {
+  let out = ''
+  let last = 0
+  scanSqlSpans(sql, (kind, start, end, contentStart, contentEnd) => {
+    out += sql.slice(last, start)
+    if (kind === 'string') {
+      out += mode === 'mark-strings' ? ' __SQL_STRING__ ' : ' '
+    }
+    else if (kind === 'identifier') {
+      out += mode === 'keep-identifiers'
+        ? ` ${sql.slice(contentStart, contentEnd).replace(/""/g, '"')} `
+        : ' '
+    }
+    else {
+      out += ' '
+    }
+    last = end
+  })
+  return out + sql.slice(last)
 }
 
 export function stripLiteralsAndComments(sql: string): string {
@@ -611,9 +667,8 @@ function stringSourceScanSql(sql: string): string {
 
 export function namedSqlRelations<Table extends string>(sql: string, candidates: readonly Table[]): Table[] {
   const tokens = tokenScanSql(sql).toLowerCase()
-  const clauses = clauseKeywordPositions(tokens)
   return candidates.filter(table => [...tokens.matchAll(new RegExp(`\\b${table}\\b`, 'g'))]
-    .some(match => denotesTable(tokens, clauses, match.index)))
+    .some(match => denotesTable(tokens, match.index)))
 }
 
 function maskCastTimestamps(lower: string): string {
@@ -710,17 +765,15 @@ export function assertSafeSql(sql: string, options: AssertSafeSqlOptions = {}): 
   const keywordLower = naked.toLowerCase()
   const stringSourceLower = stringSourceScanSql(sql).toLowerCase()
 
-  for (const fn of BANNED_FUNCTIONS) {
-    if (new RegExp(`\\b${fn}\\s*\\(`).test(lower))
-      return { ok: false, reason: `disallowed function: ${fn}()` }
-  }
+  const disallowedFn = findDisallowedFunction(lower)
+  if (disallowedFn)
+    return { ok: false, reason: `disallowed function: ${disallowedFn}()` }
 
   if (/\b(?:from|join)\s+(?:lateral\s+)?(?:\(\s*)?__sql_string__\b/.test(stringSourceLower))
     return { ok: false, reason: 'disallowed string literal table source' }
 
-  const stringClauses = clauseKeywordPositions(stringSourceLower)
   for (const match of stringSourceLower.matchAll(/\b__sql_string__\b/g)) {
-    if (denotesTable(stringSourceLower, stringClauses, match.index))
+    if (denotesTable(stringSourceLower, match.index))
       return { ok: false, reason: 'disallowed string literal table source' }
   }
 
@@ -746,15 +799,14 @@ export function assertSafeSql(sql: string, options: AssertSafeSqlOptions = {}): 
 
   if (options.boundTables !== undefined) {
     const bound = options.boundTables
-    const keywords = clauseKeywordPositions(lower)
     for (const table of factTables) {
       if (bound.includes(table))
         continue
-      const boundByCte = new RegExp(`\\b${table}\\s*(?:\\([^)]*\\))?\\s+as\\s+(?:not\\s+)?(?:materialized\\s+)?\\(`).test(lower)
+      const boundByCte = new RegExp(`\\b${table}(?:\\s*\\([^)]*\\))?\\s+as\\s+(?:not\\s+)?(?:materialized\\s+)?\\(`).test(lower)
       if (boundByCte)
         continue
       for (const match of lower.matchAll(new RegExp(`\\b${table}\\b`, 'g'))) {
-        if (!denotesTable(lower, keywords, match.index))
+        if (!denotesTable(lower, match.index))
           continue
         return {
           ok: false,
@@ -782,9 +834,9 @@ function globalRe(re: RegExp): RegExp {
 }
 
 /**
- * Blank the contents of single-quoted string literals, dollar-quoted blocks,
- * and `--` / block comments while preserving every offset and length.
- * Double-quoted identifiers remain intact so table rewrites can still see them.
+ * Blank the contents of single-quoted / `E'...'` string literals, dollar-quoted
+ * blocks, and `--` / nested block comments while preserving every offset and
+ * length. Double-quoted identifiers remain intact so table rewrites still see them.
  */
 export function maskSqlLiterals(sql: string): string {
   const out = sql.split('')
@@ -794,52 +846,14 @@ export function maskSqlLiterals(sql: string): string {
         out[i] = ' '
     }
   }
-  let i = 0
-  while (i < sql.length) {
-    const c = sql[i]
-    if (c === '\'') {
-      let j = i + 1
-      while (j < sql.length) {
-        if (sql[j] === '\'') {
-          if (sql[j + 1] === '\'') {
-            j += 2
-            continue
-          }
-          break
-        }
-        j++
-      }
-      blank(i + 1, j)
-      i = Math.min(j + 1, sql.length)
-      continue
-    }
-    if (c === '$') {
-      const m = /^\$\w*\$/.exec(sql.slice(i))
-      if (m) {
-        const tag = m[0]
-        const close = sql.indexOf(tag, i + tag.length)
-        const end = close === -1 ? sql.length : close
-        blank(i + tag.length, end)
-        i = close === -1 ? sql.length : close + tag.length
-        continue
-      }
-    }
-    if (c === '-' && sql[i + 1] === '-') {
-      const nl = sql.indexOf('\n', i)
-      const end = nl === -1 ? sql.length : nl
-      blank(i, end)
-      i = end
-      continue
-    }
-    if (c === '/' && sql[i + 1] === '*') {
-      const close = sql.indexOf('*/', i + 2)
-      const end = close === -1 ? sql.length : close + 2
-      blank(i, end)
-      i = end
-      continue
-    }
-    i++
-  }
+  scanSqlSpans(sql, (kind, start, end, contentStart, contentEnd) => {
+    if (kind === 'identifier')
+      return
+    if (kind === 'string')
+      blank(contentStart, contentEnd)
+    else
+      blank(start, end)
+  })
   return out.join('')
 }
 
@@ -1022,14 +1036,12 @@ const TABLE_LIST_STOP_KEYWORDS: Readonly<Record<string, true>> = {
   JOIN: true,
   LIMIT: true,
   OFFSET: true,
-  ON: true,
   ORDER: true,
   QUALIFY: true,
   RETURNING: true,
   SELECT: true,
   SET: true,
   UNION: true,
-  USING: true,
   VALUES: true,
   WHERE: true,
   WINDOW: true,
@@ -1037,23 +1049,36 @@ const TABLE_LIST_STOP_KEYWORDS: Readonly<Record<string, true>> = {
 }
 
 function nearestSameDepthClauseKeyword(masked: string, index: number): string | null {
-  let depth = 0
+  let parenDepth = 0
+  let bracketDepth = 0
   let i = index - 1
   while (i >= 0) {
     const c = masked[i]!
     if (c === ')') {
-      depth++
+      parenDepth++
       i--
       continue
     }
     if (c === '(') {
-      if (depth === 0)
+      if (parenDepth === 0)
         return null
-      depth--
+      parenDepth--
       i--
       continue
     }
-    if (depth === 0 && /[A-Z_]/i.test(c)) {
+    if (c === ']') {
+      bracketDepth++
+      i--
+      continue
+    }
+    if (c === '[') {
+      if (bracketDepth === 0)
+        return null
+      bracketDepth--
+      i--
+      continue
+    }
+    if (parenDepth === 0 && bracketDepth === 0 && /[A-Z_]/i.test(c)) {
       let start = i
       while (start > 0 && /[\w$]/.test(masked[start - 1]!))
         start--
