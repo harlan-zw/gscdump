@@ -1,0 +1,281 @@
+import type { TableMetadata } from 'icebird'
+import type { IcebergConnection } from '../src/catalog'
+import type { CatalogCache } from '../src/catalog-cache'
+import { ByteWriter } from 'hyparquet-writer'
+import { icebergManifests } from 'icebird'
+import { stringifyIcebergJson } from 'icebird/src/json.js'
+import { applyUpdates, checkRequirements } from 'icebird/src/write/commit.js'
+import { loadPriorManifests } from 'icebird/src/write/snapshot.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { bingPagesDataset } from '../src/bing'
+import { icebergAppendRetrying } from '../src/catalog'
+import { toIcebergDayCount } from '../src/date'
+import { deleteIcebergPartitionValue, mergeIcebergManifests } from '../src/maintenance'
+
+afterEach(() => vi.unstubAllGlobals())
+
+function createBingPagesMetadata(): TableMetadata {
+  return {
+    'format-version': 2,
+    'table-uuid': '00000000-0000-4000-8000-000000000042',
+    'location': 's3://local/bing/pages',
+    'last-sequence-number': 0,
+    'last-updated-ms': 1,
+    'last-column-id': 8,
+    'current-schema-id': 0,
+    'schemas': [bingPagesDataset.icebergSchema() as unknown as TableMetadata['schemas'][number]],
+    'default-spec-id': 0,
+    'partition-specs': [bingPagesDataset.icebergPartitionSpec() as unknown as TableMetadata['partition-specs'][number]],
+    'last-partition-id': 1001,
+    'default-sort-order-id': 0,
+    'sort-orders': [{ 'order-id': 0, 'fields': [] }],
+    'properties': { 'write.parquet.compression-codec': 'uncompressed' },
+    'snapshots': [],
+    'refs': {},
+  }
+}
+
+async function createPartitionedFixture(options?: { tableMissing?: boolean, metadata?: TableMetadata }) {
+  let metadata: TableMetadata = options?.metadata ?? createBingPagesMetadata()
+  const objects = new Map<string, ByteWriter>()
+  const written: string[] = []
+  const read: string[] = []
+  let beforeCommit: (() => void) | undefined
+  let commits = 0
+
+  vi.stubGlobal('fetch', async (_input: unknown, init?: RequestInit) => {
+    if (options?.tableMissing)
+      return Response.json({ error: { message: 'NoSuchTableException' } }, { status: 404 })
+    if (init?.method === 'POST') {
+      beforeCommit?.()
+      beforeCommit = undefined
+      const body = JSON.parse(String(init.body))
+      try {
+        checkRequirements(metadata, body.requirements)
+      }
+      catch {
+        return Response.json({ error: { message: 'Conflict' } }, { status: 409 })
+      }
+      metadata = applyUpdates(metadata, body.updates)
+      commits++
+    }
+    return new Response(stringifyIcebergJson({ 'metadata-location': `memory://${metadata['current-snapshot-id'] ?? 'empty'}`, metadata }), {
+      headers: { 'content-type': 'application/json' },
+    })
+  })
+
+  const conn = {
+    catalog: { type: 'rest', url: 'https://catalog.invalid', prefix: '', defaults: {}, overrides: {} },
+    namespace: 'bing',
+    cacheScope: 'team-1',
+    resolver: {
+      writer: (key: string) => {
+        written.push(key)
+        const writer = new ByteWriter()
+        objects.set(key, writer)
+        return writer
+      },
+      reader: async (key: string) => {
+        read.push(key)
+        const buffer = objects.get(key)?.getBuffer()
+        if (!buffer)
+          throw new Error(`Missing object: ${key}`)
+        return { byteLength: buffer.byteLength, slice: async (start: number, end: number) => buffer.slice(start, end) }
+      },
+    },
+  } as unknown as IcebergConnection
+
+  async function appendBingPage(siteId: number, date: string, url: string, appendId: string) {
+    await icebergAppendRetrying({
+      ...conn,
+      table: 'pages',
+      records: [{
+        site_id: siteId,
+        date: toIcebergDayCount(date),
+        url,
+        clicks: 10n,
+        impressions: 100n,
+        avg_click_position: 2.5,
+        avg_impression_position: 4.1,
+        observed_at: '2026-12-14T00:00:00.000Z',
+      }],
+    }, { appendId })
+  }
+
+  return {
+    conn,
+    objects,
+    written,
+    read,
+    metadata: () => metadata,
+    commits: () => commits,
+    appendBingPage,
+    race: (cb: () => void) => {
+      beforeCommit = cb
+    },
+    mutate: (cb: (m: TableMetadata) => void) => cb(metadata),
+  }
+}
+
+describe('deleteIcebergPartitionValue', () => {
+  it('drops matching site manifests, skips unrelated manifests via bounds, and preserves other sites', async () => {
+    const f = await createPartitionedFixture()
+    await f.appendBingPage(10, '2026-11-01', '/a', 's10-1')
+    await f.appendBingPage(20, '2026-11-01', '/b', 's20-1')
+    await f.appendBingPage(10, '2026-12-01', '/c', 's10-2')
+    await f.appendBingPage(30, '2026-12-01', '/d', 's30-1')
+
+    const prior = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    expect(prior).toHaveLength(4)
+
+    const readsBefore = f.read.length
+    const cacheDeletes: string[] = []
+    const cache: CatalogCache = {
+      storage: {
+        getItem: async () => null,
+        setItem: async () => {},
+        removeItem: async (key: string) => {
+          cacheDeletes.push(key)
+        },
+      } as unknown as CatalogCache['storage'],
+    }
+
+    const result = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { cache })
+    expect(result).toMatchObject({
+      _tag: 'Deleted',
+      removedFiles: 2,
+      removedRows: 2n,
+      rewrittenManifests: 0,
+      droppedManifests: 2,
+      moreRemaining: false,
+    })
+
+    // Unrelated manifests (site_id 20 and 30) were never read because manifest-list bounds excluded site_id=10.
+    const deleteReads = f.read.slice(readsBefore)
+    expect(deleteReads).toHaveLength(3) // 1 manifest list + 2 matching manifests
+
+    // Remaining entries belong strictly to sites 20 and 30.
+    const remaining = await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })
+    const remainingSiteIds = remaining.flatMap(m => m.entries.map(e => e.data_file.partition.site_id)).sort()
+    expect(remainingSiteIds).toEqual([20, 30])
+    expect(cacheDeletes.length).toBeGreaterThan(0)
+
+    // Subsequent delete is a no-op with zero writes or commits.
+    const commitsBefore = f.commits()
+    const writesBefore = f.written.length
+    expect(await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' })).toEqual({ _tag: 'Unchanged' })
+    expect(f.commits()).toBe(commitsBefore)
+    expect(f.written).toHaveLength(writesBefore)
+  })
+
+  it('rewrites mixed manifests after compaction and stays compatible with mergeIcebergManifests', async () => {
+    const f = await createPartitionedFixture()
+    await f.appendBingPage(10, '2026-11-01', '/a', 's10-1')
+    await f.appendBingPage(20, '2026-11-01', '/b', 's20-1')
+    await f.appendBingPage(30, '2026-12-01', '/c', 's30-1')
+
+    expect((await mergeIcebergManifests(f.conn, 'pages'))._tag).toBe('Merged')
+    expect(await loadPriorManifests(f.metadata(), f.conn.resolver)).toHaveLength(1)
+
+    const result = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 20, encoding: 'int32' })
+    expect(result).toMatchObject({
+      _tag: 'Deleted',
+      removedFiles: 1,
+      removedRows: 1n,
+      rewrittenManifests: 1,
+      droppedManifests: 1,
+      moreRemaining: false,
+    })
+
+    const after = await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })
+    expect(after).toHaveLength(1)
+    expect(after[0]!.entries.map(e => e.data_file.partition.site_id).sort()).toEqual([10, 30])
+
+    // Appending again and merging manifests succeeds without hitting unsupported-deletes.
+    await f.appendBingPage(30, '2026-12-02', '/d', 's30-2')
+    expect((await mergeIcebergManifests(f.conn, 'pages'))._tag).toBe('Merged')
+  })
+
+  it('produces an empty current snapshot when deleting the last site in the table', async () => {
+    const f = await createPartitionedFixture()
+    await f.appendBingPage(7, '2026-12-01', '/only', 's7-1')
+
+    const result = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 7, encoding: 'int32' })
+    expect(result).toMatchObject({ _tag: 'Deleted', removedFiles: 1, removedRows: 1n, rewrittenManifests: 0, droppedManifests: 1, moreRemaining: false })
+    expect(await loadPriorManifests(f.metadata(), f.conn.resolver)).toEqual([])
+    expect(await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 7, encoding: 'int32' })).toEqual({ _tag: 'Unchanged' })
+  })
+
+  it('returns TableAbsent on 404 and propagates non-404 errors', async () => {
+    const f = await createPartitionedFixture({ tableMissing: true })
+    expect(await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 1, encoding: 'int32' })).toEqual({ _tag: 'TableAbsent' })
+
+    vi.stubGlobal('fetch', async () => Response.json({ error: { message: 'boom' } }, { status: 503 }))
+    await expect(deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 1, encoding: 'int32' })).rejects.toThrow()
+  })
+
+  it('returns Conflict on CAS race and authority-changed when confirmAuthority returns false', async () => {
+    const f = await createPartitionedFixture()
+    await f.appendBingPage(10, '2026-12-01', '/a', 's10-1')
+    await f.appendBingPage(20, '2026-12-01', '/b', 's20-1')
+
+    const denied = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, {
+      confirmAuthority: async () => false,
+    })
+    expect(denied).toEqual({ _tag: 'Err', reason: 'authority-changed' })
+
+    f.race(() => {
+      f.mutate((m) => {
+        m['current-snapshot-id'] = 999999
+        m.refs = { ...m.refs, main: { 'type': 'branch', 'snapshot-id': 999999 } }
+      })
+    })
+    const conflict = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' })
+    expect(conflict).toEqual({ _tag: 'Conflict' })
+  })
+
+  it('rejects unpartitioned tables or encoding mismatches cleanly', async () => {
+    const unpartitioned = createBingPagesMetadata()
+    unpartitioned['partition-specs'] = [{ 'spec-id': 0, 'fields': [] }]
+    const f = await createPartitionedFixture({ metadata: unpartitioned })
+    await f.appendBingPage(10, '2026-12-01', '/a', 's10-1')
+
+    expect(await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' })).toEqual({
+      _tag: 'Err',
+      reason: 'invalid-partition-field',
+    })
+
+    const f2 = await createPartitionedFixture()
+    await f2.appendBingPage(10, '2026-12-01', '/a', 's10-1')
+    expect(await deleteIcebergPartitionValue(f2.conn, 'pages', { field: 'site_id', value: '10', encoding: 'string' })).toEqual({
+      _tag: 'Err',
+      reason: 'invalid-partition-field',
+    })
+  })
+
+  it('deletes in bounded passes when candidate manifests exceed maxInputBytes', async () => {
+    const f = await createPartitionedFixture()
+    for (let i = 0; i < 6; i++)
+      await f.appendBingPage(10, `2026-11-0${i + 1}`, `/${i}`, `s10-${i}`)
+    await f.appendBingPage(20, '2026-12-01', '/keep', 's20-1')
+
+    const prior = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    const list = f.metadata().snapshots!.at(-1)!['manifest-list']!
+    const budget = f.objects.get(list)!.offset + prior.slice(0, 2).reduce((sum, m) => sum + Number(m.manifest_length), 0)
+
+    const first = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxInputBytes: budget })
+    expect(first).toMatchObject({ _tag: 'Deleted', removedFiles: 2, moreRemaining: true })
+
+    for (let pass = 0; pass < 6; pass++) {
+      const next = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxInputBytes: budget })
+      if (next._tag === 'Unchanged')
+        break
+      expect(next._tag).toBe('Deleted')
+      if (next._tag === 'Deleted' && !next.moreRemaining)
+        break
+    }
+
+    const remaining = await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })
+    expect(remaining.flatMap(m => m.entries.map(e => e.data_file.partition.site_id))).toEqual([20])
+  })
+})
