@@ -17,6 +17,8 @@ export type {
   SweepUncommittedOrphansOptions,
   SweepUncommittedOrphansResult,
 } from './orphan-sweep'
+export { deleteIcebergPartitionValue } from './partition-delete'
+export type { DeleteIcebergPartitionOptions, DeleteIcebergPartitionResult } from './partition-delete'
 export { expireIcebergSnapshots, planIcebergSnapshotRetention } from './snapshot-retention'
 export type { ExpireIcebergSnapshotsOptions, ExpireIcebergSnapshotsResult, PlanIcebergSnapshotRetentionOptions, PlanIcebergSnapshotRetentionResult } from './snapshot-retention'
 export { restoreIcebergTable } from './table-restore'
