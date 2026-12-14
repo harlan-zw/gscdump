@@ -106,6 +106,7 @@ describe('@gscdump/contracts/sql', () => {
       ['string literal comma after qualified order column', 'SELECT * FROM dates d JOIN queries q ON d.order = q.order, \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal comma after bare values alias', 'SELECT * FROM (SELECT 1) values, \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal comma after struct literal in JOIN ON', 'SELECT * FROM pages d JOIN queries q ON d.meta = {\'a\': 1, \'b\': 2}, \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal comma after WITH ORDINALITY', 'SELECT * FROM unnest([1]) WITH ORDINALITY AS t(v, o), \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal JOIN scan', 'SELECT * FROM pages JOIN \'other.parquet\' ON true', 'disallowed string literal table source'],
       ['string literal comma FROM scan', 'SELECT * FROM pages, \'other.parquet\'', 'disallowed string literal table source'],
       ['string literal comma after subquery', 'SELECT * FROM (SELECT 1) a, \'/etc/passwd\'', 'disallowed string literal table source'],
@@ -162,6 +163,12 @@ describe('@gscdump/contracts/sql', () => {
       expect(assertSafeSql('SELECT * FROM pages WHERE x = {\'a\': 1, \'b\': 2}')).toEqual({ ok: true })
       expect(assertSafeSql('SELECT * FROM pages d JOIN queries q ON d.meta = {\'a\': 1, \'b\': \'/etc/passwd\'}', { boundTables: ['pages', 'queries'] })).toEqual({ ok: true })
       expect(assertSafeSql('SELECT * FROM pages d JOIN queries q ON d.meta = {\'a\': 1, \'b\': dates}', { boundTables: ['pages', 'queries'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT EXTRACT(YEAR FROM date) FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT TRIM(BOTH \'/\' FROM url) FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT SUBSTRING(url FROM 1 FOR 5) FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT OVERLAY(url PLACING \'x\' FROM 1 FOR 2) FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT TRIM(BOTH \'/\' FROM \'/etc/passwd\') FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT EXTRACT(YEAR FROM pages) FROM dates', { boundTables: ['dates'] })).toEqual({ ok: true })
       expect(assertSafeSql('WITH "pages as (select 1)" AS (SELECT 1) SELECT * FROM pages', { boundTables: [] })).toEqual({
         ok: false,
         reason: expect.stringContaining('{{TABLE_pages}}'),
@@ -237,6 +244,18 @@ describe('@gscdump/contracts/sql', () => {
         ok: false,
         reason: expect.stringContaining('{{TABLE_pages}}'),
       })
+      expect(assertSafeSql('SELECT * FROM unnest([1]) WITH ORDINALITY AS t(v, o), pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (SELECT TIMESTAMP WITH TIME ZONE \'2026-01-01 00:00:00Z\') t JOIN {{TABLE_dates}} d ON d.date = CAST(t.ts AS TIMESTAMP WITH TIME ZONE), pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (SELECT 1) a JOIN (SELECT 2) b ON CAST(\'2026-01-01\' AS TIMESTAMP WITH TIME ZONE) IS NOT NULL, pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
       expect(assertSafeSql('WITH pages AS (SELECT * FROM pages) SELECT * FROM pages', { boundTables: [] })).toEqual({
         ok: false,
         reason: expect.stringContaining('{{TABLE_pages}}'),
@@ -309,6 +328,16 @@ describe('@gscdump/contracts/sql', () => {
       const sql = 'SELECT "current_date", CURRENT_DATE AS "today()" FROM pages'
       const normalized = normalizeEngineDialect(sql)
       expect(normalized).toBe('SELECT "current_date", (now()::TIMESTAMP::DATE) AS "today()" FROM pages')
+      expect(normalizeEngineDialect(normalized)).toBe(normalized)
+    })
+
+    it('skips AS aliases and qualified columns while normalizing current_timestamp()', () => {
+      const aliased = 'SELECT x AS current_date, t.current_timestamp, t.current_date - 7 FROM pages'
+      expect(normalizeEngineDialect(aliased)).toBe(aliased)
+
+      const calls = 'SELECT current_timestamp(), CURRENT_DATE FROM pages'
+      const normalized = normalizeEngineDialect(calls)
+      expect(normalized).toBe('SELECT (now()::TIMESTAMP), (now()::TIMESTAMP::DATE) FROM pages')
       expect(normalizeEngineDialect(normalized)).toBe(normalized)
     })
   })
@@ -443,6 +472,10 @@ describe('@gscdump/contracts/sql', () => {
       expect(findTableRefs('SELECT a IS DISTINCT FROM \'foo\', pages FROM dates', tableRe)).toEqual(['dates'])
       expect(findTableRefs('SELECT * FROM dates WHERE a IS NOT DISTINCT FROM pages', tableRe)).toEqual(['dates'])
       expect(findTableRefs('SELECT * FROM pages d JOIN queries q ON d.meta = {\'a\': 1, \'b\': dates}', tableRe)).toEqual(['pages'])
+      expect(findTableRefs('SELECT * FROM unnest([1]) WITH ORDINALITY AS t(v, o), pages', tableRe)).toEqual(['pages'])
+      expect(findTableRefs('SELECT * FROM (SELECT TIMESTAMP WITH TIME ZONE \'2026-01-01 00:00:00Z\') t JOIN dates d ON d.date = CAST(t.ts AS TIMESTAMP WITH TIME ZONE), pages', tableRe)).toEqual(['dates', 'pages'])
+      expect(findTableRefs('SELECT * FROM (SELECT 1) a JOIN (SELECT 2) b ON CAST(\'2026-01-01\' AS TIMESTAMP WITH TIME ZONE) IS NOT NULL, pages', tableRe)).toEqual(['pages'])
+      expect(findTableRefs('SELECT TRIM(BOTH \'/\' FROM pages) FROM dates', tableRe)).toEqual(['dates'])
 
       // Unqualified reference shadowed by an in-scope CTE is not rewritten or reported.
       const shadowed = 'WITH dates AS (SELECT 1 AS n) SELECT * FROM dates'

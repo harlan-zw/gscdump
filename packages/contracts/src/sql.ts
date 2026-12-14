@@ -926,6 +926,42 @@ function isDistinctFromToken(tokens: readonly SqlToken[], idx: number): boolean 
   return prev !== undefined && prev.kind === 'word' && prev.value === 'distinct'
 }
 
+const FROM_EXPR_FUNCTIONS: Readonly<Record<string, true>> = {
+  extract: true,
+  overlay: true,
+  substring: true,
+  trim: true,
+}
+
+function isExpressionFromToken(tokens: readonly SqlToken[], fromIdx: number): boolean {
+  let parenDepth = 0
+  for (let i = fromIdx - 1; i >= 0; i--) {
+    const tok = tokens[i]!
+    if (tok.kind === 'punct') {
+      if (tok.value === ')') {
+        parenDepth++
+        continue
+      }
+      if (tok.value === '(') {
+        if (parenDepth === 0) {
+          const fn = tokens[i - 1]
+          return fn !== undefined
+            && (fn.kind === 'word' || fn.kind === 'quoted_ident')
+            && Object.hasOwn(FROM_EXPR_FUNCTIONS, fn.value)
+        }
+        parenDepth--
+        continue
+      }
+    }
+  }
+  return false
+}
+
+function isCteWithToken(tokens: readonly SqlToken[], idx: number): boolean {
+  const prev = tokens[idx - 1]
+  return prev === undefined || (prev.kind === 'punct' && (prev.value === '(' || prev.value === ';'))
+}
+
 function isValuesClauseToken(tokens: readonly SqlToken[], idx: number): boolean {
   const prev = tokens[idx - 1]
   if (!prev)
@@ -989,9 +1025,11 @@ function isCommaInTableList(
       if (Object.hasOwn(TABLE_LIST_STOP_KEYWORDS, upper)) {
         if (isAliasedOrQualifiedWord(tokens, i))
           continue
-        if (upper === 'FROM' && isDistinctFromToken(tokens, i))
+        if (upper === 'FROM' && (isDistinctFromToken(tokens, i) || isExpressionFromToken(tokens, i)))
           continue
         if (upper === 'VALUES' && !isValuesClauseToken(tokens, i))
+          continue
+        if (upper === 'WITH' && !isCteWithToken(tokens, i))
           continue
         return upper === 'FROM' || upper === 'JOIN'
       }
@@ -1024,7 +1062,7 @@ function tableLeadInfo(
   if (lead.kind === 'word') {
     if (isAliasedOrQualifiedWord(tokens, p))
       return { isTable: false, leadKeyword: null, leadTokenIdx: -1 }
-    if (lead.value === 'from' && isDistinctFromToken(tokens, p))
+    if (lead.value === 'from' && (isDistinctFromToken(tokens, p) || isExpressionFromToken(tokens, p)))
       return { isTable: false, leadKeyword: null, leadTokenIdx: -1 }
     if (
       Object.hasOwn(TABLE_LEAD_KEYWORDS, lead.value)
@@ -1569,6 +1607,10 @@ function nearestSameDepthClauseKeyword(masked: string, index: number): string | 
           i = start - 1
           continue
         }
+        if (word === 'WITH' && before !== '' && !before.endsWith('(') && !before.endsWith(';')) {
+          i = start - 1
+          continue
+        }
         return word
       }
       i = start - 1
@@ -1739,13 +1781,13 @@ export function capSql(sql: string, limit: number): string {
 const NOW_DATE = 'now()::TIMESTAMP::DATE'
 const NOW_TIMESTAMP = 'now()::TIMESTAMP'
 
-const ICU_DIALECT_RE = /\bCAST\s*\(\s*now\s*\(\s*\)\s+AS\s+DATE\s*\)|\bnow\s*\(\s*\)\s*::\s*DATE\b|\bCURRENT_DATE\s*([+-])\s*(\d{1,6})(?![\w.])(?!\s*[*/%^])|\bCURRENT_DATE\b|\btoday\s*\(\s*\)|\bcurrent_localtimestamp\b\s*(?:\(\s*\))?|\bnow\s*\(\s*\)(?!\s*::\s*TIMESTAMP\b)|\bcurrent_timestamp\b/gi
+const ICU_DIALECT_RE = /\bCAST\s*\(\s*now\s*\(\s*\)\s+AS\s+DATE\s*\)|\bnow\s*\(\s*\)\s*::\s*DATE\b|\bCURRENT_DATE\s*([+-])\s*(\d{1,6})(?![\w.])(?!\s*[*/%^])|\bCURRENT_DATE\b|\btoday\s*\(\s*\)|\bcurrent_localtimestamp\b\s*(?:\(\s*\))?|\bnow\s*\(\s*\)(?!\s*::\s*TIMESTAMP\b)|\bcurrent_timestamp\b\s*(?:\(\s*\))?/gi
 
 function portableSpelling(m: RegExpExecArray): string {
   if (m[1] && m[2])
     return `((${NOW_DATE} ${m[1]} INTERVAL ${m[2]} DAY)::DATE)`
   const token = m[0].replace(/\s+/g, '').toLowerCase()
-  if (token === 'now()' || token === 'current_timestamp' || token.startsWith('current_localtimestamp'))
+  if (token === 'now()' || token.startsWith('current_timestamp') || token.startsWith('current_localtimestamp'))
     return `(${NOW_TIMESTAMP})`
   return `(${NOW_DATE})`
 }
@@ -1753,10 +1795,18 @@ function portableSpelling(m: RegExpExecArray): string {
 /**
  * Rewrite DuckDB date/time idioms that fail on icu-less or WASM builds into
  * the portable `now()::TIMESTAMP::DATE` / `now()::TIMESTAMP` forms.
- * Literal-safe, comment-safe, and idempotent.
+ * Literal-safe, comment-safe, alias/qualifier-safe, and idempotent.
  */
 export function normalizeEngineDialect(sql: string): string {
-  return rewriteOutsideSqlLiterals(sql, ICU_DIALECT_RE, portableSpelling)
+  const masked = maskSqlLiterals(sql)
+  return rewriteOutsideSqlLiterals(sql, ICU_DIALECT_RE, (m) => {
+    if (!m[0].includes('(')) {
+      const before = masked.slice(0, m.index).trimEnd()
+      if (before.endsWith('.') || /\bas$/i.test(before))
+        return m[0]
+    }
+    return portableSpelling(m)
+  }, masked)
 }
 
 // ---------------------------------------------------------------------------
