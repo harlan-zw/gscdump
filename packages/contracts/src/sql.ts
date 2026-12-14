@@ -907,6 +907,19 @@ const TABLE_LIST_STOP_KEYWORDS: Readonly<Record<string, true>> = {
   WITH: true,
 }
 
+function isAliasedOrQualifiedWord(tokens: readonly SqlToken[], idx: number): boolean {
+  const prev = tokens[idx - 1]
+  return prev !== undefined && (
+    (prev.kind === 'punct' && prev.value === '.')
+    || (prev.kind === 'word' && prev.value === 'as')
+  )
+}
+
+function isDistinctFromToken(tokens: readonly SqlToken[], idx: number): boolean {
+  const prev = tokens[idx - 1]
+  return prev !== undefined && prev.kind === 'word' && prev.value === 'distinct'
+}
+
 function isCommaInTableList(
   tokens: readonly SqlToken[],
   commaIdx: number,
@@ -941,8 +954,13 @@ function isCommaInTableList(
     }
     if (parenDepth === 0 && bracketDepth === 0 && tok.kind === 'word') {
       const upper = tok.value.toUpperCase()
-      if (Object.hasOwn(TABLE_LIST_STOP_KEYWORDS, upper))
+      if (Object.hasOwn(TABLE_LIST_STOP_KEYWORDS, upper)) {
+        if (isAliasedOrQualifiedWord(tokens, i))
+          continue
+        if (upper === 'FROM' && isDistinctFromToken(tokens, i))
+          continue
         return upper === 'FROM' || upper === 'JOIN'
+      }
     }
   }
   return false
@@ -960,7 +978,7 @@ function tableLeadInfo(
       p--
       continue
     }
-    if (tok.kind === 'word' && tok.value === 'lateral') {
+    if (tok.kind === 'word' && (tok.value === 'lateral' || tok.value === 'only')) {
       p--
       continue
     }
@@ -970,6 +988,10 @@ function tableLeadInfo(
     return { isTable: false, leadKeyword: null, leadTokenIdx: -1 }
   const lead = tokens[p]!
   if (lead.kind === 'word') {
+    if (isAliasedOrQualifiedWord(tokens, p))
+      return { isTable: false, leadKeyword: null, leadTokenIdx: -1 }
+    if (lead.value === 'from' && isDistinctFromToken(tokens, p))
+      return { isTable: false, leadKeyword: null, leadTokenIdx: -1 }
     if (
       Object.hasOwn(TABLE_LEAD_KEYWORDS, lead.value)
       || (includeDescribeSummarize && Object.hasOwn(STRING_SOURCE_EXTRA_LEAD_KEYWORDS, lead.value))
@@ -1306,7 +1328,7 @@ export function buildTableRe(names: readonly string[]): RegExp {
     .map(escapeRegExp)
     .join('|')
   const qualifier = '(?:(?:"[^"]+"|[A-Za-z_][\\w$]*)\\s*\\.\\s*){1,2}'
-  const parenOrLateral = '(?:(?:\\(|\\bLATERAL\\b)\\s*)*'
+  const parenOrLateral = '(?:(?:\\(|\\b(?:LATERAL|ONLY)\\b)\\s*)*'
   const re = new RegExp(`(\\b(?:FROM|JOIN|TABLE|PIVOT|UNPIVOT|PIVOT_WIDER|PIVOT_LONGER)(?:\\s+${parenOrLateral}|\\s*\\(\\s*${parenOrLateral})|,\\s*${parenOrLateral})(${qualifier})?(?:"?(${alternatives})"?|\\{\\{TABLE_(${alternatives})\\}\\})(?=[\\s,;)]|$)`, 'gi')
   tableReNames.set(re, new Set(names.map(name => name.toLowerCase())))
   return re
@@ -1486,8 +1508,18 @@ function nearestSameDepthClauseKeyword(masked: string, index: number): string | 
       while (start > 0 && /[\w$]/.test(masked[start - 1]!))
         start--
       const word = masked.slice(start, i + 1).toUpperCase()
-      if (Object.hasOwn(TABLE_LIST_STOP_KEYWORDS, word))
+      if (Object.hasOwn(TABLE_LIST_STOP_KEYWORDS, word)) {
+        const before = masked.slice(0, start).trimEnd()
+        if (before.endsWith('.') || /\bas$/i.test(before)) {
+          i = start - 1
+          continue
+        }
+        if (word === 'FROM' && /\bdistinct$/i.test(before)) {
+          i = start - 1
+          continue
+        }
         return word
+      }
       i = start - 1
       continue
     }

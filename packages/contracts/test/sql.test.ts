@@ -89,6 +89,10 @@ describe('@gscdump/contracts/sql', () => {
       ['pg_proc catalog view', 'SELECT * FROM pg_proc', 'disallowed system relation: pg_proc'],
       ['quoted duckdb_secrets view', 'SELECT * FROM "duckdb_secrets"', 'disallowed system relation: duckdb_secrets'],
       ['string literal FROM scan', 'SELECT * FROM \'s3://bucket/other.parquet\'', 'disallowed string literal table source'],
+      ['ONLY string literal FROM scan', 'SELECT * FROM ONLY \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['comma ONLY string literal FROM scan', 'SELECT * FROM (SELECT 1) a, ONLY \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal comma after AS where alias', 'SELECT * FROM (SELECT 1) AS where, \'/etc/passwd\'', 'disallowed string literal table source'],
+      ['string literal comma after qualified order column', 'SELECT * FROM dates d JOIN queries q ON d.order = q.order, \'/etc/passwd\'', 'disallowed string literal table source'],
       ['string literal JOIN scan', 'SELECT * FROM pages JOIN \'other.parquet\' ON true', 'disallowed string literal table source'],
       ['string literal comma FROM scan', 'SELECT * FROM pages, \'other.parquet\'', 'disallowed string literal table source'],
       ['string literal comma after subquery', 'SELECT * FROM (SELECT 1) a, \'/etc/passwd\'', 'disallowed string literal table source'],
@@ -138,6 +142,10 @@ describe('@gscdump/contracts/sql', () => {
       expect(assertSafeSql('SELECT "from pages" AS "with" FROM pages')).toEqual({ ok: true })
       expect(assertSafeSql('SELECT "current_date" FROM pages')).toEqual({ ok: true })
       expect(assertSafeSql('SELECT 1 AS "from", dates FROM pages', { boundTables: ['pages'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT 1 IS DISTINCT FROM \'/etc/passwd\', 2 FROM pages')).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT 1 IS NOT DISTINCT FROM \'foo\' FROM pages')).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT a IS DISTINCT FROM \'foo\', pages FROM dates', { boundTables: ['dates'] })).toEqual({ ok: true })
+      expect(assertSafeSql('SELECT * FROM dates WHERE a IS NOT DISTINCT FROM pages', { boundTables: ['dates'] })).toEqual({ ok: true })
       expect(assertSafeSql('WITH "pages as (select 1)" AS (SELECT 1) SELECT * FROM pages', { boundTables: [] })).toEqual({
         ok: false,
         reason: expect.stringContaining('{{TABLE_pages}}'),
@@ -186,6 +194,26 @@ describe('@gscdump/contracts/sql', () => {
         reason: expect.stringContaining('{{TABLE_pages}}'),
       })
       expect(assertSafeSql('SELECT * FROM (SELECT 1) a, LATERAL (pages)', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM ONLY pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM ONLY main.pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (SELECT 1) a, ONLY pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM (SELECT 1) AS where, pages', { boundTables: [] })).toEqual({
+        ok: false,
+        reason: expect.stringContaining('{{TABLE_pages}}'),
+      })
+      expect(assertSafeSql('SELECT * FROM {{TABLE_dates}} d JOIN {{TABLE_queries}} q ON d.order = q.order, pages', { boundTables: [] })).toEqual({
         ok: false,
         reason: expect.stringContaining('{{TABLE_pages}}'),
       })
@@ -370,6 +398,20 @@ describe('@gscdump/contracts/sql', () => {
       // Quoted identifier contents do not create fake FROM clauses or CTEs
       expect(findTableRefs('SELECT 1 AS "from", dates FROM pages', tableRe)).toEqual(['pages'])
       expect(findTableRefs('WITH "pages as (select 1)" AS (SELECT 1) SELECT * FROM pages', tableRe)).toEqual(['pages'])
+
+      // ONLY clauses, aliased/qualified stop keywords, and IS [NOT] DISTINCT FROM
+      expect(findTableRefs('SELECT * FROM ONLY pages', tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs('SELECT * FROM ONLY pages', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM ONLY "v_pages" AS "pages"',
+      )
+      expect(findTableRefs('SELECT * FROM (SELECT 1) a, ONLY pages', tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs('SELECT * FROM (SELECT 1) a, ONLY pages', tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT * FROM (SELECT 1) a, ONLY "v_pages" AS "pages"',
+      )
+      expect(findTableRefs('SELECT * FROM (SELECT 1) AS where, pages', tableRe)).toEqual(['pages'])
+      expect(findTableRefs('SELECT * FROM dates d JOIN queries q ON d.order = q.order, pages', tableRe)).toEqual(['dates', 'pages'])
+      expect(findTableRefs('SELECT a IS DISTINCT FROM \'foo\', pages FROM dates', tableRe)).toEqual(['dates'])
+      expect(findTableRefs('SELECT * FROM dates WHERE a IS NOT DISTINCT FROM pages', tableRe)).toEqual(['dates'])
 
       // Unqualified reference shadowed by an in-scope CTE is not rewritten or reported.
       const shadowed = 'WITH dates AS (SELECT 1 AS n) SELECT * FROM dates'
