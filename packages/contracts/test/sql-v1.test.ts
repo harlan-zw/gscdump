@@ -1,4 +1,5 @@
 import {
+  analyticsSqlMetaV1Schema,
   analyticsSqlRequestV1Schema,
   createGscdumpV1Protocol,
 } from '@gscdump/contracts/v1/http'
@@ -26,6 +27,21 @@ describe('analytics SQL v1 contracts', () => {
     expect(analyticsSqlRequestV1Schema.safeParse({ sql: 'SELECT 1', startDate: '2026-11-14', endDate: '2026-11-01' }).success).toBe(false)
     expect(analyticsSqlRequestV1Schema.safeParse({ sql: 'SELECT 1', limit: 10_001 }).success).toBe(false)
     expect(analyticsSqlRequestV1Schema.safeParse({ sql: 'SELECT 1', extra: true }).success).toBe(false)
+  })
+
+  it('accepts optional importedDates on analytics SQL response meta', () => {
+    const baseMeta = {
+      rowCount: 1,
+      truncated: false,
+      queryMs: 12,
+      engine: 'duckdb' as const,
+      searchType: 'web' as const,
+      requestedRange: null,
+      tables: ['dates'],
+      warnings: [],
+    }
+    expect(analyticsSqlMetaV1Schema.parse({ ...baseMeta, importedDates: ['2026-11-01'] }).importedDates).toEqual(['2026-11-01'])
+    expect(analyticsSqlMetaV1Schema.safeParse({ ...baseMeta, importedDates: ['not-a-date'] }).success).toBe(false)
   })
 
   it('registers analytics.sql.query and analytics.sql.schema with analytics:execute scope', () => {

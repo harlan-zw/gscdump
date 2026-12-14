@@ -117,6 +117,35 @@ describe('gscdump sql command', () => {
     })
   })
 
+  it('applies --start/--end to comma-joined Store tables after subqueries without breaking CTEs named dates', async () => {
+    const commaJoin = JSON.parse(await run(
+      'SELECT COUNT(*) AS n FROM (SELECT 1) AS seed, pages',
+      '--start',
+      '2026-04-10',
+      '--end',
+      '2026-04-10',
+    ))
+    expect(commaJoin).toEqual({ total: 1, data: [{ n: 2 }] })
+
+    const cteShadow = JSON.parse(await run(
+      'WITH dates AS (SELECT 1 AS n) SELECT * FROM dates',
+      '--start',
+      '2026-04-10',
+      '--end',
+      '2026-04-10',
+    ))
+    expect(cteShadow).toEqual({ total: 1, data: [{ n: 1 }] })
+
+    const populatedCteShadow = JSON.parse(await run(
+      'WITH pages AS (SELECT 42 AS n) SELECT * FROM pages',
+      '--start',
+      '2026-04-10',
+      '--end',
+      '2026-04-10',
+    ))
+    expect(populatedCteShadow).toEqual({ total: 1, data: [{ n: 42 }] })
+  })
+
   it('reads SQL from --file and lists local views with --schema', async () => {
     const file = join(dataDir, 'query.sql')
     await writeFile(file, 'SELECT SUM(clicks) AS clicks FROM pages', 'utf8')

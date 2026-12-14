@@ -1,5 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resetNodeDuckDB } from '@gscdump/engine/node'
@@ -8,6 +8,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createLocalStore } from '../src/local-store'
 import { createGscMcpServer, MCP_WRITE_TOOLS } from '../src/mcp/server'
+import { openSqlViews } from '../src/sql-views'
 import { recordStoreSite } from '../src/store-sites'
 
 function resultText(result: CallToolResult): string {
@@ -86,5 +87,25 @@ describe('local MCP run-sql tool', () => {
 
     expect(result.isError).toBe(true)
     expect(resultText(result)).toContain('read_parquet')
+  })
+
+  it('isolates DuckDB external access so outside files and config changes fail at the engine level', async () => {
+    const outsideDir = await mkdtemp(join(tmpdir(), 'gscdump-outside-'))
+    const secretCsv = join(outsideDir, 'secret.csv')
+    await writeFile(secretCsv, 'secret\ntop-secret\n', 'utf8')
+    const store = createLocalStore({ dataDir })
+    const views = await openSqlViews(store, { isolated: true })
+    try {
+      const allowed = await views.run('SELECT COUNT(*) AS n FROM pages')
+      expect(allowed.rows).toEqual([{ n: 2 }])
+
+      await expect(views.run(`SELECT * FROM read_csv('${secretCsv.replace(/'/g, '\'\'')}')`)).rejects.toThrow(/external access|Permission Error|not allowed|disabled/i)
+      await expect(views.run(`SELECT * FROM read_parquet('${join(outsideDir, 'other.parquet').replace(/'/g, '\'\'')}')`)).rejects.toThrow(/external access|Permission Error|not allowed|disabled/i)
+      await expect(views.run('SET enable_external_access = true')).rejects.toThrow(/lock|Permission Error|cannot be changed|Invalid Input/i)
+    }
+    finally {
+      views.close()
+      await rm(outsideDir, { recursive: true, force: true })
+    }
   })
 })

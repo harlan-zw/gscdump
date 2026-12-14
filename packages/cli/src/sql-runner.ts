@@ -4,10 +4,8 @@ import type { SqlResult, SqlViews } from './sql-views'
 import fs from 'node:fs/promises'
 import { isGenerativeAiTable } from 'gscdump/contracts'
 import {
-  buildTableRe,
   capSql,
   normalizeEngineDialect,
-  rewriteTableRefs,
   sanitizeEngineErrorMessage,
 } from 'gscdump/sql'
 import { createCommandContext, formatSiteResolution } from './context'
@@ -75,7 +73,7 @@ export async function describeSqlViews(views: SqlViews): Promise<LocalSqlExecuti
 export async function executeLocalSql(
   views: SqlViews,
   sql: string,
-  options: { startDate?: string, endDate?: string, limit?: number } = {},
+  options: { limit?: number } = {},
 ): Promise<LocalSqlExecutionResult> {
   const warnings = referencedTables(sql, views.emptyTables)
     .map(table => `No synced data for table ${table}. Run gscdump sync${isGenerativeAiTable(table) ? ' --scope generativeAi' : ''} --tables ${table} to fill it.`)
@@ -83,11 +81,6 @@ export async function executeLocalSql(
     logger.warn(warning)
 
   let statement = normalizeEngineDialect(sql)
-  if (options.startDate && options.endDate) {
-    const tableRe = buildTableRe(allTables())
-    const period = { start: options.startDate, end: options.endDate }
-    statement = rewriteTableRefs(statement, tableRe, table => table, () => period).sql
-  }
   if (options.limit !== undefined)
     statement = capSql(statement, options.limit + 1)
 
@@ -135,6 +128,9 @@ export async function runLocalSqlMode(opts: LocalSqlModeOptions): Promise<void> 
   const views = await openSqlViews(store, {
     ...(siteIds ? { siteIds } : {}),
     ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
+    ...(opts.startDate !== undefined ? { startDate: opts.startDate } : {}),
+    ...(opts.endDate !== undefined ? { endDate: opts.endDate } : {}),
+    isolated: true,
   })
   try {
     if (opts.mode.kind === 'sql') {
@@ -169,8 +165,6 @@ export async function runLocalSqlMode(opts: LocalSqlModeOptions): Promise<void> 
     const result = opts.mode.kind === 'schema'
       ? await describeSqlViews(views)
       : await executeLocalSql(views, opts.mode.sql, {
-          startDate: opts.startDate,
-          endDate: opts.endDate,
           limit: opts.limit,
         })
     const rows = result.rows

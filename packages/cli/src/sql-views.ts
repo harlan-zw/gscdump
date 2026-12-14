@@ -9,12 +9,13 @@ import type { TableSource } from './table-sources'
 import { DuckDBInstance, DuckDBTypeId } from '@duckdb/node-api'
 import { attachParquetIndex } from '@gscdump/engine/node'
 import { SCHEMAS } from '@gscdump/engine/schema'
-import { GSC_POSITION_MACRO_SQL } from 'gscdump/sql'
+import { buildTableRe, findTableRefs, GSC_POSITION_MACRO_SQL, maskSqlLiterals } from 'gscdump/sql'
 import { allTables } from './local-store'
 import { readSiteMap } from './store-sites'
 import { exportColumns, groupTableSources } from './table-sources'
 
 const RAW_SCHEMA = 'gsc_raw'
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 /**
  * `gsc_position(sum_position, impressions)` is the impression-weighted
@@ -28,6 +29,16 @@ export interface SqlViewScope {
   siteIds?: readonly string[]
   /** Limit the views to one search type. Omit for every search type. */
   searchType?: SearchType
+  /** Inclusive start date (`YYYY-MM-DD`) applied inside every Store view. */
+  startDate?: string
+  /** Inclusive end date (`YYYY-MM-DD`) applied inside every Store view. */
+  endDate?: string
+  /**
+   * Lock down DuckDB external access (`allowed_paths` restricted to the
+   * Store Parquet files, extensions disabled, configuration locked).
+   * Defaults to `true`.
+   */
+  isolated?: boolean
 }
 
 export interface SqlView {
@@ -51,10 +62,49 @@ export interface SqlViews {
   close: () => void
 }
 
-/** The tables of `tables` that a query names. A table name counts when it stands alone as a word. */
+const CTE_DEF_RE = /\b([a-z_][\w$]*)(?:\s*\([^)]*\))?\s+as\s+(?:not\s+)?(?:materialized\s+)?\(/gi
+
+/**
+ * Extract CTE definitions and their parenthesized body spans from literal-masked SQL.
+ * Used so `referencedTables` does not mistake a caller's CTE named `dates` or `pages`
+ * for the Store table of the same name unless the CTE body itself reads that Store table.
+ */
+function cteBodyByName(masked: string): Map<string, string> {
+  const bodies = new Map<string, string>()
+  CTE_DEF_RE.lastIndex = 0
+  for (let m = CTE_DEF_RE.exec(masked); m; m = CTE_DEF_RE.exec(masked)) {
+    const name = m[1]!.toLowerCase()
+    const bodyStart = m.index + m[0].length
+    let depth = 1
+    let i = bodyStart
+    while (i < masked.length && depth > 0) {
+      if (masked[i] === '(')
+        depth++
+      else if (masked[i] === ')')
+        depth--
+      i++
+    }
+    bodies.set(name, masked.slice(bodyStart, depth === 0 ? i - 1 : masked.length))
+  }
+  return bodies
+}
+
+/** The Store tables of `tables` that a query actually reads in FROM/JOIN position, excluding shadowed CTEs. */
 export function referencedTables(sql: string, tables: readonly TableName[]): TableName[] {
-  const words = new Set(sql.toLowerCase().match(/[a-z_][\w$]*/g) ?? [])
-  return tables.filter(table => words.has(table))
+  if (tables.length === 0)
+    return []
+  const masked = maskSqlLiterals(sql)
+  const tableRe = buildTableRe(tables)
+  const refs = new Set(findTableRefs(masked, tableRe))
+  const ctes = cteBodyByName(masked)
+  return tables.filter((table) => {
+    if (!refs.has(table))
+      return false
+    const cteBody = ctes.get(table)
+    if (cteBody === undefined)
+      return true
+    return findTableRefs(cteBody, buildTableRe([table])).includes(table)
+  })
 }
 
 /**
@@ -97,7 +147,43 @@ async function viewColumns(connection: DuckDBConnection, table: TableName): Prom
   return reader.getRowObjectsJS().map(row => ({ name: String(row.column_name), type: String(row.column_type) }))
 }
 
-async function createViews(connection: DuckDBConnection, sources: readonly TableSource[]): Promise<void> {
+function escapeSqlLiteral(value: string): string {
+  return value.replace(/'/g, '\'\'')
+}
+
+interface SqlViewDateBounds {
+  startDate: string
+  endDate: string
+}
+
+function resolveDateBounds(scope: SqlViewScope): SqlViewDateBounds | undefined {
+  if (scope.startDate === undefined && scope.endDate === undefined)
+    return undefined
+  if (!scope.startDate || !scope.endDate)
+    throw new Error('Provide both startDate and endDate together.')
+  if (!ISO_DATE_RE.test(scope.startDate) || !ISO_DATE_RE.test(scope.endDate))
+    throw new Error('Date bounds must use YYYY-MM-DD.')
+  if (scope.startDate > scope.endDate)
+    throw new Error('endDate must be on or after startDate.')
+  return { startDate: scope.startDate, endDate: scope.endDate }
+}
+
+async function isolateConnection(connection: DuckDBConnection, allowedFiles: readonly string[]): Promise<void> {
+  const allowedPaths = [...new Set(allowedFiles)]
+    .map(file => `'${escapeSqlLiteral(file)}'`)
+    .join(', ')
+  await connection.run(`SET allowed_paths = [${allowedPaths}]`)
+  await connection.run('SET autoinstall_known_extensions = false')
+  await connection.run('SET autoload_known_extensions = false')
+  await connection.run('SET enable_external_access = false')
+  await connection.run('SET lock_configuration = true')
+}
+
+async function createViews(
+  connection: DuckDBConnection,
+  sources: readonly TableSource[],
+  dateBounds?: SqlViewDateBounds,
+): Promise<void> {
   const byTable = new Map<TableName, TableSource[]>()
   for (const source of sources)
     byTable.set(source.table, [...(byTable.get(source.table) ?? []), source])
@@ -126,12 +212,16 @@ async function createViews(connection: DuckDBConnection, sources: readonly Table
         return `NULL::${column.type} AS ${column.name}`
       return column.type === 'DATE' ? `CAST(${column.name} AS DATE) AS ${column.name}` : column.name
     })
-    await connection.run(`CREATE OR REPLACE VIEW main.${table} AS SELECT ${withPageAlias(table, columns).join(', ')} FROM ${RAW_SCHEMA}.${table}`)
+    const whereClause = dateBounds && present.has('date')
+      ? ` WHERE CAST(date AS DATE) >= DATE '${dateBounds.startDate}' AND CAST(date AS DATE) <= DATE '${dateBounds.endDate}'`
+      : ''
+    await connection.run(`CREATE OR REPLACE VIEW main.${table} AS SELECT ${withPageAlias(table, columns).join(', ')} FROM ${RAW_SCHEMA}.${table}${whereClause}`)
   }
 }
 
 /** Open an in-memory DuckDB session with one view per Store table and the `gsc_position` macro. */
 export async function openSqlViews(store: LocalStore, scope: SqlViewScope = {}): Promise<SqlViews> {
+  const dateBounds = resolveDateBounds(scope)
   const entries = await store.engine.listLive({
     userId: store.userId,
     ...(scope.searchType !== undefined ? { searchType: scope.searchType } : {}),
@@ -147,7 +237,9 @@ export async function openSqlViews(store: LocalStore, scope: SqlViewScope = {}):
     instance.closeSync()
   }
   try {
-    await createViews(connection, sources)
+    if (scope.isolated ?? true)
+      await isolateConnection(connection, sources.flatMap(source => source.files))
+    await createViews(connection, sources, dateBounds)
     await connection.run(GSC_POSITION_MACRO)
     const views: SqlView[] = []
     for (const table of allTables()) {

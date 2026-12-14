@@ -144,6 +144,17 @@ describe('@gscdump/contracts/sql', () => {
       )
     })
 
+    it('detects comma-joined tables after parenthesized subqueries without matching SELECT/GROUP/CTE commas', () => {
+      const tableRe = buildTableRe(['pages', 'dates'])
+      const subqSql = 'SELECT COUNT(*) FROM (SELECT 1) AS seed, pages'
+      expect(findTableRefs(subqSql, tableRe)).toEqual(['pages'])
+      expect(rewriteTableRefs(subqSql, tableRe, name => `v_${name}`).sql).toBe(
+        'SELECT COUNT(*) FROM (SELECT 1) AS seed, "v_pages" AS "pages"',
+      )
+      expect(findTableRefs('SELECT clicks, pages FROM dates GROUP BY clicks, pages', tableRe)).toEqual(['dates'])
+      expect(findTableRefs('WITH seed AS (SELECT 1), pages AS (SELECT 2) SELECT * FROM seed', tableRe)).toEqual([])
+    })
+
     it('finds named relations only in table position', () => {
       expect(namedSqlRelations('SELECT pages, dates FROM queries JOIN bing_traffic USING (date)', ['pages', 'dates', 'queries', 'bing_traffic'])).toEqual(['queries', 'bing_traffic'])
     })

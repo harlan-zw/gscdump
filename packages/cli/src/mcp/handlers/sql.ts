@@ -51,6 +51,7 @@ export async function runSqlHandler(
   const views = await openSqlViews(store, {
     ...(siteIds ? { siteIds } : {}),
     ...(input.searchType ? { searchType: input.searchType } : {}),
+    isolated: true,
   })
   try {
     if (input.schemaOnly) {

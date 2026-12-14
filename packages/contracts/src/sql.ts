@@ -1012,6 +1012,62 @@ function aliasAfter(masked: string, from: number): { aliased: boolean, end: numb
   return { aliased: true, end: from + m[0].length + (named?.[0].length ?? 0) }
 }
 
+const TABLE_LIST_STOP_KEYWORDS: Readonly<Record<string, true>> = {
+  EXCEPT: true,
+  FROM: true,
+  GROUP: true,
+  HAVING: true,
+  INTERSECT: true,
+  INTO: true,
+  JOIN: true,
+  LIMIT: true,
+  OFFSET: true,
+  ON: true,
+  ORDER: true,
+  QUALIFY: true,
+  RETURNING: true,
+  SELECT: true,
+  SET: true,
+  UNION: true,
+  USING: true,
+  VALUES: true,
+  WHERE: true,
+  WINDOW: true,
+  WITH: true,
+}
+
+function nearestSameDepthClauseKeyword(masked: string, index: number): string | null {
+  let depth = 0
+  let i = index - 1
+  while (i >= 0) {
+    const c = masked[i]!
+    if (c === ')') {
+      depth++
+      i--
+      continue
+    }
+    if (c === '(') {
+      if (depth === 0)
+        return null
+      depth--
+      i--
+      continue
+    }
+    if (depth === 0 && /[A-Z_]/i.test(c)) {
+      let start = i
+      while (start > 0 && /[\w$]/.test(masked[start - 1]!))
+        start--
+      const word = masked.slice(start, i + 1).toUpperCase()
+      if (Object.hasOwn(TABLE_LIST_STOP_KEYWORDS, word))
+        return word
+      i = start - 1
+      continue
+    }
+    i--
+  }
+  return null
+}
+
 function scanTableRefs(masked: string, tableRe: RegExp): TableRefHit[] {
   const scan = globalRe(tableRe)
   scan.lastIndex = 0
@@ -1019,8 +1075,14 @@ function scanTableRefs(masked: string, tableRe: RegExp): TableRefHit[] {
   let itemEnd = -1
   for (let m = scan.exec(masked); m; m = scan.exec(masked)) {
     const lead = m[1]!
-    if (lead.startsWith(',') && (itemEnd < 0 || masked.slice(itemEnd, m.index).trim() !== ''))
-      continue
+    if (lead.startsWith(',')) {
+      const continuesPrevItem = itemEnd >= 0 && masked.slice(itemEnd, m.index).trim() === ''
+      if (!continuesPrevItem) {
+        const clause = nearestSameDepthClauseKeyword(masked, m.index)
+        if (clause !== 'FROM' && clause !== 'JOIN')
+          continue
+      }
+    }
     const alias = aliasAfter(masked, m.index + m[0].length)
     hits.push({ name: (m[2] ?? m[3])!, index: m.index, length: m[0].length, lead, aliased: alias.aliased })
     itemEnd = alias.end

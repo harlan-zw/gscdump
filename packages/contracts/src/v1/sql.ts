@@ -46,6 +46,7 @@ const analyticsSqlMetaShape = {
   requestedRange: analyticsSqlDateRangeV1Schema.nullable(),
   tables: z.array(z.string().min(1)),
   warnings: z.array(z.string()),
+  importedDates: z.array(isoDateSchema).optional(),
 }
 
 export const analyticsSqlMetaV1Schema = z.strictObject(analyticsSqlMetaShape)
