@@ -92,7 +92,7 @@ export function padTimeseries<T extends DateRowShape = DateRowShape>(
   const start = new Date(`${startDate}T00:00:00Z`)
   const end = new Date(`${endDate}T00:00:00Z`)
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()))
-    throw new Error(`padTimeseries: invalid date range ${startDate}..${endDate}`)
+    throw new TypeError(`padTimeseries: invalid date range ${startDate}..${endDate}`)
 
   for (let cursorMs = start.getTime(), endMs = end.getTime(); cursorMs <= endMs; cursorMs += MS_PER_DAY) {
     const dateStr = toIsoDate(new Date(cursorMs))
