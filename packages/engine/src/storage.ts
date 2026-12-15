@@ -406,6 +406,8 @@ export interface QueryExecuteOptions {
    * `dataSource.uri` is available.
    */
   fileKeys: Record<string, string[]>
+  /** Per file set, dates supplied by a finer partition of the same search type. */
+  excludedDates?: Record<string, ReadonlyMap<string, string[]>>
   /**
    * Per-placeholder table identity. Used by the executor to emit a
    * schema-correct empty fallback when a named file set is empty: an

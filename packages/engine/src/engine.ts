@@ -17,7 +17,7 @@ import type {
 } from './storage'
 import { normalizeUrl } from 'gscdump/normalize'
 import { buildLogicalPlan } from 'gscdump/query/plan'
-import { compactTieredImpl, dedupeOverlappingTiers, splitOverlappingTiers } from './compaction'
+import { compactTieredImpl, splitOverlappingTiers } from './compaction'
 import { gcOrphansImpl } from './gc'
 import { sumByStoredKey } from './ingest'
 import { dayPartition, hourPartition, inferSearchType, objectKey, tenantPrefix } from './layout'
@@ -250,6 +250,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
     opts.signal?.throwIfAborted()
     const profiler = opts.profiler
     const entries = Object.entries(opts.fileSets)
+    const excludedDates: Record<string, ReadonlyMap<string, string[]>> = {}
     const endList = profiler?.start('manifest.list', { fileSets: entries.length })
     const perSet = await Promise.all(
       entries.map(async ([name, ref]) => {
@@ -275,7 +276,10 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
         // scoped to the query window: `ref.partitions` is enumerated for the
         // query range, so a coarse file's days past that window must not count
         // against subsumption (the finer file covering them isn't enumerated).
-        return [name, dedupeOverlappingTiers(list, queryRangeOf(ref.partitions)).map(e => e.objectKey)] as const
+        const split = splitOverlappingTiers(list, queryRangeOf(ref.partitions))
+        if (split.excludedDates.size)
+          excludedDates[name] = split.excludedDates
+        return [name, split.kept.map(e => e.objectKey)] as const
       }),
     )
 
@@ -308,6 +312,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
       sql: opts.sql,
       params: opts.params ?? [],
       fileKeys,
+      ...(Object.keys(excludedDates).length ? { excludedDates } : {}),
       placeholderTables,
       dataSource,
       table,

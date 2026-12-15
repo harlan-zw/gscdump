@@ -304,10 +304,9 @@ function partitionSpan(partition: string): { rank: number, startMs: number, endM
  * Entries are walked finest-tier-first, newest-first within a tier, so a
  * coarse or stale file is dropped only when every day it covers is already
  * claimed. Subsumption is evaluated per searchType — a `web` monthly never
- * cancels a `discover` weekly, they cover disjoint data. Partial
- * month-boundary overlap (a weekly straddling two months alongside a kept
- * monthly) still double-counts those boundary days — eliminating that needs
- * per-file date predicates in the SQL, tracked separately. Unrecognised
+ * cancels a `discover` weekly, they cover disjoint data. For partial
+ * overlaps, excludedDates records the days a finer file already owns.
+ * The executor can then keep the other days from the coarse file. Unrecognised
  * partition shapes (`hourly/`, sidecar keys) are always kept.
  *
  * `queryRange` clamps every entry's day-span to the window the caller will
@@ -321,7 +320,8 @@ function partitionSpan(partition: string): { rank: number, startMs: number, endM
 export function splitOverlappingTiers(
   entries: ManifestEntry[],
   queryRange?: { start: string, end: string },
-): { kept: ManifestEntry[], subsumed: ManifestEntry[] } {
+): { kept: ManifestEntry[], subsumed: ManifestEntry[], excludedDates: Map<string, string[]> } {
+  const excludedDates = new Map<string, string[]>()
   const rangeStartMs = queryRange ? Date.parse(`${queryRange.start}T00:00:00Z`) : undefined
   const rangeEndMs = queryRange ? Date.parse(`${queryRange.end}T00:00:00Z`) : undefined
   const spanned: { entry: ManifestEntry, rank: number, startMs: number, endMs: number }[] = []
@@ -358,22 +358,23 @@ export function splitOverlappingTiers(
       covered = new Set<number>()
       coveredBySearchType.set(slice, covered)
     }
-    let fullyCovered = true
+    const previousSize = covered.size
+    const overlap: number[] = []
     for (let dayMs = startMs; dayMs <= endMs; dayMs += MS_PER_DAY) {
-      if (!covered.has(dayMs)) {
-        fullyCovered = false
-        break
-      }
+      if (covered.has(dayMs))
+        overlap.push(dayMs)
+      else
+        covered.add(dayMs)
     }
-    if (fullyCovered) {
+    if (covered.size === previousSize) {
       subsumed.push(entry)
       continue
     }
     kept.push(entry)
-    for (let dayMs = startMs; dayMs <= endMs; dayMs += MS_PER_DAY)
-      covered.add(dayMs)
+    if (overlap.length)
+      excludedDates.set(entry.objectKey, overlap.map(ms => new Date(ms).toISOString().slice(0, 10)))
   }
-  return { kept, subsumed }
+  return { kept, subsumed, excludedDates }
 }
 
 /** Entries worth reading — see {@link splitOverlappingTiers}. */

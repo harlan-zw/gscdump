@@ -163,6 +163,43 @@ describe('local sync coverage', () => {
     expect(stderr.join('\n')).not.toContain('misses')
   })
 
+  it.each(['Image data', 'a refreshed day in a compacted week'])('compares Web clicks once with %s', async (scenario) => {
+    const store = createLocalStore({ dataDir: join(directory, 'store') })
+    const dates = days('2026-03-12', 4)
+    const updated = '2026-03-12'
+    for (const table of ['dates', 'pages', 'page_queries'] as const) {
+      const scope = { userId: store.userId, siteId: store.siteIdFor(SITE), table }
+      const rows = (date: string, clicks: number) => [{
+        date,
+        clicks,
+        impressions: 1000,
+        sum_position: 2000,
+        ...(table === 'dates' ? {} : { url: '/a' }),
+        ...(table === 'page_queries' ? { query: 'alpha' } : {}),
+      }]
+      await seed(table, dates, date => rows(date, date === updated ? 10 : 100))
+      if (scenario === 'Image data') {
+        await store.engine.writeDay({ ...scope, date: updated, searchType: 'image' }, rows(updated, 500))
+      }
+      else {
+        await store.engine.compactTiered({ ...scope, now: () => Date.parse('2026-05-01') }, { raw: 1, d7: 999, d30: 999 })
+        await store.engine.writeDay({ ...scope, date: updated }, rows(updated, 20))
+      }
+    }
+
+    await cli('report', 'movers', '--site', SITE, '--start', '2026-03-11', '--end', updated, '--json')
+    const report = JSON.parse(stdout.join('\n'))
+    const delta = scenario === 'Image data' ? -90 : -80
+    expect(report.sections[0]).toMatchObject({ id: 'site-change', coverage: 'full', summary: { delta } })
+    expect(report.sections).toContainEqual(expect.objectContaining({
+      id: 'decliners',
+      findings: expect.arrayContaining([
+        expect.objectContaining({ metrics: expect.objectContaining({ lostClicks: -delta }) }),
+        expect.objectContaining({ metrics: expect.objectContaining({ clicksChange: delta }) }),
+      ]),
+    }))
+  })
+
   it('compares Site totals with the preceding period by default', async () => {
     await seed('dates', days('2026-03-20', 2), date => [{ date, clicks: date === '2026-03-20' ? 8 : 12, impressions: 100, sum_position: 200 }])
     await cli('analyze', 'site-change', '--site', SITE, '--start', '2026-03-20', '--end', '2026-03-20', '--json')

@@ -11,6 +11,7 @@ import type {
   CodecCtx,
   DataSource,
   ParquetCodec,
+  QueryExecuteOptions,
   QueryExecutor,
   Row,
   TableName,
@@ -253,38 +254,58 @@ function dedupedMergeSql(table: TableName, fileListSql: string): string {
 }
 
 /**
- * Replace every `read_parquet({{NAME}}, union_by_name = true)` occurrence
- * (any whitespace, any `union_by_name` variant) with a schema-correct
- * empty subquery when the named file set has no keys. Without this,
+ * Rewrite named parquet scans for partial overlaps and empty inputs.
+ * Empty sets need a schema-correct empty subquery. Without this,
  * DuckDB errors with a Binder Error on `read_parquet([])` because it
  * can't infer the schema from an empty literal. Analyzers that use
  * `{{FILES_PREV}}` against a prev-window that happens to have no parquets
  * (e.g. movers/decay run on fresh data) hit this without the fallback.
  */
-function rewriteEmptyFileSets(
+function rewriteFileSets(
   sql: string,
   placeholders: Record<string, string[]>,
-  defaultTable: TableName,
-  placeholderTables?: Record<string, TableName>,
+  { table, placeholderTables, fileKeys, excludedDates }: QueryExecuteOptions,
 ): string {
   let out = sql
-  for (const [name, keys] of Object.entries(placeholders)) {
-    if (keys.length > 0)
+  for (const [name, paths] of Object.entries(placeholders)) {
+    const exclusions = excludedDates?.[name]
+    if (paths.length && !exclusions?.size)
       continue
-    const tableForName = placeholderTables?.[name] ?? defaultTable
-    const emptyFallback = `(SELECT * FROM ${emptyTableSchema(tableForName)} WHERE FALSE)`
     const pattern = new RegExp(
       `read_parquet\\(\\s*\\{\\{${name}\\}\\}\\s*(?:,\\s*union_by_name\\s*=\\s*true\\s*)?\\)`,
-      'g',
+      'gi',
     )
-    out = out.replace(pattern, emptyFallback)
+    if (!paths.length) {
+      const schema = emptyTableSchema(placeholderTables?.[name] ?? table)
+      out = out.replace(pattern, `(SELECT * FROM ${schema} WHERE FALSE)`)
+      continue
+    }
+    // Keep the ordinary files in one scan. Only partially superseded
+    // files need their own predicate, before any grouping or aggregation.
+    const ordinary: string[] = []
+    const scans: string[] = []
+    for (const [i, path] of paths.entries()) {
+      const days = exclusions?.get(fileKeys[name]![i]!)
+      if (!days?.length) {
+        ordinary.push(path)
+        continue
+      }
+      const skipped = days.map(day => `'${sqlEscape(day)}'`).join(', ')
+      scans.push(`SELECT * FROM read_parquet('${sqlEscape(path)}') WHERE date NOT IN (${skipped})`)
+    }
+    if (ordinary.length) {
+      const files = ordinary.map(path => `'${sqlEscape(path)}'`).join(', ')
+      scans.push(`SELECT * FROM read_parquet([${files}], union_by_name = true)`)
+    }
+    out = out.replace(pattern, () => `(${scans.join(' UNION ALL BY NAME ')})`)
   }
   return out
 }
 
 export function createDuckDBExecutor(factory: DuckDBFactory, options: DuckDBReadOptions = {}): QueryExecutor {
   return {
-    async execute({ sql, params, fileKeys, placeholderTables, dataSource, table, signal, profiler }) {
+    async execute(input) {
+      const { sql, params, fileKeys, dataSource, signal, profiler } = input
       signal?.throwIfAborted()
       const db = await factory.getDuckDB()
 
@@ -341,7 +362,7 @@ export function createDuckDBExecutor(factory: DuckDBFactory, options: DuckDBRead
         // resolved to a native URI for free).
         endRegister?.({ buffered: registered.length })
         signal?.throwIfAborted()
-        const rewritten = rewriteEmptyFileSets(sql, placeholders, table, placeholderTables)
+        const rewritten = rewriteFileSets(sql, placeholders, input)
         const finalSql = substituteNamedFiles(rewritten, placeholders)
         const endQuery = profiler?.start('query.run')
         const rows = await db.query(finalSql, params)

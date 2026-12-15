@@ -223,7 +223,8 @@ export async function resolveAnalysisSource(args: ResolveAnalysisSourceArgs): Pr
     stopAtRoute(route, req, state.auth)
 
   if (route.kind === 'local') {
-    const source = createEngineQuerySource({ engine: store.engine, ctx: { userId: store.userId, siteId: store.siteIdFor(site!) } })
+    // Match the Web coverage checked by analysisNeeds and newestDoneDate.
+    const source = createEngineQuerySource({ engine: store.engine, ctx: { userId: store.userId, siteId: store.siteIdFor(site!) }, searchType: 'web' })
     return { source, siteUrl: site!, isLive: false, anchor, runAnalysis: makeRunAnalysis(source, 'local') }
   }
 
