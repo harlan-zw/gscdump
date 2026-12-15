@@ -38,6 +38,28 @@ describe('movers report', () => {
     comparison: { start: '2025-01-15', end: '2025-01-21' },
   }
 
+  it('keeps the same lost clicks separate across query and page breakdowns', async () => {
+    const ctx: ReportContext = { site: SITE, window, params: {}, registryVersion: 't' }
+    const analyzers = stubRegistry([
+      stubAnalyzer('movers', [
+        { keyword: 'widgets', page: '/widgets', baselineClicks: 80, recentClicks: 20, clicksChange: -60, clicksChangePercent: -75, direction: 'declining' },
+      ]),
+      stubAnalyzer('decay', [
+        { page: '/widgets', previousClicks: 80, currentClicks: 20, lostClicks: 60, declinePercent: 0.75 },
+      ]),
+      stubAnalyzer('striking-distance', []),
+    ])
+
+    const report = await runReport(moversReport, { source, analyzers, ctx })
+    const section = report.sections.find(s => s.id === 'decliners')!
+    expect(section.summary).toEqual({
+      direction: 'down',
+      magnitudeLabel: 'Shown queries lost 60 clicks. Shown pages lost 60 clicks. Losses may overlap.',
+    })
+    expect(section.severity).toBe('medium')
+    expect(section.findings.map(f => f.entity.kind)).toEqual(['query', 'page'])
+  })
+
   it('produces rising / decliners / striking-distance sections', async () => {
     const ctx: ReportContext = { site: SITE, window, params: {}, registryVersion: 't' }
     const analyzers = stubRegistry([
@@ -55,7 +77,8 @@ describe('movers report', () => {
     const out = await runReport(moversReport, { source, analyzers, ctx })
     expect(out.sections.map(s => s.id)).toEqual(['rising', 'decliners', 'striking-distance'])
     expect(out.sections[0]!.findings[0]!.entity.value).toBe('best widgets')
-    expect(out.sections[1]!.severity).toBe('high') // 70 + 95 = 165 lost
+    expect(out.sections[1]!.severity).toBe('medium')
+    expect(out.sections[1]!.summary.magnitudeLabel).toBe('Shown queries lost 70 clicks. Shown pages lost 95 clicks. Losses may overlap.')
     expect(out.sections[2]!.findings[0]!.metrics.potentialClicks).toBe(600)
     expect(out.meta.degraded).toBe(false)
   })

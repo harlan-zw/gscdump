@@ -134,7 +134,8 @@ describe('partially-covered sections stay real', () => {
     const byId = new Map(out.sections.map(s => [s.id, s]))
     expect(byId.get('rising')!.severity).not.toBe('unknown')
     const decliners = byId.get('decliners')!
-    expect(decliners.severity).not.toBe('unknown')
+    expect(decliners.severity).toBe('medium')
+    expect(decliners.summary.delta).toBe(-70)
     expect(decliners.findings.length).toBeGreaterThan(0)
     expect(decliners.coverage).toBe('partial')
     // `striking` is the section's only feeding step and it failed.
