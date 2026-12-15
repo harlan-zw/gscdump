@@ -78,13 +78,14 @@ export function createSqliteInsightRunner<TSchema extends DrizzleSchema = Analyt
   const { executor, logger, rowsAsArrays, schema: schemaOverride } = opts
 
   const executors: SqliteProxyExecutors = {
-    all: async (sql, params, rowMode) => {
+    all: (async (sql, params, rowMode) => {
       const { rows } = await executor(sql, params, 'all')
       return rowsAsArrays && rowMode === 'array'
         ? rows.map(row => isObjectRow(row) ? Object.values(row) : row)
         : rows
-    },
-    get: async (sql, params, rowMode) => {
+    }) as SqliteProxyExecutors['all'],
+    // Raw get uses object mode, but positional executors can still return an array.
+    get: (async (sql, params, rowMode) => {
       const { rows } = await executor(sql, params, 'get')
       const [first] = rows
       if (Array.isArray(first))
@@ -92,7 +93,7 @@ export function createSqliteInsightRunner<TSchema extends DrizzleSchema = Analyt
       if (isObjectRow(first))
         return rowsAsArrays && rowMode === 'array' ? Object.values(first) : first
       return rows.length ? rows : undefined
-    },
+    }) as SqliteProxyExecutors['get'],
     run: (sql, params) => executor(sql, params, 'run'),
   }
 
