@@ -1,6 +1,6 @@
 import type { DuckDBHandle } from './duckdb'
 import type { ManifestEntry } from './storage'
-import { dateExclusions, knownDates } from './date-ownership'
+import { dateExclusions, knownDates, refreshTimes } from './date-ownership'
 import { sqlEscape } from './sql-bind'
 
 /** Read only the date column for legacy files that lack a coverage record. */
@@ -9,7 +9,7 @@ export async function disjointScan(
   paths: string[],
   files: ManifestEntry[],
   range?: { start: string, end: string },
-): Promise<string | undefined> {
+): Promise<{ scan?: string, dateRefreshes?: Record<string, number> }> {
   const dates = files.map(file => knownDates(file) ?? [])
   const queries = paths.flatMap((path, i) => knownDates(files[i]!)
     ? []
@@ -20,8 +20,10 @@ export async function disjointScan(
       dates[Number(row.idx)]!.push(String(row.day))
   }
   const exclusions = dateExclusions(files, dates, range)
-  if (exclusions.some(days => days.length))
-    return filteredScan(paths, exclusions)
+  return {
+    scan: exclusions.some(days => days.length) ? filteredScan(paths, exclusions) : undefined,
+    dateRefreshes: range ? undefined : refreshTimes(files, dates),
+  }
 }
 
 function filteredScan(paths: string[], exclusions: string[][]): string {

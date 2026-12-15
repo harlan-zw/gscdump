@@ -379,10 +379,9 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
     })
     // A legacy partition name alone cannot prove that a day is safe to retire.
     // Keep the competing files available to the date-aware reader.
-    const proven = executor.resolvesDateOverlaps
-      ? live.filter(entry => entry.coveredDates || entry.partition.startsWith('daily/'))
-      : live
-    const { subsumed } = splitOverlappingTiers(proven)
+    const subsumed = executor.resolvesDateOverlaps
+      ? (await import('./date-ownership')).fullyReplaced(live)
+      : splitOverlappingTiers(live).subsumed
     if (subsumed.length === 0)
       return { retired: 0, partitions: [] }
     // registerVersions([], superseding) retires `superseding` atomically with

@@ -199,7 +199,7 @@ async function runStage(
       { userId: ctx.userId, siteId: ctx.siteId, table: ctx.table, partition: targetPartition },
       async () => {
         const key = objectKey(ctx, ctx.table, targetPartition, now, searchType as ReturnType<typeof inferSearchType>)
-        const { bytes, rowCount } = await deps.codec.compactRows(
+        const { bytes, rowCount, dateRefreshes } = await deps.codec.compactRows(
           { table: ctx.table, ...(plan.resolveDates ? { datePartitions: plan.files } : {}) },
           plan.files.map(e => e.objectKey),
           key,
@@ -217,6 +217,8 @@ async function runStage(
           createdAt: now,
           schemaVersion: currentSchemaVersion(ctx.table),
           tier: stage.outputTier,
+          refreshedAt: plan.files[0]!.refreshedAt ?? plan.files[0]!.createdAt,
+          dateRefreshes: dateRefreshes ?? plan.dateRefreshes,
           ...(plan.coveredDates ? { coveredDates: plan.coveredDates } : {}),
           ...(searchType !== 'web' ? { searchType: searchType as ReturnType<typeof inferSearchType> } : {}),
         }

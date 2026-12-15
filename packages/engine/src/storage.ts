@@ -111,6 +111,8 @@ export interface ManifestEntry {
   coveredDates?: string[]
   /** Preserve the original data priority when a URL purge rewrites a file. */
   refreshedAt?: number
+  /** Original refresh time of each day when combining differently aged inputs. */
+  dateRefreshes?: Record<string, number>
   /** Table schema version at write time. Omitted on pre-#27 entries — treat as 1. */
   schemaVersion?: number
   /**
@@ -349,6 +351,8 @@ export interface ManifestStore {
 export interface WriteResult {
   bytes: number
   rowCount: number
+  /** Per-day priorities discovered when compacting legacy files. */
+  dateRefreshes?: Record<string, number>
 }
 
 export interface CodecCtx {

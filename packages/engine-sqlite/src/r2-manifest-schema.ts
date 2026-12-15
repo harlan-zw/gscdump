@@ -19,6 +19,7 @@
 // (migrationPhase, migrationReadFrom) as plain values, so this layer never
 // sees a host user row.
 
+import type { ManifestEntry } from '@gscdump/engine'
 import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core'
 
@@ -48,6 +49,7 @@ export const r2Manifest = sqliteTable('r2_manifest', {
   searchType: text('search_type'),
   // Table schema version at write time; omitted rows treat as 1.
   schemaVersion: integer('schema_version'),
+  dateOwnership: text('date_ownership', { mode: 'json' }).$type<Pick<ManifestEntry, 'coveredDates' | 'refreshedAt' | 'dateRefreshes'>>(),
 }, t => [
   index('idx_r2_manifest_live').on(t.userId, t.siteId, t.table, t.partition, t.retiredAt),
   index('idx_r2_manifest_lookup').on(t.userId, t.siteId, t.table, t.searchType, t.tier, t.partition, t.retiredAt),

@@ -15,13 +15,13 @@ const week = { raw: 1, d7: 999, d30: 999 }
 const month = { raw: 1, d7: 1, d30: 999 }
 const quarter = { raw: 1, d7: 1, d30: 1 }
 
-function fixture() {
+function fixture(today = '2026-06-01') {
   const db = createNodeDuckDBHandle()
   const factory = { getDuckDB: async () => db }
   const dataSource = createInMemoryDataSource()
   const manifestStore = createInMemoryManifestStore()
   const codec = createDuckDBCodec(factory)
-  let clock = Date.parse('2026-06-01')
+  let clock = Date.parse(today)
   const now = () => ++clock
   const engine = createStorageEngine({ dataSource, manifestStore, codec, executor: createDuckDBExecutor(factory), now })
   const rows = (date: string, urls: string[]): Row[] => urls.map(url => ({ date, url, clicks: 10, impressions: 100, sum_position: 100 }))
@@ -127,6 +127,25 @@ describe('daily refreshes in the Store', () => {
     expect(await pages(sunday, monday)).toEqual(['/monday', '/sunday'])
     if (before === 'monthly/2026-01')
       expect(await engine.listLive(scope)).toMatchObject([{ tier: 'd90' }])
+  })
+
+  it.each([
+    ['2026-06-01', true],
+    ['2026-06-01', false],
+    ['2026-08-01', true],
+    ['2026-08-01', false],
+  ] as const)('preserves April 5 when compacting on %s (April newer %s)', async (today, aprilNewer) => {
+    const { compact, pages, legacyFile } = fixture(today)
+    const sunday = '2026-04-05'
+    const older = aprilNewer ? 'monthly/2026-03' : 'monthly/2026-04'
+    const newer = aprilNewer ? 'monthly/2026-04' : 'monthly/2026-03'
+    await legacyFile(older, sunday, '/stale')
+    await legacyFile(newer, sunday, '/current')
+    // The opposite quarter contains a different day refreshed later.
+    await legacyFile(aprilNewer ? 'monthly/2026-01' : 'monthly/2026-05', aprilNewer ? '2026-01-20' : '2026-05-20', '/unrelated')
+    expect(await pages(sunday, sunday)).toEqual(['/current'])
+    await compact(quarter)
+    expect(await pages(sunday, sunday)).toEqual(['/current'])
   })
 
   it('respects a newer replacement that actually contains the same Sunday', async () => {

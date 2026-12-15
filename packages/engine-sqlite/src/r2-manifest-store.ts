@@ -57,6 +57,9 @@ function toRow(e: ManifestEntry): typeof r2Manifest.$inferInsert {
     tier: e.tier ?? null,
     searchType: e.searchType ?? null,
     schemaVersion: e.schemaVersion ?? null,
+    dateOwnership: e.coveredDates || e.refreshedAt !== undefined || e.dateRefreshes
+      ? { coveredDates: e.coveredDates, refreshedAt: e.refreshedAt, dateRefreshes: e.dateRefreshes }
+      : null,
   }
 }
 
@@ -74,6 +77,9 @@ function fromRow(r: typeof r2Manifest.$inferSelect): ManifestEntry {
     ...(r.tier !== null ? { tier: r.tier as CompactionTier } : {}),
     ...(r.searchType !== null ? { searchType: r.searchType as SearchType } : {}),
     ...(r.schemaVersion !== null ? { schemaVersion: r.schemaVersion } : {}),
+    ...(r.dateOwnership?.coveredDates && { coveredDates: r.dateOwnership.coveredDates }),
+    ...(r.dateOwnership?.refreshedAt !== undefined && { refreshedAt: r.dateOwnership.refreshedAt }),
+    ...(r.dateOwnership?.dateRefreshes && { dateRefreshes: r.dateOwnership.dateRefreshes }),
   }
 }
 
@@ -206,6 +212,7 @@ export function createD1ManifestStore(db: AnalyticsManifestDb): ManifestStore {
               tier: sql`excluded.tier`,
               searchType: sql`excluded.search_type`,
               schemaVersion: sql`excluded.schema_version`,
+              dateOwnership: sql`excluded.date_ownership`,
             },
           }),
       )

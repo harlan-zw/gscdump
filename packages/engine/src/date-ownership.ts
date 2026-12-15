@@ -1,5 +1,5 @@
 import type { ManifestEntry, ParquetCodec } from './storage'
-import { newestFirst, overlappingDateFiles, partitionSpan } from './compaction'
+import { newestFirst, partitionSpan } from './compaction'
 import { inferSearchType, mondayOfWeek } from './layout'
 
 export function knownDates(file: ManifestEntry): string[] | undefined {
@@ -17,58 +17,94 @@ function mayContain(file: ManifestEntry, day: string): boolean {
   return ms >= span.startMs && ms <= span.endMs
 }
 
+function refreshed(file: ManifestEntry, day: string): number {
+  return file.dateRefreshes?.[day] ?? file.refreshedAt ?? file.createdAt
+}
+
+/** Moving a day to a different tier must never change its refresh priority. */
+function prefer(a: ManifestEntry, b: ManifestEntry, day: string): boolean {
+  const time = refreshed(a, day) - refreshed(b, day)
+  if (time)
+    return time > 0
+  const tier = (partitionSpan(a.partition)?.rank ?? 0) - (partitionSpan(b.partition)?.rank ?? 0)
+  return tier ? tier < 0 : a.objectKey < b.objectKey
+}
+
 /**
- * The first file owns every key for its day, even if no rows survived.
- * A legacy parquet scan can prove presence but cannot distinguish a missing
- * day from an empty refresh. Never fill that gap with a competing older file.
+ * The winning file owns every key on that day, including removed keys.
+ * A legacy scan can prove presence but cannot distinguish a missing day
+ * from an empty refresh. Never fill that gap with a competing older file.
  */
 export function dateExclusions(files: ManifestEntry[], dates: string[][], range?: { start: string, end: string }): string[][] {
-  const seen = new Set<string>()
-  const legacy: ManifestEntry[] = []
-  return files.map((file, index) => {
+  const owners = new Map<string, number>()
+  const exclusions = files.map((): string[] => [])
+  const legacy = files.filter(file => !knownDates(file))
+  for (const [index, file] of files.entries()) {
     const source = inferSearchType(file)
-    const excluded: string[] = []
     for (const day of dates[index]!) {
       if (range && (day < range.start || day > range.end))
         continue
       const key = `${source}/${day}`
-      if (seen.has(key)) {
-        excluded.push(day)
+      const other = owners.get(key)
+      if (other !== undefined && prefer(files[other]!, file, day)) {
+        exclusions[index]!.push(day)
         continue
       }
-      if (legacy.some(other => inferSearchType(other) === source && mayContain(other, day)))
-        throw new Error(`Incomplete Store coverage for ${day}. Sync this day again to resolve overlapping legacy files.`)
-      seen.add(key)
+      if (other !== undefined)
+        exclusions[other]!.push(day)
+      owners.set(key, index)
     }
-    if (!knownDates(file))
-      legacy.push(file)
-    return excluded
-  })
+  }
+  if (legacy.length) {
+    for (const [key, index] of owners) {
+      const day = key.slice(key.indexOf('/') + 1)
+      const winner = files[index]!
+      if (legacy.some(other => inferSearchType(other) === inferSearchType(winner) && prefer(other, winner, day) && mayContain(other, day)))
+        throw new Error(`Incomplete Store coverage for ${day}. Sync this day again to resolve overlapping legacy files.`)
+    }
+  }
+  return exclusions
+}
+
+/** A compaction bucket contains one tier and one search type. */
+export function refreshTimes(files: ManifestEntry[], dates: string[][]): Record<string, number> {
+  const result: Record<string, number> = {}
+  for (const [index, days] of dates.entries()) {
+    for (const day of days)
+      result[day] = Math.max(result[day] ?? -Infinity, refreshed(files[index]!, day))
+  }
+  return result
+}
+
+export function fullyReplaced(entries: ManifestEntry[]): ManifestEntry[] {
+  const files = entries.filter(file => knownDates(file))
+  const dates = files.map(file => knownDates(file)!)
+  const excluded = dateExclusions(files, dates)
+  return files.filter((_, i) => dates[i]!.length === excluded[i]!.length)
 }
 
 interface CompactionPlan {
   files: ManifestEntry[]
   coveredDates?: string[]
+  dateRefreshes?: Record<string, number>
   resolveDates?: boolean
 }
 
-/** Each bucket has one input tier and one search type. */
 export function planCompaction(entries: ManifestEntry[], codec: ParquetCodec): CompactionPlan | undefined {
   const files = [...entries].sort(newestFirst)
   const dates = files.map(knownDates)
   if (!dates.every((days): days is string[] => days !== undefined)) {
-    // Never lose known empty days or collapse competing legacy versions.
+    // Do not infer empty days from a legacy file or combine competing snapshots.
     if (dates.some(Boolean) || new Set(files.map(f => f.partition)).size !== files.length)
       return
-    // Adjacent months have distinct Mondays. A calendar backfill can still
-    // contain the previous month's final Sunday. Check its actual dates.
-    if (overlappingDateFiles(files))
-      return codec.supportsDateExclusions ? { files, resolveDates: true } : undefined
-    return { files }
+    if (files.length === 1)
+      return { files, dateRefreshes: files[0]!.dateRefreshes }
+    // Scan actual dates to preserve refresh priority across month boundaries.
+    return codec.supportsDateExclusions ? { files, resolveDates: true } : undefined
   }
-  const coveredDates = [...new Set(dates.flat())].sort()
-  if (coveredDates.length === dates.reduce((count, days) => count + days.length, 0))
-    return { files, coveredDates }
-  if (codec.supportsDateExclusions)
-    return { files, coveredDates, resolveDates: true }
+  const dateRefreshes = refreshTimes(files, dates)
+  const coveredDates = Object.keys(dateRefreshes).sort()
+  const overlaps = coveredDates.length !== dates.reduce((count, days) => count + days.length, 0)
+  if (!overlaps || codec.supportsDateExclusions)
+    return { files, coveredDates, dateRefreshes, resolveDates: overlaps }
 }
