@@ -4,7 +4,7 @@ Search Console data for the page you are developing, in Vite DevTools, Nuxt DevT
 
 The dock shows clicks, impressions, CTR, and average position for the page that is open in your app, with the change against the previous window, a daily chart, and the top queries. It follows client-side navigation. Type any path or URL to read another page.
 
-The data comes from your gscdump [Hosted record](https://gscdump.com), so the devtool makes no calls to Google.
+The data comes from your gscdump [Hosted record](https://gscdump.com/?utm_source=npm&utm_medium=readme&utm_campaign=gscdump-devframe), so the devtool makes no calls to Google.
 
 ```bash
 npm install -D @gscdump/devframe
@@ -52,7 +52,7 @@ The module runs during development only. Set `gscdump.enabled: false` to skip it
 If Nuxt DevTools is disabled, the module skips the dock too.
 Credentials stay on the dev server. Never put them in public runtime config.
 
-Setup guides: [Nuxt](https://gscdump.com/google-search-console/nuxt) and [Vite](https://gscdump.com/google-search-console/vite).
+Setup guides: [Nuxt](https://gscdump.com/google-search-console/nuxt?utm_source=npm&utm_medium=readme&utm_campaign=gscdump-devframe) and [Vite](https://gscdump.com/google-search-console/vite?utm_source=npm&utm_medium=readme&utm_campaign=gscdump-devframe).
 
 ## Any devframe hub
 

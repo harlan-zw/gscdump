@@ -29,7 +29,7 @@ operations across partner, analytics, and realtime.
 
 Focused guides:
 
-- [SDK documentation on gscdump.com](https://gscdump.com/gscdump-sdk) and [Builders overview](https://gscdump.com/builders)
+- [SDK documentation on gscdump.com](https://gscdump.com/gscdump-sdk?utm_source=npm&utm_medium=readme&utm_campaign=gscdump-sdk) and [Builders overview](https://gscdump.com/builders?utm_source=npm&utm_medium=readme&utm_campaign=gscdump-sdk)
 - [Quickstart](../../docs/guides/hosted-v1.md#quickstart)
 - [Authentication](../../docs/guides/hosted-v1.md#authentication)
 - [Errors](../../docs/guides/hosted-v1.md#errors)
