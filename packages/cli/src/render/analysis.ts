@@ -4,9 +4,10 @@ import { MAX_FETCH_BUDGET } from '@gscdump/engine/analysis-types'
 import { parseGscSiteUrl } from 'gscdump'
 import { barColumn, calendarBuckets, renderBars, renderShare, renderSparklines } from './charts'
 import { renderTable, textLines } from './layout'
-import { finite, formatMetric, metricLabel } from './metrics'
+import { finite, formatMetric, metricLabel, signed } from './metrics'
 
 export const ANALYZER_DISPLAY: Record<string, { title: string, description: string }> = {
+  'site-change': { title: 'Site change', description: 'Compare Site clicks, impressions, CTR and average position across two periods' },
   'zero-click': { title: 'Low-CTR queries', description: 'Find low-CTR search queries with high impressions and strong positions; clicks can be nonzero' },
   'content-velocity': { title: 'Newly observed search queries', description: 'Count search queries first observed within the selected window, by week' },
   'intent-atlas': { title: 'Shared-word query groups', description: 'Group search queries by shared words, without classifying Search Intent' },
@@ -105,7 +106,20 @@ export function renderAnalysis(result: AnalysisResult, context: AnalysisDisplayC
     lines.push(...textLines(warning, options, 'warning'))
   lines.push('')
   if (!rows.length) {
-    lines.push(...textLines('No results for this period.', options))
+    lines.push(...textLines(context.id === 'site-change' ? 'Site change unavailable. Both windows need complete daily data.' : 'No results for this period.', options))
+    return lines.join('\n')
+  }
+  if (context.id === 'site-change') {
+    const change = asRecord(rows[0])
+    const periods = [
+      { period: 'Previous', ...asRecord(change.previous) },
+      { period: 'Current', ...asRecord(change.current) },
+    ]
+    lines.push(...renderTable(periods, columnsFor(periods, ['period', 'clicks', 'impressions', 'ctr', 'position']), options), '')
+    const impressions = finite(change.impressionClicks)
+    const ctr = finite(change.ctrClicks)
+    const split = impressions === null || ctr === null ? 'CTR split unavailable.' : `Impressions ${signed(impressions)} clicks. CTR ${signed(ctr)} clicks.`
+    lines.push(...textLines(`Click change ${formatMetric('clicks', change.clicksChange)}. ${split}`, options))
     return lines.join('\n')
   }
   if (context.id === 'brand') {

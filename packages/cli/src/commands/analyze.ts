@@ -126,7 +126,7 @@ const COMPARISON_ARGS = {
 }
 
 /** Analyzers that compare the window with a previous period. */
-const COMPARISON_TOOLS = new Set<AnalysisTool>(['movers', 'decay'])
+const COMPARISON_TOOLS = new Set<AnalysisTool>(['movers', 'decay', 'site-change'])
 
 /** Analyzers that read `params.minImpressions`. */
 const MIN_IMPRESSIONS_TOOLS = new Set<AnalysisTool>([
@@ -163,6 +163,7 @@ const TOOL_EXTRA_ARGS: Partial<Record<AnalysisTool, Record<string, { type: strin
     'sort-by': { type: 'string', description: `Sort: ${MOVERS_SORT_METRICS.join(', ')} (default: clicksDelta)` },
   },
   'decay': COMPARISON_ARGS,
+  'site-change': COMPARISON_ARGS,
   'concentration': {
     dimension: { type: 'string', description: 'Dimension: pages or keywords (default: pages)' },
   },

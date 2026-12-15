@@ -38,4 +38,39 @@ describe('hosted report text', () => {
     expect(lines.join('\n')).toContain('Declining pages')
     expect(lines.filter(line => line.includes('/a'))).toHaveLength(1)
   })
+
+  it('shows both windows and the Site summary even without page findings', () => {
+    const { lines } = formatHostedReport('movers', {
+      ...report,
+      window: { ...report.window, comparison: { start: '2026-10-04', end: '2026-10-31' } },
+      sections: [{
+        id: 'site-change',
+        title: 'Site change',
+        summary: { delta: -18, magnitudeLabel: hostile('Clicks fell by 18.') },
+        coverage: 'full',
+        findings: [],
+      }],
+    })
+    expect(lines).toContain('vs 2026-10-04 to 2026-10-31')
+    expect(lines.at(-1)).toContain('Clicks fell by 18.')
+    expect(lines.at(-1)).not.toContain(ESC)
+    expect(lines.at(-1)).not.toContain('\n')
+  })
+
+  it('shows the page comparison without exposing raw ratios', () => {
+    const { lines } = formatHostedReport('movers', {
+      ...report,
+      sections: [{
+        ...report.sections[0],
+        findings: [{
+          entity: { kind: 'page', value: '/a' },
+          metrics: { clicks: 40, lostClicks: 60, declinePercent: 0.6, siteClicksChangePercent: -1, gapPercentagePoints: 59 },
+          why: 'Page clicks fell 60%. Site clicks fell 1%.',
+        }],
+      }],
+    })
+    expect(lines.at(-1)).toContain('Page clicks fell 60%. Site clicks fell 1%.')
+    expect(lines.at(-1)).toContain('lostClicks=60')
+    expect(lines.at(-1)).not.toContain('declinePercent')
+  })
 })

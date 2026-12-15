@@ -163,13 +163,22 @@ describe('local sync coverage', () => {
     expect(stderr.join('\n')).not.toContain('misses')
   })
 
-  it('runs a default comparison window once both windows are synced', async () => {
+  it('compares Site totals with the preceding period by default', async () => {
+    await seed('dates', days('2026-03-20', 2), date => [{ date, clicks: date === '2026-03-20' ? 8 : 12, impressions: 100, sum_position: 200 }])
+    await cli('analyze', 'site-change', '--site', SITE, '--start', '2026-03-20', '--end', '2026-03-20', '--json')
+
+    expect(JSON.parse(stdout.join('\n')).results).toMatchObject([{ clicksChange: -4, ctrClicks: -4, impressionClicks: 0 }])
+  })
+
+  it('runs a default comparison window without optional Site totals', async () => {
     await seed('page_queries', days('2026-03-20', 56), queryRows)
     await seed('pages', days('2026-03-20', 56), pageRows)
 
     await cli('report', 'movers', '--site', SITE, '--json')
 
-    expect(JSON.parse(stdout.join('\n')).window).toMatchObject({ start: '2026-03-14', end: '2026-03-20' })
+    const report = JSON.parse(stdout.join('\n'))
+    expect(report.window).toMatchObject({ start: '2026-03-14', end: '2026-03-20' })
+    expect(report.sections[0]).toMatchObject({ id: 'site-change', coverage: 'partial' })
     expect(stderr.join('\n')).not.toContain('misses')
   })
 })
