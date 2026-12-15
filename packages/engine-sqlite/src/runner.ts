@@ -52,9 +52,14 @@ export interface SqliteInsightRunnerOptions<TSchema extends DrizzleSchema = Anal
    * Convert object rows to positional arrays before handing to drizzle.
    * D1 HTTP + most REST-style drivers return objects; set true when the
    * executor yields `{ col: value }` rows.
-   * For `get`, the executor can return a flat positional row or a list of rows.
    */
   rowsAsArrays?: boolean
+  /**
+   * Shape of `rows` returned by the executor for `get`.
+   * Use `'rows'` for a list of positional rows. By default, the runner
+   * treats arrays as flat rows and unwraps lists of column-name objects.
+   */
+  getResultShape?: 'row' | 'rows'
   /**
    * Override the bundled gsc_* schema. Pass an extended schema (superset
    * of the upstream tables) when the consumer DB carries additional tables
@@ -75,7 +80,7 @@ function isObjectRow(value: unknown): value is Record<string, unknown> {
 export function createSqliteInsightRunner<TSchema extends DrizzleSchema = AnalyticsSchema>(
   opts: SqliteInsightRunnerOptions<TSchema>,
 ): SqliteInsightRunner<TSchema> {
-  const { executor, logger, rowsAsArrays, schema: schemaOverride } = opts
+  const { executor, logger, rowsAsArrays, getResultShape, schema: schemaOverride } = opts
 
   const executors: SqliteProxyExecutors = {
     all: (async (sql, params, rowMode) => {
@@ -88,11 +93,9 @@ export function createSqliteInsightRunner<TSchema extends DrizzleSchema = Analyt
     get: (async (sql, params, rowMode) => {
       const { rows } = await executor(sql, params, 'get')
       const [first] = rows
-      if (Array.isArray(first))
-        return first
-      if (isObjectRow(first))
-        return rowsAsArrays && rowMode === 'array' ? Object.values(first) : first
-      return rows.length ? rows : undefined
+      const isRowList = getResultShape === 'rows' || (getResultShape === undefined && isObjectRow(first))
+      const row = isRowList ? first : rows.length ? rows : undefined
+      return rowsAsArrays && rowMode === 'array' && isObjectRow(row) ? Object.values(row) : row
     }) as SqliteProxyExecutors['get'],
     run: (sql, params) => executor(sql, params, 'run'),
   }

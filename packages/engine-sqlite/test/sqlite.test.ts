@@ -242,9 +242,9 @@ describe('@gscdump/engine-sqlite', () => {
   })
 
   it('unwraps a list of positional rows for raw get', async () => {
-    const runner = createSqliteInsightRunner({ executor: stubExecutor([], [['alpha', 100]]) })
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], [[[1, 2], 7]]), getResultShape: 'rows' })
 
-    expect(await runner.db.get(drizzleSql`SELECT query, clicks FROM gsc_keywords`)).toEqual(['alpha', 100])
+    expect(await runner.db.get(drizzleSql`SELECT X'0102', 7`)).toEqual([[1, 2], 7])
   })
 
   it.each([false, true])('preserves a leading ArrayBuffer BLOB with rowsAsArrays set to %s', async (rowsAsArrays) => {
@@ -254,6 +254,18 @@ describe('@gscdump/engine-sqlite', () => {
     expect(await runner.db.select({ blob: drizzleSql<ArrayBuffer>`X'0102'`, clicks: gsc_keywords.clicks })
       .from(gsc_keywords)
       .get()).toEqual({ blob, clicks: 7 })
+    expect(await runner.db.get(drizzleSql`SELECT X'0102', 7`)).toEqual([blob, 7])
+  })
+
+  it.each([false, true])('preserves a leading D1 BLOB with rowsAsArrays set to %s', async (rowsAsArrays) => {
+    const blob = [1, 2]
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], [blob, 7]), rowsAsArrays })
+    const row = await runner.db
+      .select({ blob: drizzleSql<number[]>`X'0102'`, clicks: gsc_keywords.clicks })
+      .from(gsc_keywords)
+      .get()
+
+    expect(row).toEqual({ blob, clicks: 7 })
     expect(await runner.db.get(drizzleSql`SELECT X'0102', 7`)).toEqual([blob, 7])
   })
 
