@@ -200,6 +200,29 @@ describe('local sync coverage', () => {
     }))
   })
 
+  it.each([
+    ['a sparse weekly refresh', '2026-03-03', '2026-03-02', true],
+    ['a daily refresh past month end', '2026-04-01', '2026-04-01', false],
+    ['a comparison starting in a new quarter', '2026-04-02', '2026-04-02', false],
+  ] as const)('uses the actual dates in compacted files with %s', async (_, end, updated, weekly) => {
+    const store = createLocalStore({ dataDir: join(directory, 'store') })
+    const scope = { userId: store.userId, siteId: store.siteIdFor(SITE), table: 'dates' as const }
+    const range = days(end, 4)
+    const rows = (date: string, clicks: number) => [{ date, clicks, impressions: 1000, sum_position: 2000 }]
+    await seed('dates', range, date => rows(date, 100))
+    await store.engine.compactTiered({ ...scope, now: () => Date.parse('2026-06-01') }, { raw: 1, d7: 1, d30: 999 })
+    await store.engine.writeDay({ ...scope, date: updated }, rows(updated, 20))
+    if (weekly)
+      await store.engine.compactTiered({ ...scope, now: () => Date.parse('2026-06-02') }, { raw: 1, d7: 999, d30: 999 })
+
+    await cli('analyze', 'site-change', '--site', SITE, '--start', range[2]!, '--end', end, '--json')
+    expect(JSON.parse(stdout.join('\n')).results).toMatchObject([{
+      previous: { clicks: 200 },
+      current: { clicks: 120 },
+      clicksChange: -80,
+    }])
+  })
+
   it('compares Site totals with the preceding period by default', async () => {
     await seed('dates', days('2026-03-20', 2), date => [{ date, clicks: date === '2026-03-20' ? 8 : 12, impressions: 100, sum_position: 200 }])
     await cli('analyze', 'site-change', '--site', SITE, '--start', '2026-03-20', '--end', '2026-03-20', '--json')

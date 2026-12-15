@@ -406,8 +406,8 @@ export interface QueryExecuteOptions {
    * `dataSource.uri` is available.
    */
   fileKeys: Record<string, string[]>
-  /** Per file set, dates supplied by a finer partition of the same search type. */
-  excludedDates?: Record<string, ReadonlyMap<string, string[]>>
+  /** Ordered partitions for single-search-type scans that may share dates. */
+  datePartitions?: Record<string, string[]>
   /**
    * Per-placeholder table identity. Used by the executor to emit a
    * schema-correct empty fallback when a named file set is empty: an
@@ -464,6 +464,8 @@ export interface QueryExecuteResult {
 }
 
 export interface QueryExecutor {
+  /** Resolve overlaps using dates in the files instead of nominal partition spans. */
+  resolvesDateOverlaps?: (sql: string, name: string) => boolean
   execute: (opts: QueryExecuteOptions) => Promise<QueryExecuteResult>
 }
 

@@ -17,10 +17,10 @@ import type {
 } from './storage'
 import { normalizeUrl } from 'gscdump/normalize'
 import { buildLogicalPlan } from 'gscdump/query/plan'
-import { compactTieredImpl, splitOverlappingTiers } from './compaction'
+import { compactTieredImpl, dedupeOverlappingTiers, overlappingDateFiles, splitOverlappingTiers } from './compaction'
 import { gcOrphansImpl } from './gc'
 import { sumByStoredKey } from './ingest'
-import { dayPartition, hourPartition, inferSearchType, objectKey, tenantPrefix } from './layout'
+import { dayPartition, hourPartition, inferSearchType, mondayOfWeek, monthPartition, objectKey, quarterOfMonth, quarterPartition, tenantPrefix, weekPartition } from './layout'
 import { compileLogicalQueryPlan } from './parquet-plan'
 import { extractParquetPushdown } from './parquet-pushdown'
 import { currentSchemaVersion, SCHEMAS } from './schema'
@@ -250,7 +250,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
     opts.signal?.throwIfAborted()
     const profiler = opts.profiler
     const entries = Object.entries(opts.fileSets)
-    const excludedDates: Record<string, ReadonlyMap<string, string[]>> = {}
+    const datePartitions: Record<string, string[]> = {}
     const endList = profiler?.start('manifest.list', { fileSets: entries.length })
     const perSet = await Promise.all(
       entries.map(async ([name, ref]) => {
@@ -258,17 +258,35 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
         // sidecars (inspections.parquet, sitemap urls.parquet).
         if (ref.keys !== undefined)
           return [name, ref.keys] as const
+        const range = queryRangeOf(ref.partitions)
+        const resolveDates = range && opts.searchType !== undefined && executor.resolvesDateOverlaps?.(opts.sql, name)
+        let partitions = ref.partitions
+        if (resolveDates && partitions && range) {
+          // Compaction assigns a week to the month and quarter of its Monday.
+          const monday = mondayOfWeek(range.start)
+          const month = monday.slice(0, 7)
+          if (month !== range.start.slice(0, 7) && partitions.includes(weekPartition(monday)))
+            partitions = [...new Set([...partitions, monthPartition(month), quarterPartition(quarterOfMonth(month))])]
+        }
         const list = await manifestStore.listLive({
           userId: opts.ctx.userId,
           siteId: opts.ctx.siteId,
           table: ref.table,
-          partitions: ref.partitions,
+          partitions,
           // Without this, a tenant with mixed-searchType writes would union
           // web + Discover (etc.) parquet into the same query — clicks /
           // impressions double, CTR smears. Undefined preserves the legacy
           // cross-type behaviour for web-only tenants.
           ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
         })
+        const candidates = resolveDates && overlappingDateFiles(list)
+        if (candidates) {
+          datePartitions[name] = candidates.map(entry => entry.partition)
+          return [name, candidates.map(entry => entry.objectKey)] as const
+        }
+        // A single compacted file may contain dates past its nominal end.
+        if (resolveDates)
+          return [name, list.map(entry => entry.objectKey)] as const
         // A coarse tier (monthly/quarterly) can outlive the finer files it was
         // meant to supersede — backfill writes coarse partitions directly and
         // re-sync writes fresh daily/weekly for the same dates. union_by_name
@@ -276,10 +294,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
         // scoped to the query window: `ref.partitions` is enumerated for the
         // query range, so a coarse file's days past that window must not count
         // against subsumption (the finer file covering them isn't enumerated).
-        const split = splitOverlappingTiers(list, queryRangeOf(ref.partitions))
-        if (split.excludedDates.size)
-          excludedDates[name] = split.excludedDates
-        return [name, split.kept.map(e => e.objectKey)] as const
+        return [name, dedupeOverlappingTiers(list, range).map(e => e.objectKey)] as const
       }),
     )
 
@@ -312,7 +327,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
       sql: opts.sql,
       params: opts.params ?? [],
       fileKeys,
-      ...(Object.keys(excludedDates).length ? { excludedDates } : {}),
+      ...(Object.keys(datePartitions).length ? { datePartitions } : {}),
       placeholderTables,
       dataSource,
       table,

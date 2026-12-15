@@ -48,11 +48,10 @@ describe('dedupeOverlappingTiers', () => {
       'weekly/2026-04-27',
       'weekly/2026-05-04',
     ].map(p => entry(p))
-    const { kept, subsumed, excludedDates } = splitOverlappingTiers(manifest)
+    const { kept, subsumed } = splitOverlappingTiers(manifest)
     expect(subsumed.map(e => e.partition)).toEqual(['monthly/2026-04'])
     expect(kept).toHaveLength(20)
     expect(partitions(kept)).toContain('monthly/2026-03')
-    expect(excludedDates).toEqual(new Map([['key/web/monthly/2026-03', ['2026-03-30', '2026-03-31']]]))
   })
 
   it('regression: range-scoped subsumption drops a monthly whose out-of-window days lack a finer file', () => {
@@ -125,12 +124,11 @@ describe('dedupeOverlappingTiers', () => {
 
   it('never cancels tiers across searchTypes', () => {
     // A web monthly and a discover weekly cover disjoint data — keep both.
-    const { kept, excludedDates } = splitOverlappingTiers([
+    const kept = dedupeOverlappingTiers([
       entry('monthly/2026-03', { searchType: 'web' }),
       entry('daily/2026-03-10', { searchType: 'discover' }),
     ])
     expect(kept).toHaveLength(2)
-    expect(excludedDates.size).toBe(0)
   })
 
   it('reports subsumed entries and prefers the newest same-partition version', () => {

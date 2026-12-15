@@ -253,6 +253,13 @@ function dedupedMergeSql(table: TableName, fileListSql: string): string {
   return `${dedup} ORDER BY ${clusterKey.map(quoteCol).join(', ')}`
 }
 
+function namedScan(name: string): RegExp {
+  return new RegExp(
+    `read_parquet\\(\\s*\\{\\{${name}\\}\\}\\s*(?:,\\s*union_by_name\\s*=\\s*true\\s*)?\\)`,
+    'gi',
+  )
+}
+
 /**
  * Rewrite named parquet scans for partial overlaps and empty inputs.
  * Empty sets need a schema-correct empty subquery. Without this,
@@ -261,49 +268,37 @@ function dedupedMergeSql(table: TableName, fileListSql: string): string {
  * `{{FILES_PREV}}` against a prev-window that happens to have no parquets
  * (e.g. movers/decay run on fresh data) hit this without the fallback.
  */
-function rewriteFileSets(
+async function rewriteFileSets(
+  db: DuckDBHandle,
   sql: string,
   placeholders: Record<string, string[]>,
-  { table, placeholderTables, fileKeys, excludedDates }: QueryExecuteOptions,
-): string {
+  { table, placeholderTables, datePartitions }: QueryExecuteOptions,
+): Promise<string> {
   let out = sql
   for (const [name, paths] of Object.entries(placeholders)) {
-    const exclusions = excludedDates?.[name]
-    if (paths.length && !exclusions?.size)
+    const partitions = datePartitions?.[name]
+    if (paths.length && !partitions)
       continue
-    const pattern = new RegExp(
-      `read_parquet\\(\\s*\\{\\{${name}\\}\\}\\s*(?:,\\s*union_by_name\\s*=\\s*true\\s*)?\\)`,
-      'gi',
-    )
+    const pattern = namedScan(name)
     if (!paths.length) {
       const schema = emptyTableSchema(placeholderTables?.[name] ?? table)
       out = out.replace(pattern, `(SELECT * FROM ${schema} WHERE FALSE)`)
       continue
     }
-    // Keep the ordinary files in one scan. Only partially superseded
-    // files need their own predicate, before any grouping or aggregation.
-    const ordinary: string[] = []
-    const scans: string[] = []
-    for (const [i, path] of paths.entries()) {
-      const days = exclusions?.get(fileKeys[name]![i]!)
-      if (!days?.length) {
-        ordinary.push(path)
-        continue
-      }
-      const skipped = days.map(day => `'${sqlEscape(day)}'`).join(', ')
-      scans.push(`SELECT * FROM read_parquet('${sqlEscape(path)}') WHERE date NOT IN (${skipped})`)
+    // Keep the extra date scan off the storage root's static import graph.
+    if (partitions) {
+      const { disjointScan } = await import('./duckdb-overlaps')
+      const scan = await disjointScan(db, paths, partitions)
+      if (scan)
+        out = out.replace(pattern, () => scan)
     }
-    if (ordinary.length) {
-      const files = ordinary.map(path => `'${sqlEscape(path)}'`).join(', ')
-      scans.push(`SELECT * FROM read_parquet([${files}], union_by_name = true)`)
-    }
-    out = out.replace(pattern, () => `(${scans.join(' UNION ALL BY NAME ')})`)
   }
   return out
 }
 
 export function createDuckDBExecutor(factory: DuckDBFactory, options: DuckDBReadOptions = {}): QueryExecutor {
   return {
+    resolvesDateOverlaps: (sql, name) => namedScan(name).test(sql),
     async execute(input) {
       const { sql, params, fileKeys, dataSource, signal, profiler } = input
       signal?.throwIfAborted()
@@ -362,7 +357,7 @@ export function createDuckDBExecutor(factory: DuckDBFactory, options: DuckDBRead
         // resolved to a native URI for free).
         endRegister?.({ buffered: registered.length })
         signal?.throwIfAborted()
-        const rewritten = rewriteFileSets(sql, placeholders, input)
+        const rewritten = await rewriteFileSets(db, sql, placeholders, input)
         const finalSql = substituteNamedFiles(rewritten, placeholders)
         const endQuery = profiler?.start('query.run')
         const rows = await db.query(finalSql, params)
