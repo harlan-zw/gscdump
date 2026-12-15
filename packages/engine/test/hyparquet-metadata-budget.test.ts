@@ -103,7 +103,10 @@ describe('optional Parquet statistics omission', () => {
     const rows = Array.from({ length: 2400 }, (_, index) => ({ date: '2026-10-01', query: `${String(index).padStart(5, '0')}-${'x'.repeat(1024)}`, clicks: index }))
     const options = { rowGroupSize: 2400, limits: { maxRowGroupBytes: 8 * 1024 * 1024, maxBatchBytes: 8 * 1024 * 1024 } }
     const normal = await encode([rows], options)
-    const omitted = await encode([rows], { ...options, limits: { ...options.limits, maxRetainedMetadataBytes: 8000 }, metadataOverflow: 'omit-statistics' })
+    // New writer descriptors retain additional required page-size metadata.
+    const limited = { ...options, limits: { ...options.limits, maxRetainedMetadataBytes: 16_000 } }
+    await expect(encode([rows], limited)).rejects.toThrow('maxRetainedMetadataBytes')
+    const omitted = await encode([rows], { ...limited, metadataOverflow: 'omit-statistics' })
     const before = parquetMetadata(normal.bytes.buffer).row_groups[0].columns[1]
     const after = parquetMetadata(omitted.bytes.buffer).row_groups[0].columns[1]
     expect(before.column_index_offset).toBeDefined()

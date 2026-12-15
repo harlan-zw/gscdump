@@ -7,6 +7,9 @@ import { sqlEscape } from '@gscdump/engine/sql'
 import { dateReplaceClause } from '@gscdump/engine/sql-fragments'
 import { allTables } from './local-store'
 
+// Keep CLI exports readable by the bundled DuckDB WASM reader.
+export const DUCKDB_EXPORT_STORAGE_VERSION = 'v0.10.2'
+
 export interface AnalyzerSnapshotOptions {
   engine: StorageEngine
   dataDir: string
@@ -45,7 +48,9 @@ export async function writeAnalyzerSnapshot(opts: AnalyzerSnapshotOptions): Prom
   if (opts.force)
     await rm(outPath, { force: true })
 
-  const instance = await DuckDBInstance.create(outPath)
+  const instance = await DuckDBInstance.create(outPath, {
+    storage_compatibility_version: DUCKDB_EXPORT_STORAGE_VERSION,
+  })
   const conn = await instance.connect()
   const tables: AnalyzerSnapshotTable[] = []
   try {

@@ -92,6 +92,8 @@ describe('writeAnalyzerSnapshot', () => {
     const conn = await verify.connect()
     try {
       await conn.run(`ATTACH '${outPath}' AS v (READ_ONLY)`)
+      expect((await conn.runAndReadAll('SELECT tags[\'storage_version\'] AS version FROM duckdb_databases() WHERE database_name = \'v\'')).getRowObjectsJS())
+        .toEqual([{ version: 'v1.0.0+' }])
       const pages = await conn.runAndReadAll('SELECT url, clicks::INT AS clicks FROM v.pages ORDER BY url, date')
       // engine.writeDay normalises urls (strips scheme+host) — see PIVOT #19.
       expect(pages.getRowObjects()).toEqual([
