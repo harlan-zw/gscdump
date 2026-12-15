@@ -190,6 +190,12 @@ async function runStage(
     if (entries.length === 1 && entries[0]!.partition === targetPartition)
       continue
 
+    // Preserve empty refreshes through each tier. Keep competing versions
+    // separate when merging would mix stale rows with an empty replacement.
+    const emptyDates = entries.flatMap(e => e.emptyDates ?? (e.rowCount === 0 && e.partition.startsWith('daily/') ? [e.partition.slice(6)] : []))
+    if (emptyDates.length && new Set(entries.map(e => e.partition)).size < entries.length)
+      continue
+
     await deps.manifestStore.withLock(
       { userId: ctx.userId, siteId: ctx.siteId, table: ctx.table, partition: targetPartition },
       async () => {
@@ -212,6 +218,7 @@ async function runStage(
           createdAt: now,
           schemaVersion: currentSchemaVersion(ctx.table),
           tier: stage.outputTier,
+          ...(emptyDates.length ? { emptyDates } : {}),
           ...(searchType !== 'web' ? { searchType: searchType as ReturnType<typeof inferSearchType> } : {}),
         }
         await deps.manifestStore.registerVersion(newEntry, entries)

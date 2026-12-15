@@ -250,7 +250,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
     opts.signal?.throwIfAborted()
     const profiler = opts.profiler
     const entries = Object.entries(opts.fileSets)
-    const datePartitions: Record<string, string[]> = {}
+    const datePartitions: Record<string, ManifestEntry[]> = {}
     const endList = profiler?.start('manifest.list', { fileSets: entries.length })
     const perSet = await Promise.all(
       entries.map(async ([name, ref]) => {
@@ -281,7 +281,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
         })
         const candidates = resolveDates && overlappingDateFiles(list)
         if (candidates) {
-          datePartitions[name] = candidates.map(entry => entry.partition)
+          datePartitions[name] = candidates
           return [name, candidates.map(entry => entry.objectKey)] as const
         }
         // A single compacted file may contain dates past its nominal end.

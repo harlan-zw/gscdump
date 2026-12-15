@@ -1,13 +1,16 @@
 import type { DuckDBHandle } from './duckdb'
+import type { ManifestEntry } from './storage'
 import { sqlEscape } from './sql-bind'
+
+type DateFile = Pick<ManifestEntry, 'partition' | 'emptyDates'>
 
 /**
  * Read only the date column of compacted files. A sparse weekly refresh
  * owns its actual days. A daily replacement owns its day even if empty.
  */
-async function excludedDays(db: DuckDBHandle, paths: string[], partitions: string[]): Promise<string[][]> {
-  const dates = partitions.map(partition => partition.startsWith('daily/') ? [partition.slice(6)] : [])
-  const queries = paths.flatMap((path, i) => dates[i]!.length
+async function excludedDays(db: DuckDBHandle, paths: string[], partitions: DateFile[]): Promise<string[][]> {
+  const dates = partitions.map(({ partition, emptyDates }) => partition.startsWith('daily/') ? [partition.slice(6)] : [...(emptyDates ?? [])])
+  const queries = paths.flatMap((path, i) => partitions[i]!.partition.startsWith('daily/')
     ? []
     : [
         `SELECT DISTINCT ${i} AS idx, CAST(date AS DATE)::VARCHAR AS day FROM read_parquet('${sqlEscape(path)}')`,
@@ -27,7 +30,7 @@ async function excludedDays(db: DuckDBHandle, paths: string[], partitions: strin
   }))
 }
 
-export async function disjointScan(db: DuckDBHandle, paths: string[], partitions: string[]): Promise<string | undefined> {
+export async function disjointScan(db: DuckDBHandle, paths: string[], partitions: DateFile[]): Promise<string | undefined> {
   // Keep the ordinary files in one scan. Only partially superseded
   // files need their own predicate, before any grouping or aggregation.
   const exclusions = await excludedDays(db, paths, partitions)

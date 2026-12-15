@@ -107,6 +107,8 @@ export interface ManifestEntry {
   bytes: number
   createdAt: number
   retiredAt?: number
+  /** Daily refreshes with no rows. Their dates cannot be recovered from compacted parquet. */
+  emptyDates?: string[]
   /** Table schema version at write time. Omitted on pre-#27 entries — treat as 1. */
   schemaVersion?: number
   /**
@@ -407,7 +409,7 @@ export interface QueryExecuteOptions {
    */
   fileKeys: Record<string, string[]>
   /** Ordered partitions for single-search-type scans that may share dates. */
-  datePartitions?: Record<string, string[]>
+  datePartitions?: Record<string, Pick<ManifestEntry, 'partition' | 'emptyDates'>[]>
   /**
    * Per-placeholder table identity. Used by the executor to emit a
    * schema-correct empty fallback when a named file set is empty: an
