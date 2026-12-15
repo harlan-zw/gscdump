@@ -135,6 +135,7 @@ export async function checkPackageTreeShaking(ctx: TreeShakeBuildContext): Promi
 }
 
 export function defineBuildConfig(config: BuildConfig): BuildConfig {
+  const configuredEntries = config.hooks?.entries
   const configuredOutput = config.hooks?.rolldownOutput
   const configuredEnd = config.hooks?.end
 
@@ -142,6 +143,19 @@ export function defineBuildConfig(config: BuildConfig): BuildConfig {
     ...config,
     hooks: {
       ...config.hooks,
+      async entries(entries, ctx) {
+        await configuredEntries?.(entries, ctx)
+        for (const entry of entries) {
+          if (entry.type !== 'bundle' || entry.dts === false)
+            continue
+
+          entry.dts = {
+            ...(typeof entry.dts === 'object' ? entry.dts : {}),
+            generator: 'tsgo',
+            tsgo: { moduleUrl: import.meta.resolve('@typescript/native') },
+          }
+        }
+      },
       async rolldownOutput(output, build, ctx) {
         await configuredOutput?.(output, build, ctx)
         output.preserveModules = true
