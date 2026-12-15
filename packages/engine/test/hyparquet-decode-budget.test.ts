@@ -60,9 +60,21 @@ function rawPage(version: 1 | 2, snappyV1 = false) {
 }
 
 describe('opt-in cumulative Parquet decode-buffer admission', () => {
-  it('rejects expansion hidden by current-writer footer sizes while omission remains exact', async () => {
-    const bytes = fixture()
-    const metadata = parquetMetadata(bytes.buffer)
+  it('rejects expansion hidden by underreported footer sizes while omission remains exact', async () => {
+    const original = fixture()
+    const metadata = parquetMetadata(original.buffer)
+    // New writers report accurate sizes. Forge the old underreported footer explicitly.
+    for (const group of metadata.row_groups) {
+      for (const column of group.columns)
+        column.meta_data!.total_uncompressed_size = column.meta_data!.total_compressed_size
+      group.total_byte_size = group.columns.reduce((sum, column) => sum + column.meta_data!.total_uncompressed_size, 0n)
+    }
+    const footerBytes = new DataView(original.buffer).getUint32(original.length - 8, true)
+    const writer = new ByteWriter()
+    writer.appendBytes(original.subarray(0, original.length - footerBytes - 8))
+    writeMetadata(writer, metadata)
+    writer.appendUint32(0x31524150)
+    const bytes = writer.getBytes().slice()
     const declared = metadata.row_groups[0]!.columns.reduce((sum, col) => sum + Number(col.meta_data!.total_uncompressed_size), 0)
     expect(declared).toBeLessThan(16_000)
     expect(Buffer.byteLength(JSON.stringify(input))).toBeGreaterThan(50_000)

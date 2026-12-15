@@ -20,6 +20,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DuckDBInstance } from '@duckdb/node-api'
 import { encodeRowsToParquetFlex } from '@gscdump/engine/hyparquet'
+import { DUCKDB_EXPORT_STORAGE_VERSION } from './native-duckdb'
 import { exportColumns, readParquetSql, sourceSelectSql, sqlString } from './table-sources'
 
 export const DUMP_FORMATS = ['parquet', 'csv', 'json', 'ndjson', 'sqlite', 'duckdb'] as const
@@ -189,7 +190,7 @@ async function openDuckDBSink(outDir: string): Promise<DumpSink> {
   await fs.rm(target, { force: true })
   await fs.rm(`${target}.wal`, { force: true })
   const session = await openSession()
-  await session.connection.run(`ATTACH ${sqlString(target)} AS out`)
+  await session.connection.run(`ATTACH ${sqlString(target)} AS out (STORAGE_VERSION '${DUCKDB_EXPORT_STORAGE_VERSION}')`)
   const created = new Set<string>()
   const insert = async (name: string, columns: readonly ColumnDef[], select: string): Promise<number> => {
     if (!created.has(name)) {
