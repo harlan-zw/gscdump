@@ -1,8 +1,10 @@
 /**
  * @gscdump/engine-sqlite — schema, window, scope, typed query compilation.
- * Uses a stub executor to record SQL + params without a real sqlite backend.
+ * Tests use recorded SQL and a SQLite fixture.
  */
 
+import type { SQLInputValue } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import { desc, sql as drizzleSql, eq, sum } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/sqlite-core'
 import { describe, expect, it } from 'vitest'
@@ -177,6 +179,94 @@ describe('@gscdump/engine-sqlite', () => {
     expect(sql).toMatch(/from\s+"gsc_keywords"/i)
     expect(sql).toMatch(/"site_id"\s*=\s*\?/)
     expect(params).toEqual(['abc', '2026-01-01'])
+  })
+
+  it('preserves typed and raw reads through the SQLite proxy', async () => {
+    const database = new DatabaseSync(':memory:')
+    database.exec('CREATE TABLE gsc_keywords (query TEXT, clicks INTEGER)')
+    database.exec('INSERT INTO gsc_keywords VALUES (\'alpha\', 100), (\'beta\', 50)')
+    const runner = createSqliteInsightRunner({
+      rowsAsArrays: true,
+      executor: async (sql, params) => ({ rows: database.prepare(sql).all(...params as SQLInputValue[]) }),
+    })
+    try {
+      expect(await runner.db.select({ query: gsc_keywords.query, clicks: gsc_keywords.clicks })
+        .from(gsc_keywords)
+        .orderBy(gsc_keywords.query)).toEqual([
+        { query: 'alpha', clicks: 100 },
+        { query: 'beta', clicks: 50 },
+      ])
+      expect(await runner.db.select({ query: gsc_keywords.query }).from(gsc_keywords).where(eq(gsc_keywords.query, 'alpha')).get()).toEqual({ query: 'alpha' })
+      expect(await runner.db.select({ query: gsc_keywords.query }).from(gsc_keywords).where(eq(gsc_keywords.query, 'missing')).get()).toBeUndefined()
+      expect(await runner.db.all(drizzleSql`SELECT query, clicks FROM gsc_keywords ORDER BY query`)).toEqual([
+        { query: 'alpha', clicks: 100 },
+        { query: 'beta', clicks: 50 },
+      ])
+      expect(await runner.db.get(drizzleSql`SELECT clicks FROM gsc_keywords WHERE query = ${'beta'}`))
+        .toEqual({ clicks: 50 })
+    }
+    finally {
+      database.close()
+    }
+  })
+
+  it.each([
+    { rows: ['alpha', 100], expected: { query: 'alpha', clicks: 100 } },
+    { rows: [], expected: undefined },
+  ])('reads a single positional row from get with $rows', async ({ rows, expected }) => {
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], rows) })
+
+    const row = await runner.db.select({ query: gsc_keywords.query, clicks: gsc_keywords.clicks })
+      .from(gsc_keywords)
+      .get()
+
+    expect(row).toEqual(expected)
+  })
+
+  it.each([
+    { rows: ['alpha', 100], expected: ['alpha', 100] },
+    { rows: [null, 100], expected: [null, 100] },
+    { rows: [], expected: undefined },
+  ])('preserves a positional row from raw get with $rows', async ({ rows, expected }) => {
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], rows) })
+
+    expect(await runner.db.get(drizzleSql`SELECT query, clicks FROM gsc_keywords`)).toEqual(expected)
+  })
+
+  it('keeps flat positional rows when object row conversion is enabled', async () => {
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], ['alpha', 100]), rowsAsArrays: true })
+
+    expect(await runner.db.select({ query: gsc_keywords.query, clicks: gsc_keywords.clicks }).from(gsc_keywords).get())
+      .toEqual({ query: 'alpha', clicks: 100 })
+    expect(await runner.db.get(drizzleSql`SELECT query, clicks FROM gsc_keywords`)).toEqual(['alpha', 100])
+  })
+
+  it('unwraps a list of positional rows for raw get', async () => {
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], [[[1, 2], 7]]), getResultShape: 'rows' })
+
+    expect(await runner.db.get(drizzleSql`SELECT X'0102', 7`)).toEqual([[1, 2], 7])
+  })
+
+  it.each([false, true])('preserves a leading ArrayBuffer BLOB with rowsAsArrays set to %s', async (rowsAsArrays) => {
+    const blob = Uint8Array.of(1, 2).buffer
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], [blob, 7]), rowsAsArrays })
+
+    expect(await runner.db.select({ blob: drizzleSql<ArrayBuffer>`X'0102'`, clicks: gsc_keywords.clicks })
+      .from(gsc_keywords)
+      .get()).toEqual({ blob, clicks: 7 })
+    expect(await runner.db.get(drizzleSql`SELECT X'0102', 7`)).toEqual([blob, 7])
+  })
+
+  it.each([false, true])('preserves a leading D1 BLOB with rowsAsArrays set to %s', async (rowsAsArrays) => {
+    const blob = [1, 2]
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], [blob, 7]), rowsAsArrays })
+    const row = await runner.db
+      .select({ blob: drizzleSql<number[]>`X'0102'`, clicks: gsc_keywords.clicks })
+      .from(gsc_keywords)
+      .get()
+
+    expect(row).toEqual({ blob, clicks: 7 })
+    expect(await runner.db.get(drizzleSql`SELECT X'0102', 7`)).toEqual([blob, 7])
   })
 
   it('rowsAsArrays: true converts object rows to positional values', async () => {
