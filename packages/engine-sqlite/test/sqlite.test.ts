@@ -223,6 +223,16 @@ describe('@gscdump/engine-sqlite', () => {
     expect(row).toEqual(expected)
   })
 
+  it.each([
+    { rows: ['alpha', 100], expected: ['alpha', 100] },
+    { rows: [null, 100], expected: [null, 100] },
+    { rows: [], expected: undefined },
+  ])('preserves a positional row from raw get with $rows', async ({ rows, expected }) => {
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], rows) })
+
+    expect(await runner.db.get(drizzleSql`SELECT query, clicks FROM gsc_keywords`)).toEqual(expected)
+  })
+
   it('rowsAsArrays: true converts object rows to positional values', async () => {
     const captured: Captured[] = []
     const objectRows = [{ query: 'alpha', clicks: 100 }, { query: 'beta', clicks: 50 }]
