@@ -52,6 +52,7 @@ export interface SqliteInsightRunnerOptions<TSchema extends DrizzleSchema = Anal
    * Convert object rows to positional arrays before handing to drizzle.
    * D1 HTTP + most REST-style drivers return objects; set true when the
    * executor yields `{ col: value }` rows.
+   * For a typed get with positional rows, return the row itself in `rows`.
    */
   rowsAsArrays?: boolean
   /**
@@ -87,7 +88,12 @@ export function createSqliteInsightRunner<TSchema extends DrizzleSchema = Analyt
   }
   const executors: SqliteProxyExecutors = {
     all: (sql, params, rowMode) => readRows(sql, params, 'all', rowMode),
-    get: async (sql, params, rowMode) => (await readRows(sql, params, 'get', rowMode))[0],
+    get: async (sql, params, rowMode) => {
+      const rows = await readRows(sql, params, 'get', rowMode)
+      if (rowMode === 'array' && !rowsAsArrays)
+        return rows.length ? rows : undefined
+      return rows[0]
+    },
     run: (sql, params) => executor(sql, params, 'run'),
   }
 

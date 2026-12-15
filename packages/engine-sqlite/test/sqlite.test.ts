@@ -210,6 +210,19 @@ describe('@gscdump/engine-sqlite', () => {
     }
   })
 
+  it.each([
+    { rows: ['alpha', 100], expected: { query: 'alpha', clicks: 100 } },
+    { rows: [], expected: undefined },
+  ])('reads a single positional row from get with $rows', async ({ rows, expected }) => {
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], rows) })
+
+    const row = await runner.db.select({ query: gsc_keywords.query, clicks: gsc_keywords.clicks })
+      .from(gsc_keywords)
+      .get()
+
+    expect(row).toEqual(expected)
+  })
+
   it('rowsAsArrays: true converts object rows to positional values', async () => {
     const captured: Captured[] = []
     const objectRows = [{ query: 'alpha', clicks: 100 }, { query: 'beta', clicks: 50 }]
