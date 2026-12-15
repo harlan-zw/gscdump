@@ -1,7 +1,6 @@
 import type { ManifestEntry, ParquetCodec } from './storage'
-import { MS_PER_DAY } from 'gscdump/dates'
 import { newestFirst, overlappingDateFiles, partitionSpan } from './compaction'
-import { inferSearchType } from './layout'
+import { inferSearchType, mondayOfWeek } from './layout'
 
 export function knownDates(file: ManifestEntry): string[] | undefined {
   return file.partition.startsWith('daily/') ? [file.partition.slice(6)] : file.coveredDates
@@ -12,9 +11,10 @@ function mayContain(file: ManifestEntry, day: string): boolean {
   const span = partitionSpan(file.partition)
   if (!span)
     return false
-  const spill = span.rank < 2 ? 0 : (7 - new Date(span.endMs).getUTCDay()) % 7
-  const ms = Date.parse(day)
-  return ms >= span.startMs && ms <= span.endMs + spill * MS_PER_DAY
+  // Compaction assigns entire weeks to their Monday's month and quarter.
+  // Only an actual row can prove ownership outside those bounds.
+  const ms = Date.parse(span.rank < 2 ? day : mondayOfWeek(day))
+  return ms >= span.startMs && ms <= span.endMs
 }
 
 /**
@@ -49,7 +49,7 @@ export function dateExclusions(files: ManifestEntry[], dates: string[][], range?
 interface CompactionPlan {
   files: ManifestEntry[]
   coveredDates?: string[]
-  excludedDates?: string[][]
+  resolveDates?: boolean
 }
 
 /** Each bucket has one input tier and one search type. */
@@ -58,14 +58,17 @@ export function planCompaction(entries: ManifestEntry[], codec: ParquetCodec): C
   const dates = files.map(knownDates)
   if (!dates.every((days): days is string[] => days !== undefined)) {
     // Never lose known empty days or collapse competing legacy versions.
-    if (dates.some(Boolean) || overlappingDateFiles(files))
+    if (dates.some(Boolean) || new Set(files.map(f => f.partition)).size !== files.length)
       return
+    // Adjacent months have distinct Mondays. A calendar backfill can still
+    // contain the previous month's final Sunday. Check its actual dates.
+    if (overlappingDateFiles(files))
+      return codec.supportsDateExclusions ? { files, resolveDates: true } : undefined
     return { files }
   }
   const coveredDates = [...new Set(dates.flat())].sort()
-  const excludedDates = dateExclusions(files, dates)
-  if (!excludedDates.some(days => days.length))
+  if (coveredDates.length === dates.reduce((count, days) => count + days.length, 0))
     return { files, coveredDates }
   if (codec.supportsDateExclusions)
-    return { files, coveredDates, excludedDates }
+    return { files, coveredDates, resolveDates: true }
 }

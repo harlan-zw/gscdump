@@ -7,10 +7,11 @@ import { sqlEscape } from './sql-bind'
 export async function disjointScan(
   db: DuckDBHandle,
   paths: string[],
-  range: { files: ManifestEntry[], start: string, end: string },
+  files: ManifestEntry[],
+  range?: { start: string, end: string },
 ): Promise<string | undefined> {
-  const dates = range.files.map(file => knownDates(file) ?? [])
-  const queries = paths.flatMap((path, i) => knownDates(range.files[i]!)
+  const dates = files.map(file => knownDates(file) ?? [])
+  const queries = paths.flatMap((path, i) => knownDates(files[i]!)
     ? []
     : [`SELECT DISTINCT ${i} AS idx, CAST(date AS DATE)::VARCHAR AS day FROM read_parquet('${sqlEscape(path)}')`])
   if (queries.length) {
@@ -18,12 +19,12 @@ export async function disjointScan(
     for (const row of rows)
       dates[Number(row.idx)]!.push(String(row.day))
   }
-  const exclusions = dateExclusions(range.files, dates, range)
+  const exclusions = dateExclusions(files, dates, range)
   if (exclusions.some(days => days.length))
     return filteredScan(paths, exclusions)
 }
 
-export function filteredScan(paths: string[], exclusions: string[][]): string {
+function filteredScan(paths: string[], exclusions: string[][]): string {
   const ordinary: string[] = []
   const scans: string[] = []
   for (const [i, path] of paths.entries()) {

@@ -171,9 +171,8 @@ export function createDuckDBCodec(factory: DuckDBFactory, options: DuckDBReadOpt
       try {
         await registerBufferedFiles(db, bufferedInputs, dataSource, registered, undefined, options.bufferReadConcurrency)
         // Exclude stale days before natural-key deduplication. A refresh can remove keys.
-        const scan = ctx.excludedDates
-          ? (await import('./duckdb-overlaps')).filteredScan(paths, ctx.excludedDates)
-          : `read_parquet([${paths.map(path => `'${sqlEscape(path)}'`).join(', ')}], union_by_name = true)`
+        const filtered = ctx.datePartitions && await (await import('./duckdb-overlaps')).disjointScan(db, paths, ctx.datePartitions)
+        const scan = filtered ?? `read_parquet([${paths.map(path => `'${sqlEscape(path)}'`).join(', ')}], union_by_name = true)`
         await db.query(
           `COPY (${dedupedMergeSql(ctx.table, scan)}) TO '${sqlEscape(outName)}' (FORMAT PARQUET, COMPRESSION ZSTD)`,
         )
@@ -262,7 +261,7 @@ async function rewriteFileSets(
     // Keep the extra date scan off the storage root's static import graph.
     if (partitions) {
       const { disjointScan } = await import('./duckdb-overlaps')
-      const scan = await disjointScan(db, paths, partitions)
+      const scan = await disjointScan(db, paths, partitions.files, partitions)
       if (scan)
         out = out.replace(pattern, () => scan)
     }

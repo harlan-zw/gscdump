@@ -200,7 +200,7 @@ async function runStage(
       async () => {
         const key = objectKey(ctx, ctx.table, targetPartition, now, searchType as ReturnType<typeof inferSearchType>)
         const { bytes, rowCount } = await deps.codec.compactRows(
-          { table: ctx.table, ...(plan.excludedDates ? { excludedDates: plan.excludedDates } : {}) },
+          { table: ctx.table, ...(plan.resolveDates ? { datePartitions: plan.files } : {}) },
           plan.files.map(e => e.objectKey),
           key,
           deps.dataSource,
@@ -404,7 +404,10 @@ export function newestFirst(a: ManifestEntry, b: ManifestEntry): number {
   return (b.refreshedAt ?? b.createdAt) - (a.refreshedAt ?? a.createdAt) || a.objectKey.localeCompare(b.objectKey)
 }
 
-/** A month or quarter owns whole weeks starting in it, including their final Sunday. */
+/**
+ * Candidate scans include both calendar backfills and weeks carried past month end.
+ * This bound only selects files to inspect. It never assigns ownership.
+ */
 export function overlappingDateFiles(entries: ManifestEntry[]): ManifestEntry[] | undefined {
   if (entries.length < 2)
     return

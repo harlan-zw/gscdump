@@ -353,8 +353,8 @@ export interface WriteResult {
 
 export interface CodecCtx {
   table: TableName
-  /** Dates owned by a higher priority input, indexed in input file order. */
-  excludedDates?: string[][]
+  /** Ordered inputs for compaction when different files may share a date. */
+  datePartitions?: ManifestEntry[]
 }
 
 /**

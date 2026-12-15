@@ -37,7 +37,8 @@ function fixture() {
   async function legacyFile(partition: string, date: string, url: string) {
     const objectKey = `${partition}.parquet`
     const result = await codec.writeRows({ table: 'pages' }, rows(date, [url]), objectKey, dataSource)
-    await manifestStore.registerVersion({ ...scope, objectKey, partition, tier: partition.startsWith('weekly/') ? 'd7' : 'd30', createdAt: now(), ...result })
+    const tier = partition.startsWith('weekly/') ? 'd7' : partition.startsWith('monthly/') ? 'd30' : 'd90'
+    await manifestStore.registerVersion({ ...scope, objectKey, partition, tier, createdAt: now(), ...result })
   }
   return { engine, write, compact, pages, legacyFile }
 }
@@ -113,7 +114,22 @@ describe('daily refreshes in the Store', () => {
     expect(await pages()).toEqual(['/current', '/other-day'])
   })
 
-  it('keeps a legacy week crossing month end separate from a newer replacement', async () => {
+  it.each([
+    ['monthly/2026-01', 'monthly/2026-02', '2026-02-01', '2026-02-02'],
+    ['monthly/2026-03', 'monthly/2026-04', '2026-04-05', '2026-04-06'],
+    ['quarterly/2026-Q1', 'quarterly/2026-Q2', '2026-04-05', '2026-04-06'],
+  ])('uses the week starting in %s through Sunday', async (before, after, sunday, monday) => {
+    const { engine, compact, pages, legacyFile } = fixture()
+    await legacyFile(before, sunday, '/sunday')
+    await legacyFile(after, monday, '/monday')
+    expect(await pages(sunday, monday)).toEqual(['/monday', '/sunday'])
+    await compact(quarter)
+    expect(await pages(sunday, monday)).toEqual(['/monday', '/sunday'])
+    if (before === 'monthly/2026-01')
+      expect(await engine.listLive(scope)).toMatchObject([{ tier: 'd90' }])
+  })
+
+  it('respects a newer replacement that actually contains the same Sunday', async () => {
     const { compact, pages, legacyFile } = fixture()
     const sunday = '2026-02-01'
     await legacyFile('monthly/2026-01', sunday, '/removed')
