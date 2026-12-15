@@ -122,10 +122,12 @@ catalogs:
     open: ^11.0.4
     proper-lockfile: ^4.1.2
   dev-build:
+    # tsc uses TypeScript 7. ESLint and declaration bundling use the TypeScript 6 API.
+    '@typescript/native': npm:typescript@7.1.1-rc
     bumpp: ^12.3.0
     obuild: ^0.4.45
     rolldown: ^1.4.0
-    typescript: ^6.0.3
+    typescript: npm:@typescript/typescript6@6.0.2
   dev-lint:
     '@antfu/eslint-config': ^10.0.0
     eslint: ^10.16.0
