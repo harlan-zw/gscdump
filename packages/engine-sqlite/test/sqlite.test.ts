@@ -233,6 +233,20 @@ describe('@gscdump/engine-sqlite', () => {
     expect(await runner.db.get(drizzleSql`SELECT query, clicks FROM gsc_keywords`)).toEqual(expected)
   })
 
+  it('keeps flat positional rows when object row conversion is enabled', async () => {
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], ['alpha', 100]), rowsAsArrays: true })
+
+    expect(await runner.db.select({ query: gsc_keywords.query, clicks: gsc_keywords.clicks }).from(gsc_keywords).get())
+      .toEqual({ query: 'alpha', clicks: 100 })
+    expect(await runner.db.get(drizzleSql`SELECT query, clicks FROM gsc_keywords`)).toEqual(['alpha', 100])
+  })
+
+  it('unwraps a list of positional rows for raw get', async () => {
+    const runner = createSqliteInsightRunner({ executor: stubExecutor([], [['alpha', 100]]) })
+
+    expect(await runner.db.get(drizzleSql`SELECT query, clicks FROM gsc_keywords`)).toEqual(['alpha', 100])
+  })
+
   it('rowsAsArrays: true converts object rows to positional values', async () => {
     const captured: Captured[] = []
     const objectRows = [{ query: 'alpha', clicks: 100 }, { query: 'beta', clicks: 50 }]

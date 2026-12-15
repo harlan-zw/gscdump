@@ -52,7 +52,7 @@ export interface SqliteInsightRunnerOptions<TSchema extends DrizzleSchema = Anal
    * Convert object rows to positional arrays before handing to drizzle.
    * D1 HTTP + most REST-style drivers return objects; set true when the
    * executor yields `{ col: value }` rows.
-   * With this option off, return a single positional row in `rows` for `get`.
+   * For `get`, the executor can return a flat positional row or a list of rows.
    */
   rowsAsArrays?: boolean
   /**
@@ -67,32 +67,31 @@ export interface SqliteInsightRunner<TSchema extends DrizzleSchema = AnalyticsSc
   db: SqliteRemoteDatabase<unknown, SchemaRelations<TSchema>>
 }
 
+function isObjectRow(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+    && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 export function createSqliteInsightRunner<TSchema extends DrizzleSchema = AnalyticsSchema>(
   opts: SqliteInsightRunnerOptions<TSchema>,
 ): SqliteInsightRunner<TSchema> {
   const { executor, logger, rowsAsArrays, schema: schemaOverride } = opts
 
-  const readRows = async (sql: string, params: unknown[], method: 'all' | 'get', rowMode: 'array' | 'object' = 'array'): Promise<any[]> => {
-    const result = await executor(sql, params, method)
-    if (!rowsAsArrays || rowMode === 'object')
-      return result.rows
-    const rows = result.rows as unknown[]
-    const mapped = rows.map((r) => {
-      if (Array.isArray(r))
-        return r
-      if (r && typeof r === 'object')
-        return Object.values(r as Record<string, unknown>)
-      return r
-    })
-    return mapped
-  }
   const executors: SqliteProxyExecutors = {
-    all: (sql, params, rowMode) => readRows(sql, params, 'all', rowMode),
+    all: async (sql, params, rowMode) => {
+      const { rows } = await executor(sql, params, 'all')
+      return rowsAsArrays && rowMode === 'array'
+        ? rows.map(row => isObjectRow(row) ? Object.values(row) : row)
+        : rows
+    },
     get: async (sql, params, rowMode) => {
-      const rows = await readRows(sql, params, 'get', rowMode)
-      if (!rowsAsArrays)
-        return rows.length ? rows : undefined
-      return rows[0]
+      const { rows } = await executor(sql, params, 'get')
+      const [first] = rows
+      if (Array.isArray(first))
+        return first
+      if (isObjectRow(first))
+        return rowsAsArrays && rowMode === 'array' ? Object.values(first) : first
+      return rows.length ? rows : undefined
     },
     run: (sql, params) => executor(sql, params, 'run'),
   }
