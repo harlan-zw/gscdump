@@ -159,15 +159,28 @@ function buildDeclinersSection(
     })),
   ]
 
-  const totalLost = decliningQueries.reduce((s, r) => s + Math.abs(r.clicksChange), 0)
-    + lostPages.reduce((s, r) => s + r.lostClicks, 0)
-  const severity = totalLost >= 100 ? 'high' : totalLost >= 25 ? 'medium' : 'low'
+  // A click can appear in both breakdowns. Use the higher severity and
+  // only publish a numeric delta when a single breakdown contributes.
+  const queryLoss = decliningQueries.reduce((s, r) => s + Math.abs(r.clicksChange), 0)
+  const pageLoss = lostPages.reduce((s, r) => s + r.lostClicks, 0)
+  const largestLoss = Math.max(queryLoss, pageLoss)
+  const severity = largestLoss >= 100 ? 'high' : largestLoss >= 25 ? 'medium' : 'low'
+  const summary: ReportSection['summary'] = queryLoss && pageLoss
+    ? {
+        direction: 'down',
+        magnitudeLabel: `Shown queries lost ${queryLoss} clicks. Shown pages lost ${pageLoss} clicks. Losses may overlap.`,
+      }
+    : {
+        delta: -largestLoss,
+        direction: largestLoss > 0 ? 'down' : 'flat',
+        magnitudeLabel: `${Math.round(largestLoss)} clicks lost`,
+      }
 
   return {
     id: 'decliners',
     title: 'Decliners',
     severity,
-    summary: { delta: -totalLost, direction: totalLost > 0 ? 'down' : 'flat', magnitudeLabel: `${Math.round(totalLost)} clicks lost` },
+    summary,
     findings,
     truncated: truncation(resultTotal(moversRes, decliningRows.length), decliningQueries.length),
     coverage: sectionCoverage(moversRes) === 'full' && sectionCoverage(decayRes) === 'full' ? 'full' : 'partial',
