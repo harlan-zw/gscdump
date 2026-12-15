@@ -1,0 +1,141 @@
+import type { Row } from '../src/storage'
+import { between, date } from 'gscdump/query'
+import { afterAll, describe, expect, it } from 'vitest'
+import { createNodeDuckDBHandle, resetNodeDuckDB } from '../src/adapters/duckdb-node'
+import { createDuckDBCodec, createDuckDBExecutor, createStorageEngine } from '../src/index'
+import { createInMemoryDataSource, createInMemoryManifestStore } from './helpers/in-memory'
+
+afterAll(resetNodeDuckDB)
+
+const site = { userId: 'u', siteId: 's' }
+const scope = { ...site, table: 'pages' as const }
+const day = '2026-03-10'
+const next = '2026-03-11'
+const week = { raw: 1, d7: 999, d30: 999 }
+const month = { raw: 1, d7: 1, d30: 999 }
+const quarter = { raw: 1, d7: 1, d30: 1 }
+
+function fixture() {
+  const db = createNodeDuckDBHandle()
+  const factory = { getDuckDB: async () => db }
+  const dataSource = createInMemoryDataSource()
+  const manifestStore = createInMemoryManifestStore()
+  const codec = createDuckDBCodec(factory)
+  let clock = Date.parse('2026-06-01')
+  const now = () => ++clock
+  const engine = createStorageEngine({ dataSource, manifestStore, codec, executor: createDuckDBExecutor(factory), now })
+  const rows = (date: string, urls: string[]): Row[] => urls.map(url => ({ date, url, clicks: 10, impressions: 100, sum_position: 100 }))
+  const write = (date: string, ...urls: string[]) => engine.writeDay({ ...scope, date }, rows(date, urls))
+  const compact = (thresholds: typeof week) => engine.compactTiered(scope, thresholds)
+  const pages = async (start = day, end = next, all = false) => {
+    const { rows } = await engine.query({ ...scope, searchType: all ? undefined : 'web' }, {
+      dimensions: ['page'],
+      filter: between(date, start, end),
+    })
+    return rows.map(row => row.page).sort()
+  }
+  async function legacyFile(partition: string, date: string, url: string) {
+    const objectKey = `${partition}.parquet`
+    const result = await codec.writeRows({ table: 'pages' }, rows(date, [url]), objectKey, dataSource)
+    await manifestStore.registerVersion({ ...scope, objectKey, partition, tier: partition.startsWith('weekly/') ? 'd7' : 'd30', createdAt: now(), ...result })
+  }
+  return { engine, write, compact, pages, legacyFile }
+}
+
+describe('daily refreshes in the Store', () => {
+  it.each([week, month])('keeps only refreshed keys after promoting overlapping files from %o', async (tier) => {
+    const { engine, write, compact, pages } = fixture()
+    await write(day, '/removed', '/unchanged')
+    await write(next, '/other-day')
+    await compact(tier)
+    await write(day, '/replacement', '/unchanged')
+    await compact(tier)
+    const expected = ['/other-day', '/replacement', '/unchanged']
+    expect(await pages()).toEqual(expected)
+    await compact(quarter)
+    expect(await pages()).toEqual(expected)
+    expect(await engine.listLive(scope)).toMatchObject([{ tier: 'd90' }])
+  })
+
+  it('preserves empty days and days emptied by a URL purge', async () => {
+    const { engine, write, compact, pages } = fixture()
+    await write(day, '/stale')
+    await write(next, '/also-stale')
+    await compact(month)
+    await write(day)
+    await write(next, '/delete')
+    await compact(week)
+    expect(await pages()).toEqual(['/delete'])
+    await engine.purgeUrls(site, ['/delete'])
+    expect(await pages()).toEqual([])
+    await compact(quarter)
+    expect(await pages()).toEqual([])
+    await write(day, '/new')
+    expect(await pages()).toEqual(['/new'])
+  })
+
+  it('does not promote an older file above a newer refresh during URL removal', async () => {
+    const { engine, write, compact, pages } = fixture()
+    await write(day, '/stale', '/delete')
+    await write(next, '/other-day')
+    await compact(week)
+    await write(day, '/current')
+    await compact(week)
+    await engine.purgeUrls(site, ['/delete'])
+    expect(await pages()).toEqual(['/current', '/other-day'])
+  })
+
+  it('keeps uncovered days when reconciling a sparse refresh', async () => {
+    const { engine, write, compact, pages } = fixture()
+    await write(day, '/first')
+    await write(next, '/second')
+    await compact(week)
+    await write(day, '/updated')
+    await compact(week)
+    await engine.reconcileSubsumed(scope)
+    expect(await pages()).toEqual(['/second', '/updated'])
+  })
+
+  it('keeps each search type independent across promotions and URL rewrites', async () => {
+    const { engine, write, compact, pages } = fixture()
+    await write(day, '/removed', '/purge')
+    await write(next, '/other-day')
+    await engine.writeDay({ ...scope, date: day, searchType: 'image' }, [
+      { url: '/image', date: day, clicks: 30, impressions: 100, sum_position: 100 },
+    ])
+    await compact(week)
+    await write(day, '/current', '/purge')
+    await compact(week)
+    await engine.purgeUrls(site, ['/purge'])
+    expect(await pages(day, next, true)).toEqual(['/current', '/image', '/other-day'])
+    await compact(quarter)
+    expect(await pages(day, next, true)).toEqual(['/current', '/image', '/other-day'])
+    expect(await pages()).toEqual(['/current', '/other-day'])
+  })
+
+  it('keeps a legacy week crossing month end separate from a newer replacement', async () => {
+    const { compact, pages, legacyFile } = fixture()
+    const sunday = '2026-02-01'
+    await legacyFile('monthly/2026-01', sunday, '/removed')
+    await legacyFile('monthly/2026-02', sunday, '/updated')
+    expect(await pages(sunday, sunday)).toEqual(['/updated'])
+    await compact(quarter)
+    expect(await pages(sunday, sunday)).toEqual(['/updated'])
+  })
+
+  it('rejects ambiguous legacy coverage only for the affected dates', async () => {
+    const { engine, write, compact, pages, legacyFile } = fixture()
+    await write(day, '/could-be-stale')
+    await write(next, '/before')
+    await compact(month)
+    await legacyFile('weekly/2026-03-09', next, '/updated')
+    expect(await pages(next, next)).toEqual(['/updated'])
+    await expect(pages()).rejects.toThrow(/incomplete.*2026-03-10/i)
+    await compact(quarter)
+    await expect(pages()).rejects.toThrow(/incomplete.*2026-03-10/i)
+    await engine.reconcileSubsumed(scope)
+    await expect(pages()).rejects.toThrow(/incomplete.*2026-03-10/i)
+    await write(day)
+    expect(await pages()).toEqual(['/updated'])
+  })
+})

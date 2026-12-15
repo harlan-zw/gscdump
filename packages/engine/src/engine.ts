@@ -250,7 +250,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
     opts.signal?.throwIfAborted()
     const profiler = opts.profiler
     const entries = Object.entries(opts.fileSets)
-    const datePartitions: Record<string, ManifestEntry[]> = {}
+    const datePartitions: Record<string, { files: ManifestEntry[], start: string, end: string }> = {}
     const endList = profiler?.start('manifest.list', { fileSets: entries.length })
     const perSet = await Promise.all(
       entries.map(async ([name, ref]) => {
@@ -259,7 +259,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
         if (ref.keys !== undefined)
           return [name, ref.keys] as const
         const range = queryRangeOf(ref.partitions)
-        const resolveDates = range && opts.searchType !== undefined && executor.resolvesDateOverlaps?.(opts.sql, name)
+        const resolveDates = range && executor.resolvesDateOverlaps?.(opts.sql, name)
         let partitions = ref.partitions
         if (resolveDates && partitions && range) {
           // Compaction assigns a week to the month and quarter of its Monday.
@@ -280,8 +280,8 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
           ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
         })
         const candidates = resolveDates && overlappingDateFiles(list)
-        if (candidates) {
-          datePartitions[name] = candidates
+        if (candidates && range) {
+          datePartitions[name] = { files: candidates, ...range }
           return [name, candidates.map(entry => entry.objectKey)] as const
         }
         // A single compacted file may contain dates past its nominal end.
@@ -377,7 +377,12 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
       siteId: ctx.siteId,
       table: ctx.table,
     })
-    const { subsumed } = splitOverlappingTiers(live)
+    // A legacy partition name alone cannot prove that a day is safe to retire.
+    // Keep the competing files available to the date-aware reader.
+    const proven = executor.resolvesDateOverlaps
+      ? live.filter(entry => entry.coveredDates || entry.partition.startsWith('daily/'))
+      : live
+    const { subsumed } = splitOverlappingTiers(proven)
     if (subsumed.length === 0)
       return { retired: 0, partitions: [] }
     // registerVersions([], superseding) retires `superseding` atomically with
@@ -465,21 +470,17 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
               return
 
             const searchType = entry.searchType
-            const newKey = objectKey({ userId: entry.userId, siteId: entry.siteId }, table, entry.partition, now, searchType)
+            const newKey = objectKey(entry, table, entry.partition, now + entriesRewritten, searchType)
             const { bytes, rowCount } = await codec.writeRows({ table }, kept, newKey, dataSource)
 
             const newEntry: ManifestEntry = {
-              userId: entry.userId,
-              siteId: entry.siteId,
-              table,
-              partition: entry.partition,
+              ...entry,
               objectKey: newKey,
               rowCount,
               bytes,
               createdAt: now,
               schemaVersion: entry.schemaVersion ?? currentSchemaVersion(table),
-              ...(entry.tier !== undefined ? { tier: entry.tier } : {}),
-              ...(searchType !== undefined ? { searchType } : {}),
+              refreshedAt: entry.refreshedAt ?? entry.createdAt,
             }
             await manifestStore.registerVersion(newEntry, [entry])
             entriesRewritten++

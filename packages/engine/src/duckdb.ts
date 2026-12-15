@@ -130,6 +130,7 @@ async function decodeBytes(
 
 export function createDuckDBCodec(factory: DuckDBFactory, options: DuckDBReadOptions = {}): ParquetCodec {
   return {
+    supportsDateExclusions: true,
     async writeRows(ctx: CodecCtx, rows: Row[], key: string, dataSource: DataSource): Promise<WriteResult> {
       const db = await factory.getDuckDB()
       const bytes = await encodeBytes(db, ctx.table, rows)
@@ -156,52 +157,25 @@ export function createDuckDBCodec(factory: DuckDBFactory, options: DuckDBReadOpt
         return { bytes: bytes.byteLength, rowCount: 0 }
       }
 
-      const inputUris = inputKeys.map(k => dataSource.uri?.(k))
-      const allInputsResolvable = inputUris.every(u => u !== undefined)
-
-      // URI-read fast path: DuckDB fetches inputs through its native URI
-      // layer (httpfs / native FS) without materialising bytes in JS. Output
-      // still round-trips through the virtual FS + dataSource.write so the
-      // adapter owns directory creation and auth-signed URLs stay internal.
-      if (allInputsResolvable) {
-        const outName = db.makeTempPath('parquet')
-        const fileList = (inputUris as string[])
-          .map(u => `'${sqlEscape(u)}'`)
-          .join(', ')
-        try {
-          await db.query(
-            `COPY (${dedupedMergeSql(ctx.table, fileList)}) TO '${sqlEscape(outName)}' (FORMAT PARQUET, COMPRESSION ZSTD)`,
-          )
-          const bytes = await db.copyFileToBuffer(outName)
-          const countRows = await db.query(
-            `SELECT count(*)::BIGINT AS n FROM read_parquet('${sqlEscape(outName)}')`,
-          ) as Array<{ n: number | bigint }>
-          const rowCount = Number(countRows[0]?.n ?? 0)
-          await dataSource.write(outputKey, bytes)
-          return { bytes: bytes.byteLength, rowCount }
-        }
-        finally {
-          await db.dropFiles([outName])
-        }
+      const paths: string[] = []
+      const bufferedInputs: { key: string, name: string }[] = []
+      for (const key of inputKeys) {
+        const uri = dataSource.uri?.(key)
+        const name = uri ?? db.makeTempPath('parquet')
+        paths.push(name)
+        if (uri === undefined)
+          bufferedInputs.push({ key, name })
       }
-
-      const inNames: string[] = []
       const outName = db.makeTempPath('parquet')
       const registered: string[] = []
-      const bufferedInputs = inputKeys.map((key) => {
-        const name = db.makeTempPath('parquet')
-        inNames.push(name)
-        return { key, name }
-      })
-
       try {
         await registerBufferedFiles(db, bufferedInputs, dataSource, registered, undefined, options.bufferReadConcurrency)
-        const fileList = inNames.map(n => `'${sqlEscape(n)}'`).join(', ')
-        // DuckDB streams read_parquet → COPY without materialising all rows in
-        // memory. Matches the read path. `union_by_name` lets us merge files
-        // with column-additive schema drift without a binder error.
+        // Exclude stale days before natural-key deduplication. A refresh can remove keys.
+        const scan = ctx.excludedDates
+          ? (await import('./duckdb-overlaps')).filteredScan(paths, ctx.excludedDates)
+          : `read_parquet([${paths.map(path => `'${sqlEscape(path)}'`).join(', ')}], union_by_name = true)`
         await db.query(
-          `COPY (${dedupedMergeSql(ctx.table, fileList)}) TO '${sqlEscape(outName)}' (FORMAT PARQUET, COMPRESSION ZSTD)`,
+          `COPY (${dedupedMergeSql(ctx.table, scan)}) TO '${sqlEscape(outName)}' (FORMAT PARQUET, COMPRESSION ZSTD)`,
         )
         registered.push(outName)
         const bytes = await db.copyFileToBuffer(outName)
@@ -241,8 +215,8 @@ const quoteCol = (c: string): string => `"${c.replace(/"/g, '""')}"`
  * on merge restores both: measured on real page_keywords data, a single
  * compacted file shrinks ~28% and a url-filtered query runs ~2.4x faster.
  */
-function dedupedMergeSql(table: TableName, fileListSql: string): string {
-  const base = `SELECT * FROM read_parquet([${fileListSql}], union_by_name = true)`
+function dedupedMergeSql(table: TableName, scan: string): string {
+  const base = `SELECT * FROM ${scan}`
   const sortKey = SCHEMAS[table].sortKey
   const clusterKey = TABLE_METADATA[table].clusterKey
   const dedup = sortKey.length === 0

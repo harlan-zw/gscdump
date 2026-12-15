@@ -107,8 +107,10 @@ export interface ManifestEntry {
   bytes: number
   createdAt: number
   retiredAt?: number
-  /** Daily refreshes with no rows. Their dates cannot be recovered from compacted parquet. */
-  emptyDates?: string[]
+  /** Complete set of daily inputs, including empty days. Absent on legacy compacted files. */
+  coveredDates?: string[]
+  /** Preserve the original data priority when a URL purge rewrites a file. */
+  refreshedAt?: number
   /** Table schema version at write time. Omitted on pre-#27 entries — treat as 1. */
   schemaVersion?: number
   /**
@@ -351,6 +353,8 @@ export interface WriteResult {
 
 export interface CodecCtx {
   table: TableName
+  /** Dates owned by a higher priority input, indexed in input file order. */
+  excludedDates?: string[][]
 }
 
 /**
@@ -373,6 +377,8 @@ export interface CodecCtx {
  *   `compactRows`, the sum of input row counts).
  */
 export interface ParquetCodec {
+  /** The codec filters superseded dates before merging rows. */
+  supportsDateExclusions?: boolean
   writeRows: (
     ctx: CodecCtx,
     rows: Row[],
@@ -408,8 +414,8 @@ export interface QueryExecuteOptions {
    * `dataSource.uri` is available.
    */
   fileKeys: Record<string, string[]>
-  /** Ordered partitions for single-search-type scans that may share dates. */
-  datePartitions?: Record<string, Pick<ManifestEntry, 'partition' | 'emptyDates'>[]>
+  /** Ordered inputs for scans that may share dates. */
+  datePartitions?: Record<string, { files: ManifestEntry[], start: string, end: string }>
   /**
    * Per-placeholder table identity. Used by the executor to emit a
    * schema-correct empty fallback when a named file set is empty: an
