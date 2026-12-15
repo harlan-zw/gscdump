@@ -17,7 +17,7 @@ export type AnalysisTool
     | 'position-distribution' | 'ctr-curve' | 'dark-traffic'
     | 'content-velocity' | 'keyword-breadth' | 'device-gap'
     | 'data-query' | 'data-detail'
-    | 'trajectory' | 'url-clusters'
+    | 'trajectory' | 'url-clusters' | 'site-change'
 
 export interface AnalysisParams {
   type: AnalysisTool

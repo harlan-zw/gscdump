@@ -178,6 +178,28 @@ describe('local (SQL) analyzers', () => {
       runAnalyzerWithEngine({ engine }, { userId: 'u', siteId: 's' }, params, defaultAnalyzerRegistry)
   }
 
+  it('matches the Site change from stored daily totals and live rows', async () => {
+    const current = { date: COMPARISON.startDate, clicks: 60, impressions: 500, position: 4 }
+    const previous = { date: COMPARISON.prevStartDate, clicks: 100, impressions: 1000, position: 3 }
+    const { source } = periodSource([current], [previous])
+    const run = await engineWith([current, previous].map(({ date, clicks, impressions, position }) => ({
+      table: 'dates',
+      date,
+      rows: [{ date, clicks, impressions, sum_position: (position - 1) * impressions }],
+    })))
+    const params = { type: 'site-change', ...COMPARISON, endDate: current.date, prevEndDate: previous.date } as const
+    const sql = await run(params)
+    const rows = await runAnalyzerFromSource(source, params, defaultAnalyzerRegistry)
+    expect(sql.results).toEqual(rows.results)
+    expect(sql.results).toMatchObject([{
+      previous: { clicks: 100, ctr: 0.1, position: 3 },
+      current: { clicks: 60, ctr: 0.12, position: 4 },
+      clicksChange: -40,
+      impressionClicks: -55,
+      ctrClicks: 15,
+    }])
+  })
+
   it('breaks equal page losses by URL before the decay limit on both sources', async () => {
     const pages = ['/z', '/b', '/c', '/a']
     const previous = pages.map(page => ({ page, clicks: 100, impressions: 1000, position: 3 }))

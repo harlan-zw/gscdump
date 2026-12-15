@@ -75,12 +75,14 @@ describe('movers report', () => {
       ]),
     ])
     const out = await runReport(moversReport, { source, analyzers, ctx })
-    expect(out.sections.map(s => s.id)).toEqual(['rising', 'decliners', 'striking-distance'])
-    expect(out.sections[0]!.findings[0]!.entity.value).toBe('best widgets')
-    expect(out.sections[1]!.severity).toBe('medium')
-    expect(out.sections[1]!.summary.magnitudeLabel).toBe('Shown queries lost 70 clicks. Shown pages lost 95 clicks. Losses may overlap.')
-    expect(out.sections[2]!.findings[0]!.metrics.potentialClicks).toBe(600)
-    expect(out.meta.degraded).toBe(false)
+    expect(out.sections.map(s => s.id)).toEqual(['site-change', 'rising', 'decliners', 'striking-distance'])
+    const [site, rising, decliners, striking] = out.sections
+    expect(site).toMatchObject({ severity: 'unknown', coverage: 'partial' })
+    expect(rising!.findings[0]!.entity.value).toBe('best widgets')
+    expect(decliners!.severity).toBe('medium')
+    expect(decliners!.summary.magnitudeLabel).toBe('Shown queries lost 70 clicks. Shown pages lost 95 clicks. Losses may overlap.')
+    expect(striking!.findings[0]!.metrics.potentialClicks).toBe(600)
+    expect(out.meta.degraded).toBe(true)
   })
 
   it('throws when called without a comparison window', async () => {
@@ -278,7 +280,7 @@ describe('risks report', () => {
       ]),
     ])
     const { risksReport } = await import('../src/report/reports/risks')
-    expect(risksReport.plan({}, window, ctx.comparison).find(s => s.key === 'cannibalization')?.params.fuzzy).toBe(true)
+    expect(risksReport.plan({}, window).find(s => s.key === 'cannibalization')?.params.fuzzy).toBe(true)
     const out = await runReport(risksReport, { source, analyzers, ctx })
     expect(out.sections.map(s => s.id)).toEqual(['decay', 'cannibalization', 'dark-traffic', 'device-gap'])
     expect(out.sections[0]!.severity).toBe('high')
