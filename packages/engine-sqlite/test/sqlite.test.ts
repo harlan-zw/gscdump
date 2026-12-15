@@ -252,7 +252,8 @@ describe('@gscdump/engine-sqlite', () => {
     const runner = createSqliteInsightRunner({ executor: stubExecutor([], [blob, 7]), rowsAsArrays })
 
     expect(await runner.db.select({ blob: drizzleSql<ArrayBuffer>`X'0102'`, clicks: gsc_keywords.clicks })
-      .from(gsc_keywords).get()).toEqual({ blob, clicks: 7 })
+      .from(gsc_keywords)
+      .get()).toEqual({ blob, clicks: 7 })
     expect(await runner.db.get(drizzleSql`SELECT X'0102', 7`)).toEqual([blob, 7])
   })
 
