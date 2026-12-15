@@ -46,7 +46,7 @@ export function drizzle<
   TRelations extends AnyRelations = SchemaRelations<TSchema>,
 >(
   client: Promise<DuckDBWasmClient> | DuckDBWasmClient,
-  config: DrizzleConfig<TSchema, TRelations> = {},
+  config: Pick<DrizzleConfig<TRelations>, 'logger' | 'relations'> & { schema?: TSchema } = {},
 ): DuckDBWasmDrizzleDatabase<TSchema, TRelations> {
   const dialect = new PgDialect()
   const clientPromise = Promise.resolve(client)
@@ -57,7 +57,7 @@ export function drizzle<
   else if (config.logger !== false)
     logger = config.logger
 
-  const session = new DuckDBWasmSession(clientPromise, dialect, { logger, cache: config.cache })
+  const session = new DuckDBWasmSession(clientPromise, dialect, { logger })
   const relations = (config.relations ?? (config.schema ? buildRelations(config.schema, {}) : {})) as TRelations
   const db = new DuckDBWasmDatabase(
     dialect,

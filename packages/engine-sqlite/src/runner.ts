@@ -17,7 +17,7 @@ import type { ScopedRunnerOptions, TableScope } from '@gscdump/engine/scope'
 
 import type { SQL } from 'drizzle-orm'
 import type { Schema as DrizzleSchema, ExtractTablesWithRelations } from 'drizzle-orm/relations'
-import type { AsyncRemoteCallback, SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy'
+import type { SqliteProxyExecutors, SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy'
 import type { Schema as AnalyticsSchema } from './schema'
 
 import { createScopedHelpers } from '@gscdump/engine/scope'
@@ -52,6 +52,7 @@ export interface SqliteInsightRunnerOptions<TSchema extends DrizzleSchema = Anal
    * Convert object rows to positional arrays before handing to drizzle.
    * D1 HTTP + most REST-style drivers return objects; set true when the
    * executor yields `{ col: value }` rows.
+   * For `get`, the executor can return a flat positional row or a list of rows.
    */
   rowsAsArrays?: boolean
   /**
@@ -63,7 +64,12 @@ export interface SqliteInsightRunnerOptions<TSchema extends DrizzleSchema = Anal
 }
 
 export interface SqliteInsightRunner<TSchema extends DrizzleSchema = AnalyticsSchema> {
-  db: SqliteRemoteDatabase<SchemaRelations<TSchema>>
+  db: SqliteRemoteDatabase<unknown, SchemaRelations<TSchema>>
+}
+
+function isObjectRow(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+    && !Array.isArray(value) && !(value instanceof ArrayBuffer) && !ArrayBuffer.isView(value)
 }
 
 export function createSqliteInsightRunner<TSchema extends DrizzleSchema = AnalyticsSchema>(
@@ -71,24 +77,29 @@ export function createSqliteInsightRunner<TSchema extends DrizzleSchema = Analyt
 ): SqliteInsightRunner<TSchema> {
   const { executor, logger, rowsAsArrays, schema: schemaOverride } = opts
 
-  const callback: AsyncRemoteCallback = async (sql, params, method) => {
-    const result = await executor(sql, params, method)
-    if (!rowsAsArrays)
-      return { rows: result.rows as any[] }
-    const rows = result.rows as unknown[]
-    const mapped = rows.map((r) => {
-      if (Array.isArray(r))
-        return r
-      if (r && typeof r === 'object')
-        return Object.values(r as Record<string, unknown>)
-      return r
-    })
-    return { rows: mapped as any[] }
+  const executors: SqliteProxyExecutors = {
+    all: (async (sql, params, rowMode) => {
+      const { rows } = await executor(sql, params, 'all')
+      return rowsAsArrays && rowMode === 'array'
+        ? rows.map(row => isObjectRow(row) ? Object.values(row) : row)
+        : rows
+    }) as SqliteProxyExecutors['all'],
+    // Raw get uses object mode, but positional executors can still return an array.
+    get: (async (sql, params, rowMode) => {
+      const { rows } = await executor(sql, params, 'get')
+      const [first] = rows
+      if (Array.isArray(first))
+        return first
+      if (isObjectRow(first))
+        return rowsAsArrays && rowMode === 'array' ? Object.values(first) : first
+      return rows.length ? rows : undefined
+    }) as SqliteProxyExecutors['get'],
+    run: (sql, params) => executor(sql, params, 'run'),
   }
 
   const finalSchema = (schemaOverride ?? schema) as TSchema
   const relations = buildRelations(finalSchema, {})
-  const db = drizzle<SchemaRelations<TSchema>>(callback, { relations, logger })
+  const db = drizzle<SchemaRelations<TSchema>>(executors, { relations, logger })
   return { db }
 }
 
