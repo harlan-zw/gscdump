@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://gscdump.com/?utm_source=github&utm_medium=readme"><img src="./.github/assets/og.png" alt="gscdump" width="1200"></a>
+  <a href="https://gscdump.com/?ref=gh"><img src="./.github/assets/og.png" alt="gscdump" width="1200"></a>
 </p>
 
 [![npm version](https://img.shields.io/npm/v/gscdump?color=555b66&labelColor=1b2130&style=flat)](https://npmjs.com/package/gscdump)
@@ -12,7 +12,7 @@
 > **Ask your search data the hard questions.** gscdump syncs Google Search Console into a record, on gscdump.com or on your own disk. Your agent queries it without Google's rate limits. It reads Bing Webmaster Tools too.
 
 - 🔓 **Open source:** every package in this repository is MIT licensed, including the Google and Bing clients, the Parquet and DuckDB engine, the CLI, and its local MCP server.
-- **Start free on [gscdump.com](https://gscdump.com/?utm_source=github&utm_medium=readme).** Add gscdump to [Claude](https://claude.ai/directory/gscdump) or [ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6ac71bf470188191a736feaa2f0c8c6c).
+- **Start free on [gscdump.com](https://gscdump.com/?ref=gh).** Add gscdump to [Claude](https://claude.ai/directory/gscdump) or [ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6ac71bf470188191a736feaa2f0c8c6c).
 
 <p align="center">
 <table>
@@ -39,9 +39,9 @@
 Ask your agent which pages lost clicks last month. Then ask for the queries, dates, and click counts behind its answer.
 On gscdump.com, you can chart that data or export it as Parquet. Open the export in DuckDB to query it with SQL.
 
-gscdump.com runs the sync and keeps the data it collects past [Google's 16-month window](https://gscdump.com/learn-google-search-console/limits/16-month-data-retention?utm_source=github&utm_medium=readme).
+gscdump.com runs the sync and keeps the data it collects past [Google's 16-month window](https://gscdump.com/learn-google-search-console/limits/16-month-data-retention?ref=gh).
 In Local mode, `gscdump sync` saves rows to a Parquet Store on your disk. If you keep the Store, you can query those rows after they leave Google's window.
-Google's [API quotas](https://gscdump.com/learn-google-search-console/api/rate-limits?utm_source=github&utm_medium=readme) and [row limits](https://gscdump.com/learn-google-search-console/limits/export-row-limits?utm_source=github&utm_medium=readme) still apply when collecting data.
+Google's [API quotas](https://gscdump.com/learn-google-search-console/api/rate-limits?ref=gh) and [row limits](https://gscdump.com/learn-google-search-console/limits/export-row-limits?ref=gh) still apply when collecting data.
 
 ## Use with Claude or ChatGPT
 
@@ -105,9 +105,9 @@ gscdump mcp
 
 ### Hosted mode
 
-Hosted login opens gscdump.com in your browser. Sign in, approve the CLI, then [connect a Site](https://gscdump.com/app/onboarding?step=connect-sites&utm_source=github&utm_medium=readme). The CLI saves its own session. Hosted mode reads your hosted record. `indexing inspect --yes` requests new Google URL Inspections through the platform. `sitemaps inspect --engine google` reads one Sitemap live through the platform. That read uses Google's API quota, without spending URL Inspections. Bing Sitemap inspection reads dated stored evidence. Direct Google commands, such as `sync`, `inspect`, and `query --live`, need Local mode.
+Hosted login opens gscdump.com in your browser. Sign in, approve the CLI, then [connect a Site](https://gscdump.com/app/onboarding?step=connect-sites&ref=gh). The CLI saves its own session. Hosted mode reads your hosted record. `indexing inspect --yes` requests new Google URL Inspections through the platform. `sitemaps inspect --engine google` reads one Sitemap live through the platform. That read uses Google's API quota, without spending URL Inspections. Bing Sitemap inspection reads dated stored evidence. Direct Google commands, such as `sync`, `inspect`, and `query --live`, need Local mode.
 
-To connect chat agents directly over OAuth with no local server, use the [Google Search Console MCP server](https://gscdump.com/mcp?utm_source=github&utm_medium=readme) (`https://gscdump.com/mcp`): [connect Google Search Console to Claude](https://gscdump.com/mcp/claude?utm_source=github&utm_medium=readme) or [connect Google Search Console to ChatGPT](https://gscdump.com/mcp/chatgpt?utm_source=github&utm_medium=readme). Compare Hosted, Local CLI, live-API proxies, desktop archives, and BigQuery export on [Compare Search Console alternatives](https://gscdump.com/compare?utm_source=github&utm_medium=readme).
+To connect chat agents directly over OAuth with no local server, use the [Google Search Console MCP server](https://gscdump.com/mcp?ref=gh) (`https://gscdump.com/mcp`): [connect Google Search Console to Claude](https://gscdump.com/mcp/claude?ref=gh) or [connect Google Search Console to ChatGPT](https://gscdump.com/mcp/chatgpt?ref=gh). Compare Hosted, Local CLI, live-API proxies, desktop archives, and BigQuery export on [Compare Search Console alternatives](https://gscdump.com/compare?ref=gh).
 
 ```bash
 gscdump auth login --mode hosted
@@ -122,9 +122,9 @@ The `gscdump` npm package contains the library; `@gscdump/cli` provides the comm
 
 ## Documentation
 
-- [CLI documentation](https://gscdump.com/gscdump-cli?utm_source=github&utm_medium=readme) and [SDK documentation](https://gscdump.com/gscdump-sdk?utm_source=github&utm_medium=readme) on gscdump.com
-- [Google Search Console MCP server](https://gscdump.com/mcp?utm_source=github&utm_medium=readme): [Claude guide](https://gscdump.com/mcp/claude?utm_source=github&utm_medium=readme) and [ChatGPT guide](https://gscdump.com/mcp/chatgpt?utm_source=github&utm_medium=readme)
-- [Compare Search Console alternatives](https://gscdump.com/compare?utm_source=github&utm_medium=readme) (`mcp-gsc`, GSC Wizard, SEO Utils, BigQuery)
+- [CLI documentation](https://gscdump.com/gscdump-cli?ref=gh) and [SDK documentation](https://gscdump.com/gscdump-sdk?ref=gh) on gscdump.com
+- [Google Search Console MCP server](https://gscdump.com/mcp?ref=gh): [Claude guide](https://gscdump.com/mcp/claude?ref=gh) and [ChatGPT guide](https://gscdump.com/mcp/chatgpt?ref=gh)
+- [Compare Search Console alternatives](https://gscdump.com/compare?ref=gh) (`mcp-gsc`, GSC Wizard, SEO Utils, BigQuery)
 - [Getting started](./docs/gscdump-cli/guides/1.start/1.first-result.md)
 - [Authentication](./docs/gscdump-cli/guides/1.start/2.choose-access.md)
 - [Command reference](./docs/gscdump-cli/api/1.commands.md)
