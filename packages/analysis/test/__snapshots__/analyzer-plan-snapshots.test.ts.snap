@@ -2169,7 +2169,7 @@ exports[`analyzer plan snapshots > sql plan: decay 1`] = `
       SELECT *, CAST(COUNT(*) OVER () AS DOUBLE) AS totalCount
       FROM joined
       WHERE declinePercent >= ? AND lostClicks > 0
-      ORDER BY lostClicks DESC
+      ORDER BY lostClicks DESC, page ASC
       LIMIT 100
     ",
 }

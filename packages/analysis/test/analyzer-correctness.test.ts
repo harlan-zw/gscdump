@@ -178,6 +178,24 @@ describe('local (SQL) analyzers', () => {
       runAnalyzerWithEngine({ engine }, { userId: 'u', siteId: 's' }, params, defaultAnalyzerRegistry)
   }
 
+  it('breaks equal page losses by URL before the decay limit on both sources', async () => {
+    const pages = ['/z', '/b', '/c', '/a']
+    const previous = pages.map(page => ({ page, clicks: 100, impressions: 1000, position: 3 }))
+    const current = previous.map(row => ({ ...row, clicks: row.page === '/c' ? 10 : 40 }))
+    const { source } = periodSource(current, previous)
+    const seed = (date: string, rows: typeof previous) => ({
+      table: 'pages' as const,
+      date,
+      rows: rows.map(r => ({ url: r.page, clicks: r.clicks, impressions: r.impressions, sum_position: 2000, date })),
+    })
+    const run = await engineWith([seed(COMPARISON.startDate, current), seed(COMPARISON.prevStartDate, previous)])
+    const params = { type: 'decay', ...COMPARISON, limit: 2 } as const
+    const sql = await run(params)
+    const rows = await runAnalyzerFromSource(source, params, defaultAnalyzerRegistry)
+    for (const result of [sql, rows])
+      expect(result.results).toMatchObject([{ page: '/c', lostClicks: 90 }, { page: '/a', lostClicks: 60 }])
+  })
+
   it('movers reports a vanished pair as declining', async () => {
     const run = await engineWith([
       { table: 'page_queries', date: '2026-04-10', rows: [
