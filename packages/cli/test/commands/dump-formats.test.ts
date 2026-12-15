@@ -134,6 +134,8 @@ describe('dump output formats', () => {
     const connection = await instance.connect()
     try {
       await connection.run(`ATTACH '${file}' AS d (READ_ONLY)`)
+      expect((await connection.runAndReadAll('SELECT tags[\'storage_version\'] AS version FROM duckdb_databases() WHERE database_name = \'d\'')).getRowObjectsJS())
+        .toEqual([{ version: 'v1.0.0+' }])
       expect((await connection.runAndReadAll(sumsSql('d.pages'))).getRowObjectsJS()).toEqual(EXPECTED)
       expect((await connection.runAndReadAll('SELECT typeof(date) AS t FROM d.pages LIMIT 1')).getRowObjectsJS()).toEqual([{ t: 'DATE' }])
     }
