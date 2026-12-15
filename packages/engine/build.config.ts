@@ -44,6 +44,7 @@ export default defineBuildConfig({
         './src/source/index.ts',
         './src/scope.ts',
         './src/arrow-utils.ts',
+        './src/columnar-pack/index.ts',
         './src/vendor/hysnappy-purejs.ts',
         './src/adapters/node.ts',
         './src/adapters/filesystem.ts',
