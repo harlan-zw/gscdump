@@ -8,17 +8,21 @@ import pkg from '../package.json' with { type: 'json' }
 // server; the default reads gscdump.com.
 const origin = (process.env.GSCDUMP_ORIGIN ?? 'https://gscdump.com').replace(/\/+$/, '')
 
+const icons = { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' }
+
 function manifest(): string {
   return JSON.stringify({
     manifest_version: 3,
     name: 'gscdump: Search Console',
     description: 'Search Console clicks, impressions, and queries for the page in the current tab, from your gscdump Sites.',
     version: pkg.version,
+    homepage_url: 'https://gscdump.com',
+    icons,
     permissions: ['sidePanel', 'tabs'],
     host_permissions: [`${origin}/*`],
     background: { service_worker: 'background.js', type: 'module' },
     side_panel: { default_path: 'panel.html' },
-    action: { default_title: 'Open gscdump Search Console' },
+    action: { default_title: 'Open gscdump Search Console', default_icon: icons },
   }, null, 2)
 }
 

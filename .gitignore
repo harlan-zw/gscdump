@@ -4,6 +4,7 @@ node_modules
 # Build output
 dist
 dist-extension
+dist-extension.zip
 .output
 
 .data

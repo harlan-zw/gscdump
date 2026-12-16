@@ -74,6 +74,16 @@ describe('extension context', () => {
     expect(context).toEqual({ _tag: 'NoSiteForPage', host: 'other.dev' })
   })
 
+  it('sends nothing about a tab whose host has no Site', async () => {
+    const dashboard = fakeDashboard({})
+    const read = reader(dashboard.fetch)
+
+    expect((await read.context(null, 'https://other.dev/private/page?q=1'))._tag).toBe('NoSiteForPage')
+    expect((await read.pageStats({ page: 'https://other.dev/private/page?q=1', period: '7d' }))._tag).toBe('SiteUnavailable')
+    expect(dashboard.requests.map(r => r.url)).toEqual([`${ORIGIN}/api/__gsc/sites`])
+    expect(JSON.stringify(dashboard.requests)).not.toContain('other.dev')
+  })
+
   it('asks for a pick when two Sites cover the host, and keeps the pick', async () => {
     const twin = { ...EXAMPLE, id: 's_example_team' }
     const read = reader(fakeDashboard({ sites: [EXAMPLE, twin] }).fetch)
