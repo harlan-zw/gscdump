@@ -288,7 +288,9 @@ function runPlan(pack: DecodedColumnarReadPack, plan: ColumnarPackArchetypePlan)
 
 /**
  * Run a planned read on a decoded pack. Returns `null` when this pack cannot
- * serve it: a missing table, or a page search without `verbatimPages`.
+ * serve it, for example a page search without `verbatimPages`. A decoded pack
+ * reads a table it was built without as empty, so the caller first checks that
+ * the pack reference lists every table in `plan.tables`.
  */
 export function readColumnarPackArchetype(pack: DecodedColumnarReadPack, plan: ColumnarPackArchetypePlan): ColumnarPackArchetypeRows | null {
   if (plan.needsVerbatimPages && !pack.verbatimPages)

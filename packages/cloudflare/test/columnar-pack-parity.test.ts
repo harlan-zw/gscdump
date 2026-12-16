@@ -81,6 +81,10 @@ const queryFacets: Record<string, ArchetypeFacet[]> = {
   'operators, branded': [{ column: 'query', op: 'notRegex', value: OPERATOR_PATTERN }, { column: 'query', op: 'regex', value: BRAND_PATTERN }],
   'operators, non-branded': [{ column: 'query', op: 'notRegex', value: OPERATOR_PATTERN }, { column: 'query', op: 'notRegex', value: BRAND_PATTERN }],
   'operators, query search': [{ column: 'query', op: 'notRegex', value: OPERATOR_PATTERN }, { column: 'query', op: 'regex', value: escapeSearch('SEO') }],
+  // Daily reads and sparklines carry these without the operator exclusion.
+  'branded': [{ column: 'query', op: 'regex', value: BRAND_PATTERN }],
+  'non-branded': [{ column: 'query', op: 'notRegex', value: BRAND_PATTERN }],
+  'query search': [{ column: 'query', op: 'regex', value: escapeSearch('SEO') }],
 }
 const pageFacets: Record<string, ArchetypeFacet[]> = {
   'no facet': [],
