@@ -106,7 +106,7 @@ function suggestionForTypedError(error: unknown): string {
       case 'missing-comparison-window':
         return `Report "${analysis.report}" is a comparison report; pass --vs prev-period (or --vs yoy).`
       case 'missing-brand-terms':
-        return 'Pass --brand-terms to segment branded vs non-branded queries.'
+        return 'Pass --brand-terms or --brand-pattern to segment branded vs non-branded queries.'
       case 'unknown-report':
         return `Unknown report. Available: ${analysis.available.join(', ')}.`
       case 'unknown-analyzer':

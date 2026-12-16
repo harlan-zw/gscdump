@@ -156,7 +156,8 @@ const CANONICAL_TOOLS = new Set<AnalysisTool>(['cannibalization', 'clustering', 
 
 const TOOL_EXTRA_ARGS: Partial<Record<AnalysisTool, Record<string, { type: string, description: string, alias?: string }>>> = {
   'brand': {
-    'brand-terms': { type: 'string', description: 'Comma-separated brand terms (required)' },
+    'brand-terms': { type: 'string', description: 'Comma-separated brand terms (required without --brand-pattern)' },
+    'brand-pattern': { type: 'string', description: 'Regex over the lowercased query. It decides brand and overrides --brand-terms' },
   },
   'movers': {
     ...COMPARISON_ARGS,
@@ -214,6 +215,8 @@ function buildParams(tool: AnalysisTool, args: Record<string, unknown>): Analysi
 
   if (args['brand-terms'])
     params.brandTerms = String(args['brand-terms']).split(',').map(t => t.trim()).filter(Boolean)
+  if (args['brand-pattern'])
+    params.brandPattern = String(args['brand-pattern'])
 
   if (args.dimension)
     params.dimension = String(args.dimension) as 'pages' | 'keywords'

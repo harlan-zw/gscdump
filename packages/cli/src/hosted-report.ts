@@ -9,6 +9,8 @@ type HostedReport = Omit<RunReportV1Data, 'meta'> & { meta: RunReportV1Data['met
 export function hostedReportRequest(reportId: string, args: Record<string, unknown>): RunReportV1Request {
   if (args['prev-start'] || args['prev-end'] || args['fetch-budget'])
     throw new Error('Hosted reports do not accept --prev-start, --prev-end, or --fetch-budget. Use --vs for comparison.')
+  if (args['brand-pattern'])
+    throw new Error('Hosted reports do not accept --brand-pattern. Pass --brand-terms. The Hosted brand report matches them with the shared brand matcher.')
   const period = args.period ? String(args.period).replace(/^(\d+d)$/, 'last-$1') : undefined
   return runReportV1RequestSchema.parse({
     reportId,

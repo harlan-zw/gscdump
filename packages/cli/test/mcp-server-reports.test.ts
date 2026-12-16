@@ -100,6 +100,25 @@ describe('report discovery and execution over MCP', () => {
     })
   })
 
+  it('uses brandPattern over brandTerms to split brand clicks', async () => {
+    apiQuery.mockImplementation((_url, options) => Promise.resolve({
+      rows: options.body.startRow > 0
+        ? []
+        : [
+            { keys: ['H & M sale', 'https://example.com/sale'], clicks: 30, impressions: 300, ctr: 0.1, position: 7 },
+            { keys: ['h&m jeans', 'https://example.com/jeans'], clicks: 10, impressions: 100, ctr: 0.1, position: 8 },
+            { keys: ['ohm meter', 'https://example.com/ohm'], clicks: 60, impressions: 600, ctr: 0.1, position: 9 },
+          ],
+    }))
+    const result = readResult<ReportResult>(await client.callTool({
+      name: 'run-report',
+      arguments: { siteUrl: SITE, id: 'brand', ...WINDOW, brandTerms: 'h&m', brandPattern: '(^|[^a-z0-9])h[^a-z0-9]+m($|[^a-z0-9])' },
+    }) as CallToolResult)
+    expect(result.sections.find(section => section.id === 'brand-split')?.summary).toEqual({
+      magnitudeLabel: 'brand share 40.0% (40 brand vs 60 non-brand clicks)',
+    })
+  })
+
   it('resolves a Site written as a person writes it', async () => {
     readResult<ReportResult>(await client.callTool({
       name: 'run-report',
