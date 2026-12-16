@@ -11,12 +11,16 @@
  *    lowered value.
  * 2. Operator token: `(^|\s|-)(alt1|alt2|...):\S` with lowercase ASCII
  *    alternatives, as the NuxtSEO operator exclusion sends it.
- * 3. Brand alternation: `(alt1|alt2|...)`, as NuxtSEO `brandPattern` builds
- *    the Branded and Non-branded filters. Each alternative is a literal, a
- *    folded term (`a[^a-z0-9]*b[^a-z0-9]*c`), or a bounded term
- *    (`(^|[^a-z0-9])literal($|[^a-z0-9])`). A folded term matches when its
+ * 3. Brand alternation: `(alt1|alt2|...)`, as NuxtSEO `brandQueryPattern`
+ *    builds the Branded and Non-branded filters. Each alternative is a literal,
+ *    a folded term (`a[^a-z0-9]*b[^a-z0-9]*c`), a bounded term
+ *    (`(^|[^a-z0-9])literal($|[^a-z0-9])`), bounded tokens
+ *    (`(^|[^a-z0-9])h[^a-z0-9]+m($|[^a-z0-9])`), or a whole query
+ *    (`^[^a-z0-9]*h[^a-z0-9]*p[^a-z0-9]*$`). A folded term matches when its
  *    letters appear in order with only non alphanumeric characters between
  *    them, which is a substring test on the value's `[a-z0-9]` characters.
+ *    A whole query matches when those characters are the term. Bounded tokens
+ *    match when the value's `[a-z0-9]` runs hold the tokens in a row.
  *
  * A `query` facet can use every shape. A `page` facet can use only the
  * literal, as the NuxtSEO page search sends it. SQL matches the stored `url`
@@ -47,6 +51,8 @@ export type BrandAlternative
   = | { _tag: 'Literal', literal: string }
     | { _tag: 'Folded', folded: string }
     | { _tag: 'Bounded', literal: string }
+    | { _tag: 'BoundedTokens', tokens: readonly string[] }
+    | { _tag: 'Whole', folded: string }
 
 export type PackQueryRegex
   = | { _tag: 'Literal', literal: string }
@@ -78,6 +84,8 @@ const MAX_ALTERNATION_TEXT_LENGTH = 1024
 const BOUNDED_PREFIX = '(^|[^a-z0-9])'
 const BOUNDED_SUFFIX = '($|[^a-z0-9])'
 const FOLD_SEPARATOR = '[^a-z0-9]*'
+const TOKEN_SEPARATOR = '[^a-z0-9]+'
+const WHOLE_PREFIX = '^[^a-z0-9]*'
 
 function isLowerAsciiLetter(code: number): boolean {
   return code >= 0x61 && code <= 0x7A
@@ -128,15 +136,10 @@ function parseOperatorTokens(pattern: string): ReadonlySet<string> | null {
  * run stops at a metacharacter, so `|`, `(`, and `)` end it.
  */
 function parseBrandAlternative(pattern: string, start: number): { alternative: BrandAlternative, end: number } | null {
-  if (pattern.startsWith(BOUNDED_PREFIX, start)) {
-    let end = start + BOUNDED_PREFIX.length
-    while (end < pattern.length && isLiteralCharacter(pattern[end]!))
-      end++
-    const literal = pattern.slice(start + BOUNDED_PREFIX.length, end)
-    if (literal.length === 0 || !pattern.startsWith(BOUNDED_SUFFIX, end))
-      return null
-    return { alternative: { _tag: 'Bounded', literal }, end: end + BOUNDED_SUFFIX.length }
-  }
+  if (pattern.startsWith(BOUNDED_PREFIX, start))
+    return parseBounded(pattern, start + BOUNDED_PREFIX.length)
+  if (pattern.startsWith(WHOLE_PREFIX, start))
+    return parseWhole(pattern, start + WHOLE_PREFIX.length)
   let end = start
   while (end < pattern.length && isLiteralCharacter(pattern[end]!))
     end++
@@ -160,8 +163,69 @@ function parseBrandAlternative(pattern: string, start: number): { alternative: B
   return { alternative: { _tag: 'Folded', folded }, end }
 }
 
+/** A run of `[a-z0-9]` characters from `start`, or an empty string. */
+function brandRun(pattern: string, start: number): string {
+  let end = start
+  while (end < pattern.length && isBrandCharacter(pattern.charCodeAt(end)))
+    end++
+  return pattern.slice(start, end)
+}
+
+/**
+ * A bounded term after its prefix: one literal, or `[a-z0-9]` tokens joined
+ * by `[^a-z0-9]+`, then the bounded suffix.
+ */
+function parseBounded(pattern: string, start: number): { alternative: BrandAlternative, end: number } | null {
+  let end = start
+  while (end < pattern.length && isLiteralCharacter(pattern[end]!))
+    end++
+  const literal = pattern.slice(start, end)
+  if (literal.length === 0)
+    return null
+  if (pattern.startsWith(BOUNDED_SUFFIX, end))
+    return { alternative: { _tag: 'Bounded', literal }, end: end + BOUNDED_SUFFIX.length }
+  if (!pattern.startsWith(TOKEN_SEPARATOR, end) || brandRun(literal, 0) !== literal)
+    return null
+  const tokens = [literal]
+  while (pattern.startsWith(TOKEN_SEPARATOR, end)) {
+    const token = brandRun(pattern, end + TOKEN_SEPARATOR.length)
+    if (token.length === 0)
+      return null
+    tokens.push(token)
+    end += TOKEN_SEPARATOR.length + token.length
+  }
+  if (!pattern.startsWith(BOUNDED_SUFFIX, end))
+    return null
+  return { alternative: { _tag: 'BoundedTokens', tokens }, end: end + BOUNDED_SUFFIX.length }
+}
+
+/** A whole query after its prefix: `[a-z0-9]` characters between separators, then `[^a-z0-9]*$`. */
+function parseWhole(pattern: string, start: number): { alternative: BrandAlternative, end: number } | null {
+  let end = start
+  let folded = ''
+  for (;;) {
+    if (end >= pattern.length || !isBrandCharacter(pattern.charCodeAt(end)))
+      return null
+    folded += pattern[end]!
+    end++
+    if (!pattern.startsWith(FOLD_SEPARATOR, end))
+      return null
+    end += FOLD_SEPARATOR.length
+    if (pattern[end] === '$')
+      return { alternative: { _tag: 'Whole', folded }, end: end + 1 }
+  }
+}
+
 function alternativeText(alternative: BrandAlternative): string {
-  return alternative._tag === 'Folded' ? alternative.folded : alternative.literal
+  switch (alternative._tag) {
+    case 'Folded':
+    case 'Whole':
+      return alternative.folded
+    case 'BoundedTokens':
+      return alternative.tokens.join(' ')
+    default:
+      return alternative.literal
+  }
 }
 
 /** The distinct alternatives, or `null`. NuxtSEO repeats a folded term when two variants fold alike. */
@@ -340,8 +404,36 @@ function matchesBounded(lowered: string, literal: string): boolean {
   return false
 }
 
+// The value's `[a-z0-9]` runs, the tokens a bounded term matches against.
+function brandTokens(lowered: string): string[] {
+  const tokens: string[] = []
+  let token = ''
+  for (let i = 0; i < lowered.length; i++) {
+    if (isBrandCharacter(lowered.charCodeAt(i))) {
+      token += lowered[i]
+    }
+    else if (token) {
+      tokens.push(token)
+      token = ''
+    }
+  }
+  if (token)
+    tokens.push(token)
+  return tokens
+}
+
+// `(^|[^a-z0-9])t1[^a-z0-9]+t2($|[^a-z0-9])`: the term tokens are whole value tokens in a row.
+function containsTokens(valueTokens: readonly string[], tokens: readonly string[]): boolean {
+  for (let at = 0; at + tokens.length <= valueTokens.length; at++) {
+    if (tokens.every((token, offset) => valueTokens[at + offset] === token))
+      return true
+  }
+  return false
+}
+
 function matchesAlternation(lowered: string, alternatives: readonly BrandAlternative[]): boolean {
   let folded: string | undefined
+  let tokens: string[] | undefined
   for (const alternative of alternatives) {
     switch (alternative._tag) {
       case 'Literal':
@@ -355,6 +447,16 @@ function matchesAlternation(lowered: string, alternatives: readonly BrandAlterna
       case 'Folded':
         folded ??= brandCharacters(lowered)
         if (folded.includes(alternative.folded))
+          return true
+        break
+      case 'Whole':
+        folded ??= brandCharacters(lowered)
+        if (folded === alternative.folded)
+          return true
+        break
+      case 'BoundedTokens':
+        tokens ??= brandTokens(lowered)
+        if (containsTokens(tokens, alternative.tokens))
           return true
         break
     }

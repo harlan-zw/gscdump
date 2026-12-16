@@ -16,6 +16,11 @@ import { buildArchetypeSql, inlineParams, TABLE_PLACEHOLDER } from '../src/serve
 
 const OPERATOR_PATTERN = String.raw`(^|\s|-)(site|inurl|intitle|intext|allintitle|allinurl|allintext|filetype|related):\S`
 const BRAND_PATTERN = '(n[^a-z0-9]*u[^a-z0-9]*x[^a-z0-9]*t[^a-z0-9]*s[^a-z0-9]*e[^a-z0-9]*o|(^|[^a-z0-9])ab($|[^a-z0-9]))'
+// NuxtSEO `brandQueryPattern` output. A short term matches as bounded tokens or as the whole query.
+const BRAND_PATTERN_SHORT = '((^|[^a-z0-9])ul($|[^a-z0-9])|^[^a-z0-9]*u[^a-z0-9]*l[^a-z0-9]*$)'
+const BRAND_PATTERN_DOMAIN = '((^|[^a-z0-9])x[^a-z0-9]+ai($|[^a-z0-9])|^[^a-z0-9]*x[^a-z0-9]*a[^a-z0-9]*i[^a-z0-9]*$|(^|[^a-z0-9])x($|[^a-z0-9])|^[^a-z0-9]*x[^a-z0-9]*$)'
+const BRAND_PATTERN_MIXED = '(n[^a-z0-9]*u[^a-z0-9]*x[^a-z0-9]*t[^a-z0-9]*s[^a-z0-9]*e[^a-z0-9]*o|(^|[^a-z0-9])ul($|[^a-z0-9])|^[^a-z0-9]*u[^a-z0-9]*l[^a-z0-9]*$|(^|[^a-z0-9])x[^a-z0-9]+ai($|[^a-z0-9])|^[^a-z0-9]*x[^a-z0-9]*a[^a-z0-9]*i[^a-z0-9]*$|(^|[^a-z0-9])x($|[^a-z0-9])|^[^a-z0-9]*x[^a-z0-9]*$)'
+const shortBrandPatterns = { 'ul': BRAND_PATTERN_SHORT, 'x.ai': BRAND_PATTERN_DOMAIN, 'nuxt seo, ul, x.ai': BRAND_PATTERN_MIXED }
 const escapeSearch = (text: string) => text.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const current = { start: '2026-11-08', end: '2026-11-14' }
@@ -40,6 +45,18 @@ const queries: ColumnarEntityFact[] = [
   fact('2026-11-12', 'tie b', 1, 10),
   fact('2026-11-12', 'tie a', 1, 10),
   fact('2026-11-14', 'nuxt seo', 2, 30, 2.5),
+  // Short brand terms: `ul` and `x.ai`.
+  fact('2026-11-08', 'ul', 8, 70, 2),
+  fact('2026-11-09', 'U.L.', 3, 35, 4),
+  fact('2026-11-04', 'u.l.', 5, 40, 3),
+  fact('2026-11-10', 'UL listed', 2, 22, 6),
+  fact('2026-11-11', 'full stack', 4, 33, 8),
+  fact('2026-11-12', 'x ai', 3, 28, 3),
+  fact('2026-11-13', 'x.ai pricing', 6, 48, 2),
+  fact('2026-11-06', 'x.ai pricing', 2, 26, 5),
+  fact('2026-11-13', 'xai', 1, 18, 7),
+  fact('2026-11-13', 'max ai', 2, 21, 9),
+  fact('2026-11-14', 'X', 1, 9, 4),
 ]
 const pages: ColumnarEntityFact[] = [
   fact('2026-11-08', '/', 20, 200, 1.5),
@@ -85,6 +102,11 @@ const queryFacets: Record<string, ArchetypeFacet[]> = {
   'branded': [{ column: 'query', op: 'regex', value: BRAND_PATTERN }],
   'non-branded': [{ column: 'query', op: 'notRegex', value: BRAND_PATTERN }],
   'query search': [{ column: 'query', op: 'regex', value: escapeSearch('SEO') }],
+  ...Object.fromEntries(Object.entries(shortBrandPatterns).flatMap(([terms, value]) => [
+    [`operators, non-branded ${terms}`, [{ column: 'query', op: 'notRegex', value: OPERATOR_PATTERN }, { column: 'query', op: 'notRegex', value }]],
+    [`branded ${terms}`, [{ column: 'query', op: 'regex', value }]],
+    [`non-branded ${terms}`, [{ column: 'query', op: 'notRegex', value }]],
+  ])),
 }
 const pageFacets: Record<string, ArchetypeFacet[]> = {
   'no facet': [],
@@ -125,7 +147,7 @@ const topNVariants: Record<string, unknown>[] = [
 function readsFor(): Array<[string, ArchetypeQuery]> {
   const reads: Array<[string, ArchetypeQuery]> = []
   const groups: Array<[string[], Record<string, ArchetypeFacet[]>, string[], string]> = [
-    [['query', 'queryCanonical'], queryFacets, ['nuxt seo', 'nuxt sitemap', 'abc news'], 'query'],
+    [['query', 'queryCanonical'], queryFacets, ['nuxt seo', 'nuxt sitemap', 'abc news', 'ul', 'x.ai pricing', 'full stack'], 'query'],
     [['page'], pageFacets, ['/docs/nuxt-seo', '/', '/blog'], 'page'],
     [['country'], countryFacets, ['usa', 'aus'], 'country'],
   ]
@@ -253,6 +275,10 @@ describe('planColumnarPackArchetype', () => {
     ['an offset past the route limit', topN('query', [], { offset: 100_001 })],
     ['a non-web search type', { ...read, searchType: 'image' }],
     ['a generic regex', topN('query', [{ column: 'query', op: 'regex', value: 'a.*b' }], {})],
+    // NuxtSEO `brandQueryPattern(['c++'])` keeps the escaped punctuation.
+    ['a brand pattern with an escape', topN('query', [{ column: 'query', op: 'regex', value: String.raw`((^|[^a-z0-9])c\+\+($|[^a-z0-9])|^[^a-z0-9]*c[^a-z0-9]*$)` }], {})],
+    ['an escaped bounded domain', topN('query', [{ column: 'query', op: 'notRegex', value: String.raw`((^|[^a-z0-9])x\.ai($|[^a-z0-9])|^[^a-z0-9]*x[^a-z0-9]*a[^a-z0-9]*i[^a-z0-9]*$)` }], {})],
+    ['a non-ASCII brand term', topN('query', [{ column: 'query', op: 'regex', value: '((^|[^a-z0-9])crème($|[^a-z0-9])|c[^a-z0-9]*r[^a-z0-9]*m[^a-z0-9]*e)' }], {})],
     ['facets on two columns', topN('query', [{ column: 'page', op: 'eq', value: '/' }], {})],
     ['a page search beside a full URL equality', topN('page', [...pageFacets['page search']!, { column: 'page', op: 'eq', value: 'https://example.com/docs' }], {})],
     ['a non-standard metric', topN('query', [], { metrics: ['clicks', 'sessions'] })],
