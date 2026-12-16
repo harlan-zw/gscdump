@@ -163,13 +163,98 @@ describe('local sync coverage', () => {
     expect(stderr.join('\n')).not.toContain('misses')
   })
 
-  it('runs a default comparison window once both windows are synced', async () => {
+  it.each(['Image data', 'a refreshed day in a compacted week'])('compares Web clicks once with %s', async (scenario) => {
+    const store = createLocalStore({ dataDir: join(directory, 'store') })
+    const dates = days('2026-03-12', 4)
+    const updated = '2026-03-12'
+    for (const table of ['dates', 'pages', 'page_queries'] as const) {
+      const scope = { userId: store.userId, siteId: store.siteIdFor(SITE), table }
+      const rows = (date: string, clicks: number) => [{
+        date,
+        clicks,
+        impressions: 1000,
+        sum_position: 2000,
+        ...(table === 'dates' ? {} : { url: '/a' }),
+        ...(table === 'page_queries' ? { query: 'alpha' } : {}),
+      }]
+      await seed(table, dates, date => rows(date, date === updated ? 10 : 100))
+      if (scenario === 'Image data') {
+        await store.engine.writeDay({ ...scope, date: updated, searchType: 'image' }, rows(updated, 500))
+      }
+      else {
+        await store.engine.compactTiered({ ...scope, now: () => Date.parse('2026-05-01') }, { raw: 1, d7: 999, d30: 999 })
+        await store.engine.writeDay({ ...scope, date: updated }, rows(updated, 20))
+      }
+    }
+
+    await cli('report', 'movers', '--site', SITE, '--start', '2026-03-11', '--end', updated, '--json')
+    const report = JSON.parse(stdout.join('\n'))
+    const delta = scenario === 'Image data' ? -90 : -80
+    expect(report.sections[0]).toMatchObject({ id: 'site-change', coverage: 'full', summary: { delta } })
+    expect(report.sections).toContainEqual(expect.objectContaining({
+      id: 'decliners',
+      findings: expect.arrayContaining([
+        expect.objectContaining({ metrics: expect.objectContaining({ lostClicks: -delta }) }),
+        expect.objectContaining({ metrics: expect.objectContaining({ clicksChange: delta }) }),
+      ]),
+    }))
+  })
+
+  it.each([
+    ['a sparse weekly refresh', '2026-03-03', '2026-03-02', true],
+    ['a daily refresh past month end', '2026-04-01', '2026-04-01', false],
+    ['a comparison starting in a new quarter', '2026-04-02', '2026-04-02', false],
+  ] as const)('uses the actual dates in compacted files with %s', async (_, end, updated, weekly) => {
+    const store = createLocalStore({ dataDir: join(directory, 'store') })
+    const scope = { userId: store.userId, siteId: store.siteIdFor(SITE), table: 'dates' as const }
+    const range = days(end, 4)
+    const rows = (date: string, clicks: number) => [{ date, clicks, impressions: 1000, sum_position: 2000 }]
+    await seed('dates', range, date => rows(date, 100))
+    await store.engine.compactTiered({ ...scope, now: () => Date.parse('2026-06-01') }, { raw: 1, d7: 1, d30: 999 })
+    await store.engine.writeDay({ ...scope, date: updated }, rows(updated, 20))
+    if (weekly)
+      await store.engine.compactTiered({ ...scope, now: () => Date.parse('2026-06-02') }, { raw: 1, d7: 999, d30: 999 })
+
+    await cli('analyze', 'site-change', '--site', SITE, '--start', range[2]!, '--end', end, '--json')
+    expect(JSON.parse(stdout.join('\n')).results).toMatchObject([{
+      previous: { clicks: 200 },
+      current: { clicks: 120 },
+      clicksChange: -80,
+    }])
+  })
+
+  it.each(['weekly', 'monthly', 'quarterly'])('keeps an empty refresh authoritative after %s compaction', async (tier) => {
+    const store = createLocalStore({ dataDir: join(directory, 'store') })
+    const scope = { userId: store.userId, siteId: store.siteIdFor(SITE), table: 'dates' as const }
+    const rows = (date: string) => [{ date, clicks: 100, impressions: 1000, sum_position: 2000 }]
+    await seed('dates', days('2026-03-12', 4), rows)
+    await store.engine.compactTiered({ ...scope, now: () => Date.parse('2026-06-01') }, { raw: 1, d7: 1, d30: 999 })
+    await store.engine.writeDay({ ...scope, date: '2026-03-11' }, [])
+    await store.engine.writeDay({ ...scope, date: '2026-03-12' }, rows('2026-03-12'))
+    await store.engine.compactTiered({ ...scope, now: () => Date.parse('2026-06-02') }, { raw: 1, d7: tier === 'weekly' ? 999 : 1, d30: 999 })
+    if (tier === 'quarterly')
+      await store.engine.compactTiered({ ...scope, now: () => Date.parse('2026-06-03') }, { raw: 1, d7: 1, d30: 1 })
+
+    await cli('analyze', 'site-change', '--site', SITE, '--start', '2026-03-11', '--end', '2026-03-12', '--json')
+    expect(JSON.parse(stdout.join('\n')).results).toEqual([])
+  })
+
+  it('compares Site totals with the preceding period by default', async () => {
+    await seed('dates', days('2026-03-20', 2), date => [{ date, clicks: date === '2026-03-20' ? 8 : 12, impressions: 100, sum_position: 200 }])
+    await cli('analyze', 'site-change', '--site', SITE, '--start', '2026-03-20', '--end', '2026-03-20', '--json')
+
+    expect(JSON.parse(stdout.join('\n')).results).toMatchObject([{ clicksChange: -4, ctrClicks: -4, impressionClicks: 0 }])
+  })
+
+  it('runs a default comparison window without optional Site totals', async () => {
     await seed('page_queries', days('2026-03-20', 56), queryRows)
     await seed('pages', days('2026-03-20', 56), pageRows)
 
     await cli('report', 'movers', '--site', SITE, '--json')
 
-    expect(JSON.parse(stdout.join('\n')).window).toMatchObject({ start: '2026-03-14', end: '2026-03-20' })
+    const report = JSON.parse(stdout.join('\n'))
+    expect(report.window).toMatchObject({ start: '2026-03-14', end: '2026-03-20' })
+    expect(report.sections[0]).toMatchObject({ id: 'site-change', coverage: 'partial' })
     expect(stderr.join('\n')).not.toContain('misses')
   })
 })

@@ -84,6 +84,7 @@ CREATE TABLE r2_manifest (
 CREATE UNIQUE INDEX r2_manifest_object_key_unique ON r2_manifest (object_key);
 CREATE INDEX idx_r2_manifest_live ON r2_manifest (user_id, site_id, "table", partition, retired_at);
 CREATE INDEX idx_r2_manifest_lookup ON r2_manifest (user_id, site_id, "table", search_type, tier, partition, retired_at);
+ALTER TABLE r2_manifest ADD COLUMN date_ownership TEXT;
 
 CREATE TABLE r2_watermarks (
   user_id INTEGER NOT NULL,
@@ -147,6 +148,20 @@ function setup(withUniqueIndex = false) {
 }
 
 describe('@gscdump/engine-sqlite createD1ManifestStore', () => {
+  it('round-trips an empty refresh and updates day priorities on conflict', async () => {
+    const { store } = setup(true)
+    const scope = { userId: '1', siteId: 'site-a' }
+    const weekly = entry({ table: 'pages', tier: 'd7', partition: 'weekly/2026-03-09', rowCount: 0 })
+    await store.registerVersion(weekly)
+    expect((await store.listLive(scope))[0]?.coveredDates).toBeUndefined()
+    const ownership = { coveredDates: ['2026-03-10'], refreshedAt: 123, dateRefreshes: { '2026-03-10': 123 } }
+    await store.registerVersion({ ...weekly, ...ownership })
+    expect(await store.listLive({ ...scope, partitions: [weekly.partition] })).toMatchObject([{ ...ownership, rowCount: 0 }])
+    await store.registerVersion(entry({ ...weekly, objectKey: 'replacement.parquet', ...ownership }), [weekly])
+    expect(await store.listLive(scope)).toMatchObject([ownership])
+    expect(await store.listAll(scope)).toMatchObject([ownership, ownership])
+  })
+
   describe('single-live-per-partition guarantee (SPEC section 2)', () => {
     let store: ReturnType<typeof setup>['store']
     beforeEach(() => {

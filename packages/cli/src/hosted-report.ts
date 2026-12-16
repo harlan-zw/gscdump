@@ -41,11 +41,20 @@ export async function runHostedReport(reportId: string, args: Record<string, unk
  */
 export function formatHostedReport(reportId: string, result: Pick<RunReportV1Data, 'site' | 'window' | 'sections' | 'meta'>): { lines: string[], warnings: string[] } {
   const lines = [`${reportId}: ${cleanText(result.site)}`, `${cleanText(result.window.start)} to ${cleanText(result.window.end)}`]
+  if (result.window.comparison)
+    lines.push(`vs ${cleanText(result.window.comparison.start)} to ${cleanText(result.window.comparison.end)}`)
   const warnings: string[] = []
   for (const section of result.sections) {
     lines.push('', `${cleanText(section.title)}${section.dataUnavailable ? ' (unavailable)' : ''}`)
-    for (const finding of section.findings)
-      lines.push(`${cleanText(finding.entity.value)}: ${Object.entries(finding.metrics).map(([key, value]) => `${cleanText(key)}=${cleanText(value)}`).join(', ')}`)
+    if (section.id === 'site-change' && section.summary.magnitudeLabel)
+      lines.push(cleanText(section.summary.magnitudeLabel))
+    for (const finding of section.findings) {
+      const comparison = finding.metrics.gapPercentagePoints != null && finding.why
+      const metrics = Object.entries(finding.metrics)
+        .filter(([key]) => !comparison || !['declinePercent', 'siteClicksChangePercent', 'gapPercentagePoints'].includes(key))
+        .map(([key, value]) => `${cleanText(key)}=${cleanText(value)}`)
+      lines.push(`${cleanText(finding.entity.value)}: ${metrics.join(', ')}${comparison ? `  ${cleanText(comparison)}` : ''}`)
+    }
     if (section.truncated)
       warnings.push(`${cleanText(section.id)}: ${cleanText(section.truncated.kept)} of ${cleanText(section.truncated.total)} findings returned.`)
   }

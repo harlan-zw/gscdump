@@ -190,13 +190,18 @@ async function runStage(
     if (entries.length === 1 && entries[0]!.partition === targetPartition)
       continue
 
+    const { planCompaction } = await import('./date-ownership')
+    const plan = planCompaction(entries, deps.codec)
+    if (!plan)
+      continue
+
     await deps.manifestStore.withLock(
       { userId: ctx.userId, siteId: ctx.siteId, table: ctx.table, partition: targetPartition },
       async () => {
         const key = objectKey(ctx, ctx.table, targetPartition, now, searchType as ReturnType<typeof inferSearchType>)
-        const { bytes, rowCount } = await deps.codec.compactRows(
-          { table: ctx.table },
-          entries.map(e => e.objectKey),
+        const { bytes, rowCount, dateRefreshes } = await deps.codec.compactRows(
+          { table: ctx.table, ...(plan.resolveDates ? { datePartitions: plan.files } : {}) },
+          plan.files.map(e => e.objectKey),
           key,
           deps.dataSource,
         )
@@ -212,6 +217,9 @@ async function runStage(
           createdAt: now,
           schemaVersion: currentSchemaVersion(ctx.table),
           tier: stage.outputTier,
+          refreshedAt: plan.files[0]!.refreshedAt ?? plan.files[0]!.createdAt,
+          dateRefreshes: dateRefreshes ?? plan.dateRefreshes,
+          ...(plan.coveredDates ? { coveredDates: plan.coveredDates } : {}),
           ...(searchType !== 'web' ? { searchType: searchType as ReturnType<typeof inferSearchType> } : {}),
         }
         await deps.manifestStore.registerVersion(newEntry, entries)
@@ -263,7 +271,7 @@ export function enumeratePartitions(startDate: string, endDate: string): string[
  * or `undefined` for shapes that don't carry a date range (`hourly/`, sidecar
  * keys, anything unrecognised). Tier rank: lower = finer.
  */
-function partitionSpan(partition: string): { rank: number, startMs: number, endMs: number } | undefined {
+export function partitionSpan(partition: string): { rank: number, startMs: number, endMs: number } | undefined {
   let m = partition.match(DAILY_PARTITION_RE)
   if (m) {
     const ms = Date.parse(`${m[1]!}T00:00:00Z`)
@@ -304,10 +312,9 @@ function partitionSpan(partition: string): { rank: number, startMs: number, endM
  * Entries are walked finest-tier-first, newest-first within a tier, so a
  * coarse or stale file is dropped only when every day it covers is already
  * claimed. Subsumption is evaluated per searchType — a `web` monthly never
- * cancels a `discover` weekly, they cover disjoint data. Partial
- * month-boundary overlap (a weekly straddling two months alongside a kept
- * monthly) still double-counts those boundary days — eliminating that needs
- * per-file date predicates in the SQL, tracked separately. Unrecognised
+ * cancels a `discover` weekly, they cover disjoint data. This manifest-only
+ * fallback cannot resolve partial overlaps. DuckDB uses the dates in the
+ * files for scoped reads with overlapping partitions. Unrecognised
  * partition shapes (`hourly/`, sidecar keys) are always kept.
  *
  * `queryRange` clamps every entry's day-span to the window the caller will
@@ -348,7 +355,7 @@ export function splitOverlappingTiers(
   // Finest tier first, then newest-first — so a coarse tier is tested against
   // already-covered days, and the newest version of a partition claims its
   // days before any stale same-partition prior version is reached.
-  spanned.sort((a, b) => a.rank - b.rank || b.entry.createdAt - a.entry.createdAt)
+  spanned.sort((a, b) => a.rank - b.rank || newestFirst(a.entry, b.entry))
   // Coverage tracked per searchType — different slices never cancel each other.
   const coveredBySearchType = new Map<string, Set<number>>()
   for (const { entry, startMs, endMs } of spanned) {
@@ -357,6 +364,17 @@ export function splitOverlappingTiers(
     if (!covered) {
       covered = new Set<number>()
       coveredBySearchType.set(slice, covered)
+    }
+    if (entry.coveredDates) {
+      const days = entry.coveredDates.map(day => Date.parse(day)).filter(ms => !clampToRange || (ms >= rangeStartMs! && ms <= rangeEndMs!))
+      if (days.every(ms => covered.has(ms))) {
+        subsumed.push(entry)
+        continue
+      }
+      kept.push(entry)
+      for (const ms of days)
+        covered.add(ms)
+      continue
     }
     let fullyCovered = true
     for (let dayMs = startMs; dayMs <= endMs; dayMs += MS_PER_DAY) {
@@ -382,6 +400,31 @@ export function dedupeOverlappingTiers(
   queryRange?: { start: string, end: string },
 ): ManifestEntry[] {
   return splitOverlappingTiers(entries, queryRange).kept
+}
+
+export function newestFirst(a: ManifestEntry, b: ManifestEntry): number {
+  return (b.refreshedAt ?? b.createdAt) - (a.refreshedAt ?? a.createdAt) || a.objectKey.localeCompare(b.objectKey)
+}
+
+/**
+ * Candidate scans include both calendar backfills and weeks carried past month end.
+ * This bound only selects files to inspect. It never assigns ownership.
+ */
+export function overlappingDateFiles(entries: ManifestEntry[]): ManifestEntry[] | undefined {
+  if (entries.length < 2)
+    return
+  const ranked: { entry: ManifestEntry, rank: number, startMs: number, endMs: number }[] = []
+  for (const entry of entries) {
+    const span = partitionSpan(entry.partition)
+    if (!span)
+      return
+    const spill = span.rank < 2 ? 0 : (7 - new Date(span.endMs).getUTCDay()) % 7
+    ranked.push({ entry, ...span, endMs: span.endMs + spill * MS_PER_DAY })
+  }
+  ranked.sort((a, b) => a.startMs - b.startMs)
+  if (!ranked.some((file, i) => i > 0 && file.startMs <= ranked[i - 1]!.endMs))
+    return
+  return ranked.sort((a, b) => a.rank - b.rank || newestFirst(a.entry, b.entry)).map(file => file.entry)
 }
 
 function monthEndMs(month: string): number {

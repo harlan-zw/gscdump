@@ -3,6 +3,7 @@
  * within striking distance over a current vs prior window.
  *
  * Plan steps:
+ *   - site-change (optional)         — whole Site totals from daily rows
  *   - movers-rising / movers-declining (required) — current vs prior mover rows, one direction each
  *   - decay (optional)               — pages losing clicks
  *   - striking-distance (optional)   — queries on positions 4–20
@@ -10,7 +11,10 @@
 
 import type { AnalysisResult } from '@gscdump/engine/analysis-types'
 import type { ReportFinding, ReportSection } from '@gscdump/engine/report'
+import type { DecayResult } from '../../analyzers/decay'
+import type { SiteChange } from '../../analyzers/site-change'
 import { defineReport } from '@gscdump/engine/report'
+import { hiddenPageDeclines } from '../hidden-page-declines'
 import { requireComparisonWindow } from '../require'
 import { reportRows, resultTotal, sectionArtifact, sectionCoverage, truncation } from '../sections'
 
@@ -42,7 +46,8 @@ export const moversReport = defineReport<MoversReportParams>({
       // gains crowd every decline out of the page, and the reverse.
       { key: 'movers-rising', type: 'movers', params: { ...cur, ...prev, direction: 'rising', limit: 200 }, required: true, feeds: ['rising'] },
       { key: 'movers-declining', type: 'movers', params: { ...cur, ...prev, direction: 'declining', limit: 200 }, required: true, feeds: ['decliners'] },
-      { key: 'decay', type: 'decay', params: { ...cur, ...prev, limit: 100 }, feeds: ['decliners'] },
+      { key: 'site-change', type: 'site-change', params: { ...cur, ...prev }, feeds: ['site-change', 'hidden-page-declines'] },
+      { key: 'decay', type: 'decay', params: { ...cur, ...prev, limit: 100 }, feeds: ['decliners', 'hidden-page-declines'] },
       { key: 'striking', type: 'striking-distance', params: { ...cur, limit: 100 }, feeds: ['striking-distance'] },
     ]
   },
@@ -56,12 +61,78 @@ export const moversReport = defineReport<MoversReportParams>({
     const decayRes = results.decay as AnalysisResult | undefined
     const strikingRes = results.striking as AnalysisResult | undefined
 
+    const siteRes = results['site-change'] as AnalysisResult | undefined
+    const site = sectionCoverage(siteRes) === 'full' ? reportRows<SiteChange>(siteRes)[0] : undefined
+    const comparisons = site && sectionCoverage(decayRes) === 'full'
+      ? hiddenPageDeclines(reportRows<DecayResult>(decayRes), {
+          previousClicks: site.previous.clicks,
+          currentClicks: site.current.clicks,
+        }, { minClicksChange: minChange })
+      : []
+    const byPage = new Map(comparisons.map(finding => [finding.entity.value, finding]))
+
+    sections.push(buildSiteSection(site))
     sections.push(buildMoversSection(risingRes, 'rising', max, minChange))
-    sections.push(buildDeclinersSection(decliningRes, decayRes, max, minChange))
+    const decliners = buildDeclinersSection(decliningRes, decayRes, max, minChange, byPage)
+    sections.push(decliners)
+    for (const finding of decliners.findings) {
+      if (finding.entity.kind === 'page')
+        byPage.delete(finding.entity.value)
+    }
+    if (byPage.size) {
+      const findings = [...byPage.values()].slice(0, max)
+      sections.push({
+        id: 'hidden-page-declines',
+        title: 'Hidden page declines',
+        severity: 'medium',
+        summary: { magnitudeLabel: 'These pages fell at least 20 percentage points behind the Site.' },
+        coverage: 'full',
+        findings,
+        truncated: truncation(byPage.size, findings.length),
+      })
+    }
     sections.push(buildStrikingSection(strikingRes, max))
     return { sections }
   },
 })
+
+function signed(value: number): string {
+  return value > 0 ? `+${value}` : String(value)
+}
+
+function buildSiteSection(site: SiteChange | undefined): ReportSection {
+  const section = { id: 'site-change', title: 'Site change', findings: [] }
+  if (!site) {
+    return {
+      ...section,
+      severity: 'unknown',
+      coverage: 'partial',
+      summary: { magnitudeLabel: 'Site change unavailable. Both windows need complete daily data.' },
+    }
+  }
+  const { previous, current, clicksChange, impressionClicks, ctrClicks } = site
+  const labels = [`Clicks ${previous.clicks} to ${current.clicks} (${signed(clicksChange)}).`]
+  const impressions = `Impressions ${previous.impressions} to ${current.impressions}`
+  if (impressionClicks != null && ctrClicks != null && previous.ctr != null && current.ctr != null) {
+    labels.push(`${impressions} (${signed(impressionClicks)} clicks).`)
+    labels.push(`CTR ${Number((previous.ctr * 100).toFixed(2))}% to ${Number((current.ctr * 100).toFixed(2))}% (${signed(ctrClicks)} clicks).`)
+  }
+  else {
+    labels.push(`${impressions}. CTR split unavailable. One or both windows had no impressions.`)
+  }
+  if (previous.position != null && current.position != null)
+    labels.push(`Average position ${Number(previous.position.toFixed(2))} to ${Number(current.position.toFixed(2))}.`)
+  return {
+    ...section,
+    severity: 'info',
+    coverage: 'full',
+    summary: {
+      delta: clicksChange,
+      direction: clicksChange > 0 ? 'up' : clicksChange < 0 ? 'down' : 'flat',
+      magnitudeLabel: labels.join(' '),
+    },
+  }
+}
 
 interface MoverRow {
   keyword: string
@@ -122,26 +193,19 @@ function buildMoversSection(
   }
 }
 
-interface DecayRow {
-  page: string
-  currentClicks: number
-  previousClicks: number
-  lostClicks: number
-  declinePercent: number
-}
-
 function buildDeclinersSection(
   moversRes: AnalysisResult | undefined,
   decayRes: AnalysisResult | undefined,
   max: number,
   minChange: number,
+  comparisons: ReadonlyMap<string, ReportFinding>,
 ): ReportSection {
   const decliningRows = reportRows<MoverRow>(moversRes)
     .filter(r => r.direction === 'declining' && Math.abs(r.clicksChange) >= minChange)
     .sort((a, b) => Math.abs(b.clicksChange) - Math.abs(a.clicksChange))
   const decliningQueries = decliningRows.slice(0, max)
 
-  const lostPages = reportRows<DecayRow>(decayRes)
+  const lostPages = reportRows<DecayResult>(decayRes)
     .sort((a, b) => b.lostClicks - a.lostClicks)
     .slice(0, max)
 
@@ -151,7 +215,7 @@ function buildDeclinersSection(
       metrics: { clicks: r.recentClicks, clicksChange: r.clicksChange },
       delta: { metric: 'clicks', prior: r.baselineClicks, current: r.recentClicks, pct: r.clicksChangePercent },
     })),
-    ...lostPages.map((r): ReportFinding => ({
+    ...lostPages.map((r): ReportFinding => comparisons.get(r.page) ?? ({
       entity: { kind: 'page', value: r.page },
       metrics: { clicks: r.currentClicks, lostClicks: r.lostClicks, declinePercent: r.declinePercent },
       delta: { metric: 'clicks', prior: r.previousClicks, current: r.currentClicks, pct: -r.declinePercent * 100 },

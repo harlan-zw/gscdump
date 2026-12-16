@@ -107,6 +107,12 @@ export interface ManifestEntry {
   bytes: number
   createdAt: number
   retiredAt?: number
+  /** Complete set of daily inputs, including empty days. Absent on legacy compacted files. */
+  coveredDates?: string[]
+  /** Preserve the original data priority when a URL purge rewrites a file. */
+  refreshedAt?: number
+  /** Original refresh time of each day when combining differently aged inputs. */
+  dateRefreshes?: Record<string, number>
   /** Table schema version at write time. Omitted on pre-#27 entries — treat as 1. */
   schemaVersion?: number
   /**
@@ -345,10 +351,14 @@ export interface ManifestStore {
 export interface WriteResult {
   bytes: number
   rowCount: number
+  /** Per-day priorities discovered when compacting legacy files. */
+  dateRefreshes?: Record<string, number>
 }
 
 export interface CodecCtx {
   table: TableName
+  /** Ordered inputs for compaction when different files may share a date. */
+  datePartitions?: ManifestEntry[]
 }
 
 /**
@@ -371,6 +381,8 @@ export interface CodecCtx {
  *   `compactRows`, the sum of input row counts).
  */
 export interface ParquetCodec {
+  /** The codec filters superseded dates before merging rows. */
+  supportsDateExclusions?: boolean
   writeRows: (
     ctx: CodecCtx,
     rows: Row[],
@@ -406,6 +418,8 @@ export interface QueryExecuteOptions {
    * `dataSource.uri` is available.
    */
   fileKeys: Record<string, string[]>
+  /** Ordered inputs for scans that may share dates. */
+  datePartitions?: Record<string, { files: ManifestEntry[], start: string, end: string }>
   /**
    * Per-placeholder table identity. Used by the executor to emit a
    * schema-correct empty fallback when a named file set is empty: an
@@ -462,6 +476,8 @@ export interface QueryExecuteResult {
 }
 
 export interface QueryExecutor {
+  /** Resolve overlaps using dates in the files instead of nominal partition spans. */
+  resolvesDateOverlaps?: (sql: string, name: string) => boolean
   execute: (opts: QueryExecuteOptions) => Promise<QueryExecuteResult>
 }
 

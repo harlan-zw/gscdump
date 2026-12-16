@@ -16,7 +16,7 @@ import { METRIC_EXPR } from '@gscdump/engine/sql-fragments'
 import { pagesQueryState } from '../analyzer/adapt-rows'
 import { paginateClause, paginateInMemory, TOTAL_COUNT_SELECT, totalCountOf } from '../analyzer/paginate'
 import { parseJsonRows as parseJsonList, rowString as str } from '../analyzer/row-values'
-import { buildPeriodMap, createMetricSorter } from '../types'
+import { buildPeriodMap } from '../types'
 
 export type DecaySortMetric = 'lostClicks' | 'declinePercent' | 'currentClicks'
 
@@ -53,12 +53,6 @@ export interface DecayResult {
   positionDrop: number | null
   series?: DecaySeriesPoint[]
 }
-
-const sortResults = createMetricSorter<DecayResult, DecaySortMetric>('lostClicks', {
-  lostClicks: 'desc',
-  declinePercent: 'desc',
-  currentClicks: 'asc',
-})
 
 /**
  * Pure helper: identify "decaying" content — pages that have lost
@@ -114,7 +108,9 @@ export function analyzeDecay(
     }
   }
 
-  return sortResults(results, sortBy)
+  const direction = sortBy === 'currentClicks' ? 1 : -1
+  return results.sort((a, b) => direction * (a[sortBy] - b[sortBy])
+    || (a.page < b.page ? -1 : a.page > b.page ? 1 : 0))
 }
 
 export const decayAnalyzer = defineAnalyzer<AnalysisParams, Row, DecayResult[]>({
@@ -189,7 +185,7 @@ export const decayAnalyzer = defineAnalyzer<AnalysisParams, Row, DecayResult[]>(
       SELECT *, ${TOTAL_COUNT_SELECT}
       FROM joined
       WHERE declinePercent >= ? AND lostClicks > 0
-      ORDER BY lostClicks DESC
+      ORDER BY lostClicks DESC, page ASC
       ${paginateClause({ limit, offset: params.offset })}
     `
 

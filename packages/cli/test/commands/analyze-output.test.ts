@@ -151,6 +151,22 @@ describe('analyzer human output', () => {
     expect(JSON.parse(await output('movers', [...periods, '--json']))).toEqual(boundary.result)
   })
 
+  it('shows Site totals as two periods with separate click contributions', async () => {
+    boundary.result = { results: [{
+      previous: { clicks: 100, impressions: 1000, ctr: 0.1, position: 3 },
+      current: { clicks: 60, impressions: 1200, ctr: 0.05, position: 5 },
+      clicksChange: -40,
+      impressionClicks: 15,
+      ctrClicks: -55,
+    }], meta: {} }
+    const text = await output('site-change')
+    expect(text).toContain('Previous')
+    expect(text).toContain('Current')
+    expect(text).toContain('Impressions +15')
+    expect(text).toContain('CTR -55')
+    expect(text).not.toContain('{"clicks"')
+  })
+
   it('names the comparison flags when one is missing', async () => {
     await expect(output('movers', ['--prev-start', '2026-08-03'])).rejects.toThrow('Pass --prev-start and --prev-end')
   })

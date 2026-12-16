@@ -79,6 +79,8 @@ export interface TableColumn {
   key: string
   label: string
   numeric?: boolean
+  /** Stack the row if this column would lose essential text. */
+  keepFullText?: boolean
   format?: (value: unknown) => string
   tone?: Tone | ((value: unknown) => Tone)
 }
@@ -94,7 +96,7 @@ export function renderTable(rows: readonly Record<string, unknown>[], columns: r
   let totalWidth = widths.reduce((sum, width) => sum + width, 0) + (columns.length - 1) * 2
   if (contentWidth(options) >= 60) {
     for (const [i, column] of columns.entries()) {
-      if (column.numeric || totalWidth <= contentWidth(options))
+      if (column.numeric || column.keepFullText || totalWidth <= contentWidth(options))
         continue
       const reduction = Math.min(widths[i] - Math.max(8, stringWidth(labels[i])), totalWidth - contentWidth(options))
       if (reduction > 0) {

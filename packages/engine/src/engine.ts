@@ -17,10 +17,10 @@ import type {
 } from './storage'
 import { normalizeUrl } from 'gscdump/normalize'
 import { buildLogicalPlan } from 'gscdump/query/plan'
-import { compactTieredImpl, dedupeOverlappingTiers, splitOverlappingTiers } from './compaction'
+import { compactTieredImpl, dedupeOverlappingTiers, overlappingDateFiles, splitOverlappingTiers } from './compaction'
 import { gcOrphansImpl } from './gc'
 import { sumByStoredKey } from './ingest'
-import { dayPartition, hourPartition, inferSearchType, objectKey, tenantPrefix } from './layout'
+import { dayPartition, hourPartition, inferSearchType, mondayOfWeek, monthPartition, objectKey, quarterOfMonth, quarterPartition, tenantPrefix, weekPartition } from './layout'
 import { compileLogicalQueryPlan } from './parquet-plan'
 import { extractParquetPushdown } from './parquet-pushdown'
 import { currentSchemaVersion, SCHEMAS } from './schema'
@@ -250,6 +250,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
     opts.signal?.throwIfAborted()
     const profiler = opts.profiler
     const entries = Object.entries(opts.fileSets)
+    const datePartitions: Record<string, { files: ManifestEntry[], start: string, end: string }> = {}
     const endList = profiler?.start('manifest.list', { fileSets: entries.length })
     const perSet = await Promise.all(
       entries.map(async ([name, ref]) => {
@@ -257,17 +258,35 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
         // sidecars (inspections.parquet, sitemap urls.parquet).
         if (ref.keys !== undefined)
           return [name, ref.keys] as const
+        const range = queryRangeOf(ref.partitions)
+        const resolveDates = range && executor.resolvesDateOverlaps?.(opts.sql, name)
+        let partitions = ref.partitions
+        if (resolveDates && partitions && range) {
+          // Compaction assigns a week to the month and quarter of its Monday.
+          const monday = mondayOfWeek(range.start)
+          const month = monday.slice(0, 7)
+          if (month !== range.start.slice(0, 7) && partitions.includes(weekPartition(monday)))
+            partitions = [...new Set([...partitions, monthPartition(month), quarterPartition(quarterOfMonth(month))])]
+        }
         const list = await manifestStore.listLive({
           userId: opts.ctx.userId,
           siteId: opts.ctx.siteId,
           table: ref.table,
-          partitions: ref.partitions,
+          partitions,
           // Without this, a tenant with mixed-searchType writes would union
           // web + Discover (etc.) parquet into the same query — clicks /
           // impressions double, CTR smears. Undefined preserves the legacy
           // cross-type behaviour for web-only tenants.
           ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
         })
+        const candidates = resolveDates && overlappingDateFiles(list)
+        if (candidates && range) {
+          datePartitions[name] = { files: candidates, ...range }
+          return [name, candidates.map(entry => entry.objectKey)] as const
+        }
+        // A single compacted file may contain dates past its nominal end.
+        if (resolveDates)
+          return [name, list.map(entry => entry.objectKey)] as const
         // A coarse tier (monthly/quarterly) can outlive the finer files it was
         // meant to supersede — backfill writes coarse partitions directly and
         // re-sync writes fresh daily/weekly for the same dates. union_by_name
@@ -275,7 +294,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
         // scoped to the query window: `ref.partitions` is enumerated for the
         // query range, so a coarse file's days past that window must not count
         // against subsumption (the finer file covering them isn't enumerated).
-        return [name, dedupeOverlappingTiers(list, queryRangeOf(ref.partitions)).map(e => e.objectKey)] as const
+        return [name, dedupeOverlappingTiers(list, range).map(e => e.objectKey)] as const
       }),
     )
 
@@ -308,6 +327,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
       sql: opts.sql,
       params: opts.params ?? [],
       fileKeys,
+      ...(Object.keys(datePartitions).length ? { datePartitions } : {}),
       placeholderTables,
       dataSource,
       table,
@@ -357,7 +377,11 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
       siteId: ctx.siteId,
       table: ctx.table,
     })
-    const { subsumed } = splitOverlappingTiers(live)
+    // A legacy partition name alone cannot prove that a day is safe to retire.
+    // Keep the competing files available to the date-aware reader.
+    const subsumed = executor.resolvesDateOverlaps
+      ? (await import('./date-ownership')).fullyReplaced(live)
+      : splitOverlappingTiers(live).subsumed
     if (subsumed.length === 0)
       return { retired: 0, partitions: [] }
     // registerVersions([], superseding) retires `superseding` atomically with
@@ -445,21 +469,17 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
               return
 
             const searchType = entry.searchType
-            const newKey = objectKey({ userId: entry.userId, siteId: entry.siteId }, table, entry.partition, now, searchType)
+            const newKey = objectKey(entry, table, entry.partition, now + entriesRewritten, searchType)
             const { bytes, rowCount } = await codec.writeRows({ table }, kept, newKey, dataSource)
 
             const newEntry: ManifestEntry = {
-              userId: entry.userId,
-              siteId: entry.siteId,
-              table,
-              partition: entry.partition,
+              ...entry,
               objectKey: newKey,
               rowCount,
               bytes,
               createdAt: now,
               schemaVersion: entry.schemaVersion ?? currentSchemaVersion(table),
-              ...(entry.tier !== undefined ? { tier: entry.tier } : {}),
-              ...(searchType !== undefined ? { searchType } : {}),
+              refreshedAt: entry.refreshedAt ?? entry.createdAt,
             }
             await manifestStore.registerVersion(newEntry, [entry])
             entriesRewritten++

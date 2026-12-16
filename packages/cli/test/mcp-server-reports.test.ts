@@ -37,7 +37,7 @@ interface DiscoveredReport {
 describe('report discovery and execution over MCP', () => {
   let client: Client
   let server: ReturnType<typeof createGscMcpServer>
-  let getAuth: ReturnType<typeof vi.fn>
+  let getAuth: () => string
 
   beforeEach(async () => {
     apiQuery.mockReset().mockResolvedValue({ rows: [] })
@@ -149,6 +149,33 @@ describe('report discovery and execution over MCP', () => {
     expect(result.sections.find(section => section.id === 'striking-peers')?.findings).toMatchObject([
       { entity: { kind: 'query', value: 'running shoes' } },
     ])
+  })
+
+  it('keeps Site clicks independent of the pages selected by Movers', async () => {
+    apiQuery.mockImplementation((_url, { body }) => {
+      const current = body.startDate === WINDOW.start
+      const row = (key: string, clicks: number) => ({ keys: [key], clicks, impressions: 10000, ctr: clicks / 10000, position: 4 })
+      if (body.startRow > 0)
+        return Promise.resolve({ rows: [] })
+      switch (body.dimensions?.join(',')) {
+        case 'date':
+          return Promise.resolve({ rows: [row(body.startDate, current ? 990 : 1000)] })
+        case 'page':
+          return Promise.resolve({ rows: [row('https://example.com/a', current ? 40 : 100), row('https://example.com/b', current ? 950 : 900)] })
+        default:
+          return Promise.resolve({ rows: [] })
+      }
+    })
+    const result = readResult<ReportResult>(await client.callTool({
+      name: 'run-report',
+      arguments: { siteUrl: SITE, id: 'movers', ...WINDOW, end: WINDOW.start, maxFindings: 1 },
+    }) as CallToolResult)
+    expect(result.sections[0]).toMatchObject({ id: 'site-change', summary: { delta: -10 }, coverage: 'full' })
+    const pages = result.sections.flatMap(s => s.findings).filter(f => f.entity.kind === 'page')
+    expect(pages).toMatchObject([{
+      entity: { value: 'https://example.com/a' },
+      metrics: { lostClicks: 60, siteClicksChangePercent: -1, gapPercentagePoints: 59 },
+    }])
   })
 
   it('uses minClicksChange to filter movers findings', async () => {

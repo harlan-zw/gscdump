@@ -32,6 +32,7 @@ import { positionDistributionAnalyzer } from '../analyzers/position-distribution
 import { positionVolatilityAnalyzer } from '../analyzers/position-volatility'
 import { queryMigrationAnalyzer } from '../analyzers/query-migration'
 import { seasonalityAnalyzer } from '../analyzers/seasonality'
+import { siteChangeAnalyzer } from '../analyzers/site-change'
 import { stlDecomposeAnalyzer } from '../analyzers/stl-decompose'
 import { strikingDistanceAnalyzer } from '../analyzers/striking-distance'
 import { survivalAnalyzer } from '../analyzers/survival'
@@ -65,6 +66,7 @@ export const ALL_ANALYZERS: readonly DefinedAnalyzer[] = [
   positionVolatilityAnalyzer,
   queryMigrationAnalyzer,
   seasonalityAnalyzer,
+  siteChangeAnalyzer,
   stlDecomposeAnalyzer,
   strikingDistanceAnalyzer,
   survivalAnalyzer,

@@ -11,6 +11,7 @@ import type {
   CodecCtx,
   DataSource,
   ParquetCodec,
+  QueryExecuteOptions,
   QueryExecutor,
   Row,
   TableName,
@@ -129,6 +130,7 @@ async function decodeBytes(
 
 export function createDuckDBCodec(factory: DuckDBFactory, options: DuckDBReadOptions = {}): ParquetCodec {
   return {
+    supportsDateExclusions: true,
     async writeRows(ctx: CodecCtx, rows: Row[], key: string, dataSource: DataSource): Promise<WriteResult> {
       const db = await factory.getDuckDB()
       const bytes = await encodeBytes(db, ctx.table, rows)
@@ -155,52 +157,24 @@ export function createDuckDBCodec(factory: DuckDBFactory, options: DuckDBReadOpt
         return { bytes: bytes.byteLength, rowCount: 0 }
       }
 
-      const inputUris = inputKeys.map(k => dataSource.uri?.(k))
-      const allInputsResolvable = inputUris.every(u => u !== undefined)
-
-      // URI-read fast path: DuckDB fetches inputs through its native URI
-      // layer (httpfs / native FS) without materialising bytes in JS. Output
-      // still round-trips through the virtual FS + dataSource.write so the
-      // adapter owns directory creation and auth-signed URLs stay internal.
-      if (allInputsResolvable) {
-        const outName = db.makeTempPath('parquet')
-        const fileList = (inputUris as string[])
-          .map(u => `'${sqlEscape(u)}'`)
-          .join(', ')
-        try {
-          await db.query(
-            `COPY (${dedupedMergeSql(ctx.table, fileList)}) TO '${sqlEscape(outName)}' (FORMAT PARQUET, COMPRESSION ZSTD)`,
-          )
-          const bytes = await db.copyFileToBuffer(outName)
-          const countRows = await db.query(
-            `SELECT count(*)::BIGINT AS n FROM read_parquet('${sqlEscape(outName)}')`,
-          ) as Array<{ n: number | bigint }>
-          const rowCount = Number(countRows[0]?.n ?? 0)
-          await dataSource.write(outputKey, bytes)
-          return { bytes: bytes.byteLength, rowCount }
-        }
-        finally {
-          await db.dropFiles([outName])
-        }
+      const paths: string[] = []
+      const bufferedInputs: { key: string, name: string }[] = []
+      for (const key of inputKeys) {
+        const uri = dataSource.uri?.(key)
+        const name = uri ?? db.makeTempPath('parquet')
+        paths.push(name)
+        if (uri === undefined)
+          bufferedInputs.push({ key, name })
       }
-
-      const inNames: string[] = []
       const outName = db.makeTempPath('parquet')
       const registered: string[] = []
-      const bufferedInputs = inputKeys.map((key) => {
-        const name = db.makeTempPath('parquet')
-        inNames.push(name)
-        return { key, name }
-      })
-
       try {
         await registerBufferedFiles(db, bufferedInputs, dataSource, registered, undefined, options.bufferReadConcurrency)
-        const fileList = inNames.map(n => `'${sqlEscape(n)}'`).join(', ')
-        // DuckDB streams read_parquet → COPY without materialising all rows in
-        // memory. Matches the read path. `union_by_name` lets us merge files
-        // with column-additive schema drift without a binder error.
+        // Exclude stale days before natural-key deduplication. A refresh can remove keys.
+        const filtered = ctx.datePartitions && await (await import('./duckdb-overlaps')).disjointScan(db, paths, ctx.datePartitions)
+        const scan = filtered?.scan ?? `read_parquet([${paths.map(path => `'${sqlEscape(path)}'`).join(', ')}], union_by_name = true)`
         await db.query(
-          `COPY (${dedupedMergeSql(ctx.table, fileList)}) TO '${sqlEscape(outName)}' (FORMAT PARQUET, COMPRESSION ZSTD)`,
+          `COPY (${dedupedMergeSql(ctx.table, scan)}) TO '${sqlEscape(outName)}' (FORMAT PARQUET, COMPRESSION ZSTD)`,
         )
         registered.push(outName)
         const bytes = await db.copyFileToBuffer(outName)
@@ -209,7 +183,7 @@ export function createDuckDBCodec(factory: DuckDBFactory, options: DuckDBReadOpt
         ) as Array<{ n: number | bigint }>
         const rowCount = Number(countRows[0]?.n ?? 0)
         await dataSource.write(outputKey, bytes)
-        return { bytes: bytes.byteLength, rowCount }
+        return { bytes: bytes.byteLength, rowCount, dateRefreshes: filtered?.dateRefreshes }
       }
       finally {
         await db.dropFiles(registered)
@@ -240,8 +214,8 @@ const quoteCol = (c: string): string => `"${c.replace(/"/g, '""')}"`
  * on merge restores both: measured on real page_keywords data, a single
  * compacted file shrinks ~28% and a url-filtered query runs ~2.4x faster.
  */
-function dedupedMergeSql(table: TableName, fileListSql: string): string {
-  const base = `SELECT * FROM read_parquet([${fileListSql}], union_by_name = true)`
+function dedupedMergeSql(table: TableName, scan: string): string {
+  const base = `SELECT * FROM ${scan}`
   const sortKey = SCHEMAS[table].sortKey
   const clusterKey = TABLE_METADATA[table].clusterKey
   const dedup = sortKey.length === 0
@@ -252,39 +226,54 @@ function dedupedMergeSql(table: TableName, fileListSql: string): string {
   return `${dedup} ORDER BY ${clusterKey.map(quoteCol).join(', ')}`
 }
 
+function namedScan(name: string): RegExp {
+  return new RegExp(
+    `read_parquet\\(\\s*\\{\\{${name}\\}\\}\\s*(?:,\\s*union_by_name\\s*=\\s*true\\s*)?\\)`,
+    'gi',
+  )
+}
+
 /**
- * Replace every `read_parquet({{NAME}}, union_by_name = true)` occurrence
- * (any whitespace, any `union_by_name` variant) with a schema-correct
- * empty subquery when the named file set has no keys. Without this,
+ * Rewrite named parquet scans for partial overlaps and empty inputs.
+ * Empty sets need a schema-correct empty subquery. Without this,
  * DuckDB errors with a Binder Error on `read_parquet([])` because it
  * can't infer the schema from an empty literal. Analyzers that use
  * `{{FILES_PREV}}` against a prev-window that happens to have no parquets
  * (e.g. movers/decay run on fresh data) hit this without the fallback.
  */
-function rewriteEmptyFileSets(
+async function rewriteFileSets(
+  db: DuckDBHandle,
   sql: string,
   placeholders: Record<string, string[]>,
-  defaultTable: TableName,
-  placeholderTables?: Record<string, TableName>,
-): string {
+  { table, placeholderTables, datePartitions }: QueryExecuteOptions,
+): Promise<string> {
   let out = sql
-  for (const [name, keys] of Object.entries(placeholders)) {
-    if (keys.length > 0)
+  for (const [name, paths] of Object.entries(placeholders)) {
+    const partitions = datePartitions?.[name]
+    if (paths.length && !partitions)
       continue
-    const tableForName = placeholderTables?.[name] ?? defaultTable
-    const emptyFallback = `(SELECT * FROM ${emptyTableSchema(tableForName)} WHERE FALSE)`
-    const pattern = new RegExp(
-      `read_parquet\\(\\s*\\{\\{${name}\\}\\}\\s*(?:,\\s*union_by_name\\s*=\\s*true\\s*)?\\)`,
-      'g',
-    )
-    out = out.replace(pattern, emptyFallback)
+    const pattern = namedScan(name)
+    if (!paths.length) {
+      const schema = emptyTableSchema(placeholderTables?.[name] ?? table)
+      out = out.replace(pattern, `(SELECT * FROM ${schema} WHERE FALSE)`)
+      continue
+    }
+    // Keep the extra date scan off the storage root's static import graph.
+    if (partitions) {
+      const { disjointScan } = await import('./duckdb-overlaps')
+      const { scan } = await disjointScan(db, paths, partitions.files, partitions)
+      if (scan)
+        out = out.replace(pattern, () => scan)
+    }
   }
   return out
 }
 
 export function createDuckDBExecutor(factory: DuckDBFactory, options: DuckDBReadOptions = {}): QueryExecutor {
   return {
-    async execute({ sql, params, fileKeys, placeholderTables, dataSource, table, signal, profiler }) {
+    resolvesDateOverlaps: (sql, name) => namedScan(name).test(sql),
+    async execute(input) {
+      const { sql, params, fileKeys, dataSource, signal, profiler } = input
       signal?.throwIfAborted()
       const db = await factory.getDuckDB()
 
@@ -341,7 +330,7 @@ export function createDuckDBExecutor(factory: DuckDBFactory, options: DuckDBRead
         // resolved to a native URI for free).
         endRegister?.({ buffered: registered.length })
         signal?.throwIfAborted()
-        const rewritten = rewriteEmptyFileSets(sql, placeholders, table, placeholderTables)
+        const rewritten = await rewriteFileSets(db, sql, placeholders, input)
         const finalSql = substituteNamedFiles(rewritten, placeholders)
         const endQuery = profiler?.start('query.run')
         const rows = await db.query(finalSql, params)

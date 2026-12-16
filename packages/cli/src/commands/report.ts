@@ -145,9 +145,13 @@ function makeReportCommand(report: DefinedReport): CommandDef<any> {
       if (args.force)
         throw new Error('--force regenerates a Hosted report. Select Hosted mode to use it.')
 
-      const steps = (window: ResolvedWindow): Array<{ type: string, params: AnalysisParams, required: boolean }> =>
-        report.plan(params, window).map(step => ({ type: step.type, params: { ...step.params, type: step.type } as AnalysisParams, required: step.required === true }))
-      const provisional = steps(unwrapResult(parseWindowFlags(flags, reportDefaults(report), getLatestGscDate()), windowFlagErrorToException))
+      // Site totals validate their own daily coverage. Missing dates must
+      // neither move the Store window nor block the page and query results.
+      const routingSteps = (window: ResolvedWindow): Array<{ type: string, params: AnalysisParams, required: boolean }> =>
+        report.plan(params, window)
+          .filter(step => step.required || step.type !== 'site-change')
+          .map(step => ({ type: step.type, params: { ...step.params, type: step.type } as AnalysisParams, required: step.required === true }))
+      const provisional = routingSteps(unwrapResult(parseWindowFlags(flags, reportDefaults(report), getLatestGscDate()), windowFlagErrorToException))
       const { source, siteUrl, anchor, isLive } = await resolveAnalysisSource({
         site: args.site,
         live: !!args.live,
@@ -155,7 +159,7 @@ function makeReportCommand(report: DefinedReport): CommandDef<any> {
         types: provisional.map(step => step.type),
         sources: reportSources(provisional),
         anchorTables: [...new Set(provisional.flatMap(step => analyzerTables(step.params)))],
-        needs: anchor => steps(unwrapResult(parseWindowFlags(flags, reportDefaults(report), anchor), windowFlagErrorToException))
+        needs: anchor => routingSteps(unwrapResult(parseWindowFlags(flags, reportDefaults(report), anchor), windowFlagErrorToException))
           .flatMap(step => analysisNeeds(step.params)),
       })
       const window = unwrapResult(parseWindowFlags(flags, reportDefaults(report), anchor), windowFlagErrorToException)

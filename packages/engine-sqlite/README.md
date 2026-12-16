@@ -71,6 +71,18 @@ This adapter also exports `createD1ManifestStore` and its `r2*` manifest tables.
 Your application owns table creation, migrations, and data ingestion.
 The CLI uses a Parquet Store; it does not sync into these SQLite tables.
 
+### Upgrade an existing D1 manifest
+
+If you use `createD1ManifestStore`, add this nullable column before upgrading the adapter.
+Skip this step if your Drizzle migration already adds the column.
+
+```sql
+ALTER TABLE r2_manifest ADD COLUMN date_ownership TEXT;
+```
+
+The column records daily coverage and refresh times across compaction and URL removal.
+Existing rows keep a null value. If overlapping files have ambiguous coverage, sync the affected dates again.
+
 ## Related
 
 - [`@gscdump/engine`](../engine) : Storage contracts + dialect-neutral resolver.

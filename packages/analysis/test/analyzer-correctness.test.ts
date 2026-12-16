@@ -178,6 +178,46 @@ describe('local (SQL) analyzers', () => {
       runAnalyzerWithEngine({ engine }, { userId: 'u', siteId: 's' }, params, defaultAnalyzerRegistry)
   }
 
+  it('matches the Site change from stored daily totals and live rows', async () => {
+    const current = { date: COMPARISON.startDate, clicks: 60, impressions: 500, position: 4 }
+    const previous = { date: COMPARISON.prevStartDate, clicks: 100, impressions: 1000, position: 3 }
+    const { source } = periodSource([current], [previous])
+    const run = await engineWith([current, previous].map(({ date, clicks, impressions, position }) => ({
+      table: 'dates',
+      date,
+      rows: [{ date, clicks, impressions, sum_position: (position - 1) * impressions }],
+    })))
+    const params = { type: 'site-change', ...COMPARISON, endDate: current.date, prevEndDate: previous.date } as const
+    const sql = await run(params)
+    const rows = await runAnalyzerFromSource(source, params, defaultAnalyzerRegistry)
+    expect(sql.results).toEqual(rows.results)
+    expect(sql.results).toMatchObject([{
+      previous: { clicks: 100, ctr: 0.1, position: 3 },
+      current: { clicks: 60, ctr: 0.12, position: 4 },
+      clicksChange: -40,
+      impressionClicks: -55,
+      ctrClicks: 15,
+    }])
+  })
+
+  it('breaks equal page losses by URL before the decay limit on both sources', async () => {
+    const pages = ['/z', '/b', '/c', '/a']
+    const previous = pages.map(page => ({ page, clicks: 100, impressions: 1000, position: 3 }))
+    const current = previous.map(row => ({ ...row, clicks: row.page === '/c' ? 10 : 40 }))
+    const { source } = periodSource(current, previous)
+    const seed = (date: string, rows: typeof previous) => ({
+      table: 'pages' as const,
+      date,
+      rows: rows.map(r => ({ url: r.page, clicks: r.clicks, impressions: r.impressions, sum_position: 2000, date })),
+    })
+    const run = await engineWith([seed(COMPARISON.startDate, current), seed(COMPARISON.prevStartDate, previous)])
+    const params = { type: 'decay', ...COMPARISON, limit: 2 } as const
+    const sql = await run(params)
+    const rows = await runAnalyzerFromSource(source, params, defaultAnalyzerRegistry)
+    for (const result of [sql, rows])
+      expect(result.results).toMatchObject([{ page: '/c', lostClicks: 90 }, { page: '/a', lostClicks: 60 }])
+  })
+
   it('movers reports a vanished pair as declining', async () => {
     const run = await engineWith([
       { table: 'page_queries', date: '2026-04-10', rows: [
