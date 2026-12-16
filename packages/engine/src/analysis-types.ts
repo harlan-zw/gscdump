@@ -27,6 +27,12 @@ export interface AnalysisParams {
   prevEndDate?: string
   brandTerms?: string[]
   /**
+   * brand: a ready regex over the lowercased query, in the syntax RE2 and
+   * JavaScript share. When set, it decides brand and `brandTerms` is ignored.
+   * It lets a caller keep one brand matcher across its own reads.
+   */
+  brandPattern?: string
+  /**
    * Output cap: how many result rows the analyzer returns. It never bounds
    * the rows an analyzer reads. Use `fetchBudget` for that.
    */
