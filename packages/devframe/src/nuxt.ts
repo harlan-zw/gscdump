@@ -21,7 +21,7 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
   meta: {
     name: '@gscdump/devframe/nuxt',
     configKey: 'gscdump',
-    compatibility: { nuxt: '^4.5.0' },
+    compatibility: { nuxt: '^4.5.0 || ^5.0.0-0' },
   },
   defaults: { enabled: true },
   setup({ enabled, ...options }, nuxt) {
