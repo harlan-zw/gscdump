@@ -59,7 +59,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "prepack": "pnpm run build",
-    "build:extension": "vite build --config extension/vite.config.ts"
+    "build:extension": "vite build --config extension/vite.config.ts",
+    "pack:extension": "pnpm run build:extension && rm -f dist-extension.zip && cd dist-extension && zip -qrX ../dist-extension.zip ."
   },
   "peerDependencies": {
     "@vitejs/devtools-kit": ">=0.7.6"

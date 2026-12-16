@@ -92,9 +92,9 @@ Search Console stores a Site's pages by path. The devtool reads the path of the 
 
 The window ends three days before today in Pacific time, because Google has not finalized newer days. The gscdump.com dashboard uses the same end. If the Hosted record ends earlier, the window ends on its last day. The comparison window is the same number of days just before it.
 
-## Chrome extension (prototype)
+## Chrome extension
 
-The same panel also builds as a Chrome side panel. It shows the stats for the page in the current tab, on your live site. It is not on the Chrome Web Store yet.
+The same panel also builds as a Chrome side panel. It shows the stats for the page in the current tab, on your live site.
 
 ```bash
 pnpm --filter @gscdump/devframe build:extension
@@ -105,7 +105,9 @@ pnpm --filter @gscdump/devframe build:extension
 3. Sign in to gscdump.com in the same browser.
 4. Open a page on one of your Sites, then select the extension's toolbar button.
 
-The extension stores no API key. It reads your Sites with your gscdump.com login, and the tab's host selects the Site. It asks for two permissions: `tabs`, to read the current tab's address, and access to gscdump.com.
+The extension stores no API key. It reads your Sites with your gscdump.com login, and the tab's host selects the Site. It asks for `sidePanel`, `tabs` to read the current tab's address, and access to gscdump.com. It sends a page's path to gscdump.com only when the tab's host matches one of your Sites.
+
+`pnpm --filter @gscdump/devframe pack:extension` builds `dist-extension.zip` for the Chrome Web Store. [extension/store/LISTING.md](extension/store/LISTING.md) holds the listing text, the privacy answers, and the store images.
 
 ## Coding agents
 
