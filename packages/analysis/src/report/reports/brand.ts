@@ -1,6 +1,8 @@
 /**
  * `brand` report — brand vs non-brand split + concentration overview.
- * Requires `--brand-terms` (comma-separated). Default 28d / none.
+ * Requires `--brand-terms` (comma-separated) or `--brand-pattern` (a regex over
+ * the lowercased query). A pattern decides alone, as in the `brand` analyzer.
+ * Default 28d / none.
  *
  * v1 limitation: the concentration step runs site-wide on keywords (no
  * brand-aware filter exists in the analyzer yet). It still surfaces useful
@@ -14,12 +16,27 @@ import { requireReportParam } from '../require'
 import { reportRows, sectionArtifact, sectionCoverage } from '../sections'
 
 export interface BrandReportParams {
-  /** Comma-separated brand terms. Required. */
+  /** Comma-separated brand terms. Required without `brandPattern`. */
   brandTerms?: string
+  /**
+   * A ready regex over the lowercased query, in the syntax RE2 and JavaScript
+   * share. When set, it decides brand and `brandTerms` is ignored.
+   */
+  brandPattern?: string
   maxFindings?: number
 }
 
 const DEFAULT_MAX = 5
+
+function isValidRegex(pattern: string): boolean {
+  try {
+    void new RegExp(pattern)
+    return true
+  }
+  catch {
+    return false
+  }
+}
 
 export const brandReport = defineReport<BrandReportParams>({
   id: 'brand',
@@ -27,15 +44,21 @@ export const brandReport = defineReport<BrandReportParams>({
   defaultPeriod: 'last-28d',
   defaultComparison: 'none',
   argsSpec: {
-    'brand-terms': { type: 'string', description: 'Comma-separated brand terms', required: true },
+    'brand-terms': { type: 'string', description: 'Comma-separated brand terms (required without --brand-pattern)' },
+    'brand-pattern': { type: 'string', description: 'Regex over the lowercased query. It decides brand and overrides --brand-terms' },
     'max-findings': { type: 'number', description: 'Cap findings per section', default: DEFAULT_MAX },
   },
   plan: (params, window) => {
-    const rawBrandTerms = requireReportParam('brand', 'brand-terms', params.brandTerms, 'brand report requires --brand-terms <comma,separated,list>')
+    const brandPattern = params.brandPattern || undefined
+    if (brandPattern && !isValidRegex(brandPattern))
+      throw new Error(`brand report --brand-pattern is not a valid regex: ${brandPattern}`)
+    const rawBrandTerms = brandPattern
+      ? params.brandTerms ?? ''
+      : requireReportParam('brand', 'brand-terms', params.brandTerms, 'brand report requires --brand-terms <comma,separated,list> or --brand-pattern <regex>')
     const brandTerms = rawBrandTerms.split(',').map(t => t.trim()).filter(Boolean)
     const dates = { startDate: window.start, endDate: window.end }
     return [
-      { key: 'brand', type: 'brand', params: { ...dates, brandTerms, limit: 200 }, required: true, feeds: ['brand-split'] },
+      { key: 'brand', type: 'brand', params: { ...dates, brandTerms, ...(brandPattern ? { brandPattern } : {}), limit: 200 }, required: true, feeds: ['brand-split'] },
       { key: 'concentration', type: 'concentration', params: { ...dates, dimension: 'keywords', limit: 50 } },
     ]
   },

@@ -391,6 +391,7 @@ gscdump analyze striking-distance --site example.com --json
 - `report <id> --explain` prints the plan without credentials or data.
 - `triage` needs `--target <page-or-query> --target-kind page|query`.
   `pre-publish` needs `--topic`. `brand` needs `--brand-terms 'a,b'`.
+  Local runs also take `--brand-pattern <regex>`, which overrides the terms.
 - Analyzers take `--period`, `--start` and `--end`. `movers` and `decay`
   compare with the previous period by default. Pass `--prev-start` and
   `--prev-end` together to override it. `--vs` belongs to `report`.

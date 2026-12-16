@@ -121,7 +121,8 @@ export const runReportInput = z.object({
   target: z.string().optional().describe('Page URL or query for triage. This Report requires the local Store.'),
   targetKind: z.enum(['page', 'query']).optional().describe('Target kind for triage. Defaults to page.'),
   topic: z.string().optional().describe('Required for pre-publish: topic or URL slug to check.'),
-  brandTerms: z.string().optional().describe('Required for brand: comma-separated brand terms.'),
+  brandTerms: z.string().optional().describe('Brand report: comma-separated brand terms. Required without brandPattern.'),
+  brandPattern: z.string().optional().describe('Brand report: a regex over the lowercased query, in the syntax RE2 and JavaScript share. When set, it decides brand and brandTerms is ignored.'),
 })
 
 function safeFeedbackMetadata(max: number): z.ZodString {
