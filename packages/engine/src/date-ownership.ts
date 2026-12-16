@@ -1,4 +1,4 @@
-import type { ManifestEntry, ParquetCodec } from './storage'
+import type { ManifestEntry, ParquetCodec, Row } from './storage'
 import { newestFirst, partitionSpan } from './compaction'
 import { inferSearchType, mondayOfWeek } from './layout'
 
@@ -23,6 +23,11 @@ function refreshed(file: ManifestEntry, day: string): number {
 
 /** Moving a day to a different tier must never change its refresh priority. */
 function prefer(a: ManifestEntry, b: ManifestEntry, day: string): boolean {
+  // A legacy file records when it was compacted, not when its rows were fetched.
+  // Only a file with known dates has reliable evidence of a refresh.
+  const known = Number(!!knownDates(a)) - Number(!!knownDates(b))
+  if (known)
+    return known > 0
   const time = refreshed(a, day) - refreshed(b, day)
   if (time)
     return time > 0
@@ -64,6 +69,29 @@ export function dateExclusions(files: ManifestEntry[], dates: string[][], range?
     }
   }
   return exclusions
+}
+
+/** Dates a legacy file owns without rows, such as a day emptied by a URL purge. */
+export function ownedDates(file: ManifestEntry): string[] {
+  return knownDates(file) ?? Object.keys(file.dateRefreshes ?? {})
+}
+
+function dayOf(row: Row): string | undefined {
+  const value: unknown = row.date
+  if (value instanceof Date)
+    return value.toISOString().slice(0, 10)
+  return typeof value === 'string' ? value.slice(0, 10) : undefined
+}
+
+/** Keep ownership of legacy days that a rewrite left without rows. */
+export function emptiedDateRefreshes(file: ManifestEntry, before: Row[], after: Row[]): Record<string, number> | undefined {
+  if (knownDates(file) || !partitionSpan(file.partition))
+    return file.dateRefreshes
+  const remaining = new Set(after.map(dayOf))
+  const emptied = [...new Set(before.map(dayOf))].filter((day): day is string => !!day && !remaining.has(day))
+  if (!emptied.length)
+    return file.dateRefreshes
+  return { ...Object.fromEntries(emptied.map(day => [day, refreshed(file, day)])), ...file.dateRefreshes }
 }
 
 /** A compaction bucket contains one tier and one search type. */
