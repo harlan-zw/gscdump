@@ -192,6 +192,7 @@ The existing array APIs and their default bytes are unchanged.
 | `@gscdump/engine/schema` | `SCHEMAS`, `allTables`, `inferTable`, column metadata. |
 | `@gscdump/engine/planner` | `resolveToSQL`, `enumeratePartitions`, partition planning. |
 | `@gscdump/engine/ingest` | GSC row → storage row helpers (`createRowAccumulator`, `transformGscRow`). |
+| `@gscdump/engine/columnar-pack` | `GSC1` columnar read pack: encode, decode, and archetype reads (`planColumnarPackArchetype`, `readColumnarPackArchetype`). Browser and Worker safe. |
 | `@gscdump/engine/ingest-accumulator` | Stateful ingest flushing behind injected storage and recovery hooks. |
 | `@gscdump/engine/sql` | SQL literal binding helpers (`bindLiterals`, `formatLiteral`). |
 | `@gscdump/engine/sql-fragments` | Reusable SQL fragments shared across analyzers. |

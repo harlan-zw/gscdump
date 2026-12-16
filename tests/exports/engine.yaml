@@ -44,6 +44,32 @@
   runAnalyzerFromSource: function
 ./arrow:
   arrowToRows: function
+./columnar-pack:
+  COLUMNAR_PACK_MAX_COMPRESSED_BYTES: number
+  COLUMNAR_PACK_MAX_DECODED_BYTES: number
+  COLUMNAR_PACK_MAX_ROWS: number
+  COLUMNAR_PACK_TOP_N_MAX_LIMIT: number
+  COLUMNAR_PACK_TOP_N_MAX_OFFSET: number
+  ColumnarPackUnsupportedFilterError: function
+  columnarPackWindowScope: function
+  columnarTableFor: function
+  decodeColumnarReadPack: function
+  encodeColumnarReadPack: function
+  matchPackQueryRegex: function
+  matchPreparedPackQueryRegex: function
+  MAX_PACK_REGEX_FACETS: number
+  packRegexFilter: function
+  parsePackQueryRegex: function
+  planColumnarPackArchetype: function
+  preparePackQueryValue: function
+  queryColumnarArchetypeTopN: function
+  queryColumnarCtrCurve: function
+  queryColumnarPositionDistribution: function
+  queryColumnarReadPack: function
+  queryColumnarSparklines: function
+  queryColumnarTimeseries: function
+  queryColumnarTrends: function
+  readColumnarPackArchetype: function
 ./contracts: {}
 ./entities:
   buildQueryDimRecords: function

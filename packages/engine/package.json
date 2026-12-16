@@ -56,6 +56,11 @@
       "import": "./dist/sync-config.mjs",
       "default": "./dist/sync-config.mjs"
     },
+    "./columnar-pack": {
+      "types": "./dist/columnar-pack/index.d.mts",
+      "import": "./dist/columnar-pack/index.mjs",
+      "default": "./dist/columnar-pack/index.mjs"
+    },
     "./ingest": {
       "types": "./dist/ingest.d.mts",
       "import": "./dist/ingest.mjs",
