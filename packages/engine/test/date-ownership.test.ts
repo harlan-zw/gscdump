@@ -34,9 +34,10 @@ function fixture(today = '2026-06-01') {
     })
     return rows.map(row => row.page).sort()
   }
-  async function legacyFile(partition: string, date: string, url: string) {
+  async function legacyFile(partition: string, date: string, url: string, ...more: [date: string, url: string][]) {
     const objectKey = `${partition}.parquet`
-    const result = await codec.writeRows({ table: 'pages' }, rows(date, [url]), objectKey, dataSource)
+    const all = [rows(date, [url]), ...more.map(([d, u]) => rows(d, [u]))].flat()
+    const result = await codec.writeRows({ table: 'pages' }, all, objectKey, dataSource)
     const tier = partition.startsWith('weekly/') ? 'd7' : partition.startsWith('monthly/') ? 'd30' : 'd90'
     await manifestStore.registerVersion({ ...scope, objectKey, partition, tier, createdAt: now(), ...result })
   }
@@ -160,9 +161,7 @@ describe('daily refreshes in the Store', () => {
 
   it('rejects ambiguous legacy coverage only for the affected dates', async () => {
     const { engine, write, compact, pages, legacyFile } = fixture()
-    await write(day, '/could-be-stale')
-    await write(next, '/before')
-    await compact(month)
+    await legacyFile('monthly/2026-03', day, '/could-be-stale')
     await legacyFile('weekly/2026-03-09', next, '/updated')
     expect(await pages(next, next)).toEqual(['/updated'])
     await expect(pages()).rejects.toThrow(/incomplete.*2026-03-10/i)
@@ -172,5 +171,40 @@ describe('daily refreshes in the Store', () => {
     await expect(pages()).rejects.toThrow(/incomplete.*2026-03-10/i)
     await write(day)
     expect(await pages()).toEqual(['/updated'])
+  })
+
+  it.each([
+    ['monthly/2026-03', 'reading'],
+    ['quarterly/2026-Q1', 'reading'],
+    ['monthly/2026-03', 'compacting'],
+  ])('keeps a daily refresh above a later legacy %s file when %s', async (partition, mode) => {
+    const { write, compact, pages, legacyFile } = fixture()
+    await write(day, '/fresh')
+    await write(next, '/other-day')
+    // Legacy compaction stamped its own time, not the time of its rows.
+    await legacyFile(partition, day, '/stale')
+    if (mode === 'compacting')
+      await compact(quarter)
+    expect(await pages()).toEqual(['/fresh', '/other-day'])
+  })
+
+  it('reads a legacy file that is the only source for its days', async () => {
+    const { write, pages, legacyFile } = fixture()
+    await write(next, '/daily')
+    await legacyFile('monthly/2026-03', day, '/legacy')
+    expect(await pages()).toEqual(['/daily', '/legacy'])
+  })
+
+  it('keeps a legacy day emptied by a URL purge empty', async () => {
+    const { engine, compact, pages, legacyFile } = fixture()
+    const sunday = '2026-02-01'
+    const monday = '2026-02-02'
+    await legacyFile('monthly/2026-01', sunday, '/stale')
+    await legacyFile('monthly/2026-02', sunday, '/purge', [monday, '/keep'])
+    expect(await pages(sunday, monday)).toEqual(['/keep', '/purge'])
+    await engine.purgeUrls(site, ['/purge'])
+    expect(await pages(sunday, monday)).toEqual(['/keep'])
+    await compact(quarter)
+    expect(await pages(sunday, monday)).toEqual(['/keep'])
   })
 })

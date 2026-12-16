@@ -480,6 +480,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
               createdAt: now,
               schemaVersion: entry.schemaVersion ?? currentSchemaVersion(table),
               refreshedAt: entry.refreshedAt ?? entry.createdAt,
+              dateRefreshes: (await import('./date-ownership')).emptiedDateRefreshes(entry, rows, kept),
             }
             await manifestStore.registerVersion(newEntry, [entry])
             entriesRewritten++
