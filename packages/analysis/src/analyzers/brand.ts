@@ -1,9 +1,11 @@
 /**
  * `brand` — segments queries into brand vs non-brand traffic. Both paths
- * require `params.brandTerms?.length` else throw. SQL applies a regex
- * `segment` label inline; the row path partitions a keyword stream by
- * substring match. Reducers preserve the legacy result shapes exactly so
- * downstream consumers continue to receive the same `meta.summary`.
+ * require `params.brandPattern` or `params.brandTerms?.length` else throw.
+ * A pattern is a regex over the lowercased query and decides alone. Terms
+ * match as literal substrings. SQL applies the regex `segment` label inline;
+ * the row path partitions a keyword stream with the same regex. Reducers
+ * preserve the legacy result shapes exactly so downstream consumers continue
+ * to receive the same `meta.summary`.
  */
 
 import type { AnalysisParams } from '@gscdump/engine/analysis-types'
@@ -23,8 +25,14 @@ import { rowString as str } from '../analyzer/row-values'
 import { analysisErrors, analysisErrorToException } from '../errors'
 
 export interface BrandSegmentationOptions {
-  /** Brand terms to match against keywords (case-insensitive) */
-  brandTerms: string[]
+  /** Brand terms to match against keywords as substrings (case-insensitive). */
+  brandTerms?: string[]
+  /**
+   * A ready regex over the lowercased query. When set, it decides brand and
+   * `brandTerms` is ignored. Write it in the syntax RE2 and JavaScript share,
+   * because the SQL path runs it in DuckDB and the row path in JavaScript.
+   */
+  brandPattern?: string
   /** Minimum impressions for a keyword to be included. Default: 10 */
   minImpressions?: number
 }
@@ -67,26 +75,36 @@ function escapeRegexAlt(s: string): string {
 
 /**
  * `Result`-returning guard for the brand analyzer's one caller-actionable
- * precondition: the run must carry brand terms to segment by. Modelled (not a
- * defect) — a caller can re-run with `--brand-terms`. The `defineAnalyzer`
- * callbacks below are synchronous and the engine dispatcher expects them to
- * throw, so they call `requireBrandTerms`, the throwing wrapper that maps the
+ * precondition: the run must carry a brand pattern or brand terms to segment
+ * by. Modelled (not a defect) — a caller can re-run with `--brand-terms`. The
+ * `defineAnalyzer` callbacks below are synchronous and the engine dispatcher
+ * expects them to throw, so they call `requireBrandRegex`, the throwing wrapper that maps the
  * typed error through `analysisErrorToException`; the verbatim message
  * ("Brand analysis requires brandTerms") is preserved for existing assertions.
  */
-function requireBrandTermsResult(
-  brandTerms: string[] | undefined,
-): Result<string[], AnalysisError> {
-  return brandTerms?.length ? ok(brandTerms) : err(analysisErrors.missingBrandTerms())
-}
-
-function requireBrandTerms(brandTerms: string[] | undefined): string[] {
-  return unwrapResult(requireBrandTermsResult(brandTerms), analysisErrorToException)
+function brandRegexResult(
+  options: Pick<BrandSegmentationOptions, 'brandTerms' | 'brandPattern'>,
+): Result<string, AnalysisError> {
+  if (options.brandPattern)
+    return ok(options.brandPattern)
+  return options.brandTerms?.length
+    ? ok(`(${options.brandTerms.map(t => escapeRegexAlt(t.toLowerCase())).join('|')})`)
+    : err(analysisErrors.missingBrandTerms())
 }
 
 /**
- * Pure helper: segment keywords into brand and non-brand based on provided
- * brand terms. Re-exported from `@gscdump/analysis` for portable callers.
+ * The regex both paths match against the lowercased query. An invalid
+ * pattern throws here, before either path runs it.
+ */
+function requireBrandRegex(options: Pick<BrandSegmentationOptions, 'brandTerms' | 'brandPattern'>): string {
+  const regex = unwrapResult(brandRegexResult(options), analysisErrorToException)
+  void new RegExp(regex)
+  return regex
+}
+
+/**
+ * Pure helper: segment keywords into brand and non-brand based on a brand
+ * pattern or brand terms. Re-exported from `@gscdump/analysis` for portable callers.
  */
 export function analyzeBrandSegmentation(
   keywords: QueriesRow[],
@@ -100,9 +118,8 @@ export function analyzeBrandSegmentation<T extends BrandSegmentationRow>(
   keywords: T[],
   options: BrandSegmentationOptions,
 ): BrandSegmentationResult<T> {
-  const { brandTerms, minImpressions = 10 } = options
-
-  const lowerBrandTerms = brandTerms.map(t => t.toLowerCase())
+  const { minImpressions = 10 } = options
+  const brandRegex = new RegExp(requireBrandRegex(options))
 
   const brand: T[] = []
   const nonBrand: T[] = []
@@ -120,9 +137,7 @@ export function analyzeBrandSegmentation<T extends BrandSegmentationRow>(
     const terms = row.variants?.length
       ? row.variants
       : [row.query ?? row.keyword ?? '']
-    const isBrand = terms.some(query =>
-      lowerBrandTerms.some(term => query.toLowerCase().includes(term)),
-    )
+    const isBrand = terms.some(query => brandRegex.test(query.toLowerCase()))
 
     if (isBrand) {
       brand.push(row)
@@ -155,12 +170,10 @@ export const brandAnalyzer = defineAnalyzer<AnalysisParams, Row, BrandResultRow[
   id: 'brand',
 
   buildSql(params) {
-    const brandTerms = requireBrandTerms(params.brandTerms)
+    const regex = requireBrandRegex(params)
     const { startDate, endDate } = periodOf(params)
     const minImpressions = params.minImpressions ?? 10
     const limit = params.limit ?? 10000
-
-    const regex = `(${brandTerms.map(t => escapeRegexAlt(t.toLowerCase())).join('|')})`
 
     const sql = `
     WITH agg AS (
@@ -240,10 +253,10 @@ export const brandAnalyzer = defineAnalyzer<AnalysisParams, Row, BrandResultRow[
   },
 
   reduceRows(rows, params) {
-    const brandTerms = requireBrandTerms(params.brandTerms)
     const keywords = (Array.isArray(rows) ? rows : []) as unknown as QueriesRow[]
     const result = analyzeBrandSegmentation(keywords, {
-      brandTerms,
+      brandTerms: params.brandTerms,
+      brandPattern: params.brandPattern,
       minImpressions: params.minImpressions,
     })
     const segmented = [
