@@ -105,9 +105,9 @@ pnpm --filter @gscdump/devframe build:extension
 3. Sign in to gscdump.com in the same browser.
 4. Open a page on one of your Sites, then select the extension's toolbar button.
 
-The extension stores no API key. It reads your Sites with your gscdump.com login, and the tab's host selects the Site. It asks for two permissions: `tabs`, to read the current tab's address, and access to gscdump.com. It sends a page's path to gscdump.com only when the tab's host matches one of your Sites.
+The extension stores no API key. It reads your Sites with your gscdump.com login, and the tab's host selects the Site. It asks for `sidePanel`, `tabs` to read the current tab's address, and access to gscdump.com. It sends a page's path to gscdump.com only when the tab's host matches one of your Sites.
 
-`pnpm run pack:extension` builds `dist-extension.zip` for the Chrome Web Store. [extension/store/LISTING.md](extension/store/LISTING.md) holds the listing text, the privacy answers, and the store images.
+`pnpm --filter @gscdump/devframe pack:extension` builds `dist-extension.zip` for the Chrome Web Store. [extension/store/LISTING.md](extension/store/LISTING.md) holds the listing text, the privacy answers, and the store images.
 
 ## Coding agents
 
