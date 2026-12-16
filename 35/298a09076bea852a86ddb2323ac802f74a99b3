@@ -1,0 +1,54 @@
+{
+  "harness": 1,
+  "commit": "35298a09076bea852a86ddb2323ac802f74a99b3",
+  "parentCommit": "60953e7801cd51f8865473ce174e1beecaf046bf",
+  "dependenciesChanged": false,
+  "runner": "ubuntu26",
+  "node": "v22.23.5",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "measuredAt": "2026-12-16T04:48:40.635Z",
+  "benchmarks": [
+    {
+      "id": "engine/decode-parquet-200k",
+      "kind": "time",
+      "unit": "ms",
+      "repeats": 9,
+      "head": {
+        "min": 204.626,
+        "median": 208.631
+      },
+      "parent": {
+        "min": 189.55,
+        "median": 205.989
+      },
+      "control": {
+        "min": 190.76,
+        "median": 204.294
+      },
+      "deltaPercent": 7.954,
+      "controlPercent": -6.777,
+      "verified": true
+    },
+    {
+      "id": "engine/dist-bytes",
+      "kind": "count",
+      "unit": "bytes",
+      "repeats": 1,
+      "head": {
+        "min": 1250079,
+        "median": 1250079
+      },
+      "parent": {
+        "min": 1250079,
+        "median": 1250079
+      },
+      "control": {
+        "min": 1250079,
+        "median": 1250079
+      },
+      "deltaPercent": 0,
+      "controlPercent": 0,
+      "verified": true
+    }
+  ]
+}
