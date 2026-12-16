@@ -3,6 +3,8 @@ import module from '@gscdump/devframe/nuxt'
 import { runWithNuxtContext } from '@nuxt/kit'
 import { describe, expect, it, vi } from 'vitest'
 
+vi.mock('@nuxt/kit', async original => ({ ...await original<typeof import('@nuxt/kit')>(), tryResolveModule: async () => undefined }))
+
 vi.mock('@vitejs/devtools-kit/node', () => {
   throw new Error('DevTools kit is not installed')
 })
@@ -11,7 +13,7 @@ async function configure(options: { dev: boolean, devtools: boolean | { enabled:
   const config = { plugins: [{ name: 'existing-plugin' }] }
   const callbacks: Array<(event: { config: typeof config }) => Promise<void>> = []
   const nuxt = {
-    _version: '4.5.2',
+    _version: '5.0.0-alpha.0',
     options: { dev: options.dev, devtools: options.devtools, gscdump: { enabled: options.enabled }, experimental: {} },
     callHook: async () => {},
     hook(name: string, callback: (event: { config: typeof config }) => Promise<void>) {
@@ -27,6 +29,7 @@ async function configure(options: { dev: boolean, devtools: boolean | { enabled:
 
 describe('nuxt without the optional DevTools kit', () => {
   it.each([
+    { dev: true, devtools: true },
     { dev: false, devtools: true },
     { dev: true, devtools: true, enabled: false },
     { dev: true, devtools: false },

@@ -1,6 +1,6 @@
 import type { NuxtModule } from '@nuxt/schema'
 import type { GscdumpDevframeOptions } from './index'
-import { addVitePlugin, defineNuxtModule } from '@nuxt/kit'
+import { addVitePlugin, defineNuxtModule, tryResolveModule } from '@nuxt/kit'
 
 export interface ModuleOptions extends GscdumpDevframeOptions {
   /** Set false to skip the Search Console dock. */
@@ -24,9 +24,13 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     compatibility: { nuxt: '^4.5.0 || ^5.0.0-0' },
   },
   defaults: { enabled: true },
-  setup({ enabled, ...options }, nuxt) {
+  async setup({ enabled, ...options }, nuxt) {
     const devtools = nuxt.options.devtools
     if (!enabled || !nuxt.options.dev || devtools === false || (typeof devtools === 'object' && devtools.enabled === false))
+      return
+
+    // Nuxt 5 can enable onboarding before the optional Vite peer is installed.
+    if (!await tryResolveModule('@vitejs/devtools-kit/node', import.meta.url))
       return
 
     addVitePlugin(async () => {
