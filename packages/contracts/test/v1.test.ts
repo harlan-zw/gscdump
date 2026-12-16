@@ -185,6 +185,17 @@ describe('@gscdump/contracts/v1 HTTP registry', () => {
     }
   })
 
+  it('lets a partner name the Team a registered Site lands in', () => {
+    const body = createGscdumpV1Protocol().surfaces.partner.operations.createSite.request.body!
+    const site = { siteUrl: 'sc-domain:example.com' }
+
+    expect(body.safeParse(site).success).toBe(true)
+    expect(body.safeParse({ ...site, teamId: 't_01H9Z3' }).success).toBe(true)
+    expect(body.safeParse({ ...site, teamId: '700195cb-5dc8-4b3f-9bac-9ab8258da792' }).success).toBe(true)
+    expect(body.safeParse({ ...site, teamId: 'not a team id' }).success).toBe(false)
+    expect(body.safeParse({ ...site, userId: 'u_01' }).success).toBe(false)
+  })
+
   it('lists and resolves exact registry operations through one fail-closed matcher', () => {
     const protocol = createGscdumpV1Protocol()
     const entries = listHttpOperations(protocol)

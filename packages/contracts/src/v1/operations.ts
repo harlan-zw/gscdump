@@ -387,7 +387,12 @@ export function createGscdumpV1Protocol() {
       z.literal('1'),
     ]).optional(),
   })
-  const registerSiteRequest = registerPartnerSiteSchema.omit({ userId: true, teamId: true }).strict()
+  // A partner names the Team a new Site lands in, so a workspace member's
+  // Site joins the workspace Team instead of that member's personal Team.
+  const registerSiteRequest = registerPartnerSiteSchema
+    .omit({ userId: true, teamId: true })
+    .extend({ teamId: partnerTeamPathId.optional() })
+    .strict()
   const indexingSummaryResponse = defineSuccessResponse(defineResponseObject(gscdumpIndexingResponseSchema.shape), partnerResponseMeta)
   const indexingUrlsResponse = defineSuccessResponse(defineResponseObject(indexingUrlsResponseSchema.shape), partnerResponseMeta)
   const observedBingIndexingEvidence = defineResponseObject({
@@ -1334,7 +1339,7 @@ export function createGscdumpV1Protocol() {
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Register a site',
-          description: 'Registers one Search Console property for an authorized user.',
+          description: 'Registers one Search Console property for an authorized user. A partner may pass teamId to file the Site in a Team it owns; the user must own that Team or hold the register-sites ability there. Without teamId, the Site lands in the user\'s personal Team.',
           tags: ['Sites'],
           examples: {
             request: { params: { userId: 'u_01' }, body: { siteUrl: 'sc-domain:example.com' } },

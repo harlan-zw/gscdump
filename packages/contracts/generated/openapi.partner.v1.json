@@ -51860,7 +51860,7 @@
     },
     "/api/partner/v1/users/{userId}/sites": {
       "post": {
-        "description": "Registers one Search Console property for an authorized user.",
+        "description": "Registers one Search Console property for an authorized user. A partner may pass teamId to file the Site in a Team it owns; the user must own that Team or hold the register-sites ability there. Without teamId, the Site lands in the user's personal Team.",
         "operationId": "partner.users.sites.create",
         "parameters": [
           {
@@ -51923,6 +51923,19 @@
                   "siteUrl": {
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "teamId": {
+                    "anyOf": [
+                      {
+                        "pattern": "^t_[\\w-]+$",
+                        "type": "string"
+                      },
+                      {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "webhookEvents": {
                     "items": {
