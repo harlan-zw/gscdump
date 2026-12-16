@@ -6,6 +6,7 @@ const ORIGIN = 'https://gscdump.test'
 const NOW = Date.parse('2026-10-06T12:00:00Z')
 
 interface SiteFixture {
+  brandTerms?: string | null
   id: string
   label: string
   hostname: string
@@ -23,7 +24,7 @@ interface Recorded {
 }
 
 /** A fake gscdump.com: the session Site list and the archetype route. */
-function fakeDashboard(options: { sites?: SiteFixture[], signedIn?: boolean, archetype?: (query: any) => Response } = {}) {
+function fakeDashboard(options: { sites?: SiteFixture[], signedIn?: boolean, archetype?: (query: any) => Response, indexing?: (url: URL) => Response } = {}) {
   const requests: Recorded[] = []
   const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
@@ -34,6 +35,8 @@ function fakeDashboard(options: { sites?: SiteFixture[], signedIn?: boolean, arc
       return Response.json(options.sites ?? [EXAMPLE, BLOG])
     if (url.endsWith('/archetype-query'))
       return (options.archetype ?? defaultArchetype)(requests.at(-1)!.body)
+    if (url.includes('/indexing/urls?'))
+      return (options.indexing ?? (() => Response.json({ urls: [] })))(new URL(url))
     return Response.json({ message: 'not found' }, { status: 404 })
   })
   return { fetch: fetch as unknown as typeof globalThis.fetch, requests }
@@ -120,5 +123,76 @@ describe('extension page stats', () => {
     const stats = await reader(dashboard.fetch).pageStats({ page: '/posts/one', siteId: 's_example' })
 
     expect(stats._tag).toBe('NoData')
+  })
+})
+
+describe('extension Brand split', () => {
+  function queries(rows: { query: string, clicks: number }[]) {
+    return (query: any): Response => query.archetype === 'entity-daily-timeseries'
+      ? defaultArchetype(query)
+      : Response.json({ rows: rows.map(row => ({ ...row, impressions: row.clicks * 10, ctr: 0.1, position: 3 })) })
+  }
+
+  it('splits the page\'s query clicks by the Site\'s Brand terms', async () => {
+    const dashboard = fakeDashboard({
+      sites: [{ ...EXAMPLE, brandTerms: 'Example\nexmpl' }],
+      archetype: queries([{ query: 'example pricing', clicks: 5 }, { query: 'EXMPL login', clicks: 3 }, { query: 'best widgets', clicks: 2 }]),
+    })
+
+    const stats = await reader(dashboard.fetch).pageStats({ page: '/posts/one', period: '7d', siteId: 's_example' })
+
+    expect(stats._tag === 'Ok' && stats.brand).toEqual({
+      terms: ['example', 'exmpl'],
+      brand: { clicks: 8, impressions: 80, queries: 2 },
+      nonBrand: { clicks: 2, impressions: 20, queries: 1 },
+      complete: true,
+    })
+  })
+
+  it('has no split when the Site has no Brand terms', async () => {
+    const stats = await reader(fakeDashboard({}).fetch).pageStats({ page: '/posts/one', period: '7d', siteId: 's_example' })
+
+    expect(stats._tag === 'Ok' && stats.brand).toBeNull()
+  })
+})
+
+describe('extension Indexing Evidence', () => {
+  const saved = {
+    url: 'https://example.com/posts/one',
+    verdict: 'PASS',
+    coverageState: 'Submitted and indexed',
+    lastCrawlTime: '2026-10-01T08:00:00Z',
+    lastCheckedAt: '2026-10-02T09:00:00Z',
+    userCanonical: 'https://example.com/posts/one',
+    googleCanonical: 'https://example.com/posts/one',
+    inspectionResultLink: 'https://search.google.com/search-console/inspect',
+  }
+
+  it('reads the saved inspection for the exact URL, without its fragment', async () => {
+    const dashboard = fakeDashboard({
+      indexing: () => Response.json({ urls: [{ ...saved, url: 'https://example.com/posts/one/two' }, saved] }),
+    })
+
+    const indexing = await reader(dashboard.fetch).pageIndexing({ url: 'https://example.com/posts/one#top' })
+
+    expect(indexing).toEqual({ _tag: 'Saved', ...saved })
+    const read = dashboard.requests.find(r => r.url.includes('/indexing/urls?'))!
+    expect(new URL(read.url).searchParams.get('search')).toBe('https://example.com/posts/one')
+    expect(read.credentials).toBe('include')
+  })
+
+  it('reports no saved inspection when only longer URLs match', async () => {
+    const dashboard = fakeDashboard({ indexing: () => Response.json({ urls: [{ ...saved, url: 'https://example.com/posts/one/two' }] }) })
+
+    expect(await reader(dashboard.fetch).pageIndexing({ url: 'https://example.com/posts/one' })).toEqual({ _tag: 'NotSaved', url: 'https://example.com/posts/one' })
+  })
+
+  it('sends no URL on another host, even with a chosen Site', async () => {
+    const dashboard = fakeDashboard({})
+    const read = reader(dashboard.fetch)
+
+    expect((await read.pageIndexing({ url: 'https://other.dev/private' }))._tag).toBe('SiteUnavailable')
+    expect((await read.pageIndexing({ url: 'https://other.dev/private', siteId: 's_example' }))._tag).toBe('SiteUnavailable')
+    expect(dashboard.requests.map(r => r.url)).toEqual([`${ORIGIN}/api/__gsc/sites`])
   })
 })

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import type { GscdumpContext, PageLocation, PageStats, Period } from '../src/shared/protocol'
+import type { GscdumpContext, PageIndexing, PageLocation, PageStats, Period } from '../src/shared/protocol'
 import type { Metric } from './format'
 import type { PanelHost } from './host'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { PERIODS } from '../src/shared/protocol'
+import BrandSplitBar from './components/BrandSplitBar.vue'
 import DailyChart from './components/DailyChart.vue'
+import IndexingEvidence from './components/IndexingEvidence.vue'
 import QueryTable from './components/QueryTable.vue'
 import StatTile from './components/StatTile.vue'
 import { formatDay, METRICS } from './format'
@@ -54,6 +56,9 @@ const stats = ref<PageStats | null>(null)
 const loading = ref(false)
 let request = 0
 
+const indexing = ref<PageIndexing | null>(null)
+let indexingRequest = 0
+
 const periodOption = computed(() => PERIODS.find(p => p.value === period.value) ?? PERIODS[1]!)
 const windowLabel = computed(() => periodOption.value.label)
 const previousLabel = computed(() => `previous ${periodOption.value.days} days`)
@@ -78,6 +83,28 @@ async function loadStats(): Promise<void> {
     return
   stats.value = result
   loading.value = false
+}
+
+/** The full URL of the page shown, on the host of the page in view. Indexing Evidence is stored by URL. */
+const indexingUrl = computed(() => {
+  if (!host.pageIndexing || !hostLocation.value)
+    return null
+  if (/^https?:\/\//i.test(page.value))
+    return page.value
+  const origin = URL.parse(hostLocation.value.href)?.origin
+  return origin ? `${origin}${page.value}` : null
+})
+
+async function loadIndexing(): Promise<void> {
+  const current = site.value
+  const url = indexingUrl.value
+  const id = ++indexingRequest
+  indexing.value = null
+  if (!current || !url || !host.pageIndexing || !pageReady.value)
+    return
+  const result = await host.pageIndexing({ url, siteId: current.siteId })
+  if (id === indexingRequest)
+    indexing.value = result
 }
 
 function selectSite(siteId: string): void {
@@ -107,6 +134,7 @@ watch([pageReady, pageHost], () => {
     void loadContext()
 }, { immediate: true })
 watch([page, period, site, pageReady], () => void loadStats())
+watch([indexingUrl, site, pageReady], () => void loadIndexing())
 watch(hostLocation, (location) => {
   if (location && follow.value) {
     pageInput.value = location.path
@@ -314,7 +342,18 @@ const dateRange = computed(() => okStats.value ? `${formatDay(okStats.value.wind
           <h2 class="section-title">
             Top queries
           </h2>
-          <QueryTable :queries="okStats.queries" />
+          <BrandSplitBar v-if="okStats.brand" :split="okStats.brand" />
+          <p v-else-if="site?.brandTerms && !site.brandTerms.length" class="hint muted">
+            Add Brand terms to this Site on gscdump.com to split Brand queries.
+          </p>
+          <QueryTable :queries="okStats.queries" :brand-terms="okStats.brand?.terms" />
+        </div>
+
+        <div v-if="indexing && indexing._tag !== 'SiteUnavailable' && indexing._tag !== 'InvalidPage'" class="card block">
+          <h2 class="section-title">
+            Indexing Evidence
+          </h2>
+          <IndexingEvidence :indexing="indexing" />
         </div>
 
         <footer class="footer">
@@ -442,6 +481,11 @@ const dateRange = computed(() => okStats.value ? `${formatDay(okStats.value.wind
 
 .block {
   padding: 12px;
+}
+
+.hint {
+  margin: 0 0 8px;
+  font-size: 13px;
 }
 
 .section-title {

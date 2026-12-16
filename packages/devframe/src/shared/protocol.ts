@@ -26,6 +26,8 @@ export interface SiteSummary {
   oldestDate: string | null
   /** The last day the Hosted record holds, `YYYY-MM-DD`. */
   newestDate: string | null
+  /** The Site's saved Brand terms. Absent when the source cannot read them. */
+  brandTerms?: string[]
 }
 
 /**
@@ -64,6 +66,54 @@ export interface QueryRow extends MetricTotals {
   query: string
 }
 
+/** Clicks and impressions over the page's queries on one side of the Brand split. */
+export interface BrandSide {
+  clicks: number
+  impressions: number
+  queries: number
+}
+
+/**
+ * The page's query rows split by the Site's Brand terms. Search Console hides
+ * rare queries, so both sides together can hold fewer clicks than the page.
+ */
+export interface BrandSplit {
+  terms: string[]
+  brand: BrandSide
+  nonBrand: BrandSide
+  /** `false` when the page has more queries than the read returned. */
+  complete: boolean
+}
+
+/** The saved URL Inspection for one page. Reading it spends no URL Inspection. */
+export type PageIndexing
+  = | {
+    _tag: 'Saved'
+    url: string
+    /** Google's verdict: `PASS`, `PARTIAL`, `NEUTRAL`, or `FAIL`. */
+    verdict: string | null
+    /** Google's coverage state, for example `Submitted and indexed`. */
+    coverageState: string | null
+    lastCrawlTime: string | null
+    /** When gscdump saved the inspection. */
+    lastCheckedAt: string
+    userCanonical: string | null
+    googleCanonical: string | null
+    inspectionResultLink: string | null
+  }
+  | { _tag: 'NotSaved', url: string }
+  | { _tag: 'InvalidPage', page: string }
+  | { _tag: 'SiteUnavailable', context: Exclude<GscdumpContext, { _tag: 'Ready' }> }
+  | { _tag: 'RateLimited' }
+  | { _tag: 'Failed', message: string }
+
+export interface PageIndexingInput {
+  /** The full URL of the page, as Search Console stores it. */
+  url: string
+  /** Defaults to the Site the URL's host selects. */
+  siteId?: string
+}
+
 export interface DateWindow {
   start: string
   end: string
@@ -94,6 +144,8 @@ export type PageStats
     previousDaily: DailyPoint[] | null
     /** The queries that earned the page impressions, most clicks first. */
     queries: QueryRow[]
+    /** `null` when the Site has no Brand terms, or the source cannot read them. */
+    brand: BrandSplit | null
     /** The page in the gscdump.com dashboard. */
     dashboardUrl: string
   }

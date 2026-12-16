@@ -35,9 +35,9 @@ The bundle loads no remote code. It reads only `https://gscdump.com`.
 >
 > You need a gscdump.com account with a connected Site. gscdump syncs Google Search Console data, backfills up to 16 months of available history, and preserves your collected data for MCP, API, and SQL.
 >
-> Open a page on one of your Sites, then select the toolbar button. The panel compares the page's totals with the previous period. Select a metric to see its daily chart. The panel also lists the page's top search queries. Choose the last 7 days, 28 days, or 3 months. The panel follows the tab as you browse, or you can type a path.
+> Open a page on one of your Sites, then select the toolbar button. The panel compares the page's totals with the previous period. Select a metric to see its daily chart. The panel also lists the page's top search queries and marks Brand queries, with their share of clicks. It shows the page's Indexing Evidence too: Google's verdict, coverage state, and last crawl, from saved URL Inspections. Choose the last 7 days, 28 days, or 3 months. The panel follows the tab as you browse, or you can type a path.
 >
-> The extension uses your gscdump.com login and stores no API key. It sends a page's path to gscdump.com only when the tab's host matches one of your Sites.
+> The extension uses your gscdump.com login and stores no API key. It sends a page's path and URL to gscdump.com only when the tab's host matches one of your Sites.
 >
 > Open source: the engine, CLI, and SDK are MIT licensed on GitHub.
 
@@ -54,14 +54,14 @@ The screenshots show **Example data** for a made-up Site, `trailnotes.example`. 
 | Permission | Justification |
 | --- | --- |
 | `sidePanel` | The extension shows its stats in the Chrome side panel. |
-| `tabs` | The panel reads the active tab's address and title. The host selects the user's gscdump Site, and the path selects the page to show. |
+| `tabs` | The panel reads the active tab's address and title. The host selects the user's gscdump Site, and the URL selects the page to show. |
 | Host permission `https://gscdump.com/*` | The panel reads the user's Sites and the page's Search Console data from gscdump.com with the user's gscdump.com login. |
 
 **Remote code:** No, I am not using remote code.
 
 **Data usage**
 
-- Check **Web history**. The panel sends a page's path to gscdump.com when the tab's host matches one of the user's Sites. It sends no other address.
+- Check **Web history**. The panel sends a page's path and URL to gscdump.com when the tab's host matches one of the user's Sites. It sends no other address.
 - Leave the other data types unchecked. The extension collects no other data. It stores no credential: Chrome sends the existing gscdump.com login cookie.
 - Check all three certifications: no sale to third parties, no use unrelated to the single purpose, and no use for credit decisions.
 

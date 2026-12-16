@@ -1,9 +1,9 @@
 import type { PeriodWindows } from './page-stats'
-import type { GscdumpContext, PageStats, PageStatsInput, Period, SiteSummary } from './shared/protocol'
+import type { GscdumpContext, PageIndexing, PageIndexingInput, PageStats, PageStatsInput, Period, SiteSummary } from './shared/protocol'
 import type { RowsRead, SitesRead, StatsSource } from './source'
 import { periodToDateRange } from '@gscdump/sdk/period'
 import { matchSite } from './account'
-import { addDays, dashboardPageUrl, pagePathOf, parseQueryRows, periodWindows, summariseDaily } from './page-stats'
+import { addDays, brandSplit, dashboardPageUrl, pagePathOf, parseQueryRows, periodWindows, summariseDaily } from './page-stats'
 import { PERIODS } from './shared/protocol'
 import { hostOf } from './source'
 
@@ -12,6 +12,8 @@ const SITES_TTL_MS = 5 * 60_000
 /** Page stats come from the same daily record. Revisiting a page reuses the read. */
 const STATS_TTL_MS = 5 * 60_000
 const TOP_QUERIES = 25
+/** The query rows one page read fetches. The Brand split counts them all; the table shows the top ones. */
+const QUERY_ROWS = 250
 
 export interface PageStatsReaderOptions {
   /** The Site to read: a Site ID, a Site URL, or its host. It wins over every other choice. */
@@ -30,6 +32,8 @@ export interface GscdumpReader {
    */
   context: (preferredSiteId?: string | null, pageUrl?: string | null) => Promise<GscdumpContext>
   pageStats: (input: PageStatsInput) => Promise<PageStats>
+  /** The page's saved URL Inspection. Sources without Indexing Evidence answer `Failed`. */
+  pageIndexing: (input: PageIndexingInput) => Promise<PageIndexing>
 }
 
 interface Cached<T> {
@@ -51,6 +55,24 @@ function contextForPage(sites: SiteSummary[], pageUrl: string, preferredSiteId: 
   return pick
     ? { _tag: 'Ready', site: pick, sites: matches, configured: false }
     : { _tag: 'SiteRequired', sites: matches, target: host }
+}
+
+/** The top query rows, and the Brand split over every row the read returned. */
+function queryFields(rows: readonly Record<string, unknown>[], terms: readonly string[]): Pick<Extract<PageStats, { _tag: 'Ok' }>, 'queries' | 'brand'> {
+  const queries = parseQueryRows(rows)
+  return {
+    queries: queries.slice(0, TOP_QUERIES),
+    brand: terms.length ? brandSplit(queries, terms, rows.length < QUERY_ROWS) : null,
+  }
+}
+
+/** The page's URL without its fragment, or `null` when it is not an http(s) URL. */
+function inspectedUrlOf(value: string): string | null {
+  const url = URL.parse(value.trim())
+  if (!url || !/^https?:$/.test(url.protocol))
+    return null
+  url.hash = ''
+  return url.href
 }
 
 export function createPageStatsReader(options: PageStatsReaderOptions, source: StatsSource, now: () => number): GscdumpReader {
@@ -131,7 +153,7 @@ export function createPageStatsReader(options: PageStatsReaderOptions, source: S
     const span = { start: windows.previous?.start ?? windows.current.start, end: windows.current.end }
     const [daily, queries] = await Promise.all([
       source.dailyRows(site.siteId, path, span),
-      source.queryRows(site.siteId, path, windows.current, TOP_QUERIES),
+      source.queryRows(site.siteId, path, windows.current, QUERY_ROWS),
     ])
     const failure = firstFailure(daily, queries)
     if (!failure && daily._tag === 'Ok' && queries._tag === 'Ok') {
@@ -143,7 +165,7 @@ export function createPageStatsReader(options: PageStatsReaderOptions, source: S
         window: windows.current,
         previousWindow: windows.previous,
         ...summariseDaily(daily.rows, windows),
-        queries: parseQueryRows(queries.rows),
+        ...queryFields(queries.rows, site.brandTerms ?? []),
         dashboardUrl: dashboardPageUrl(source.dashboardOrigin, site, path),
       }
     }
@@ -207,5 +229,35 @@ export function createPageStatsReader(options: PageStatsReaderOptions, source: S
     return value
   }
 
-  return { context, pageStats }
+  /**
+   * The page's saved URL Inspection. It sends the URL only to the Site whose
+   * host the URL is on, and it never runs a live inspection.
+   */
+  async function pageIndexing(input: PageIndexingInput): Promise<PageIndexing> {
+    const url = inspectedUrlOf(input.url)
+    if (!url)
+      return { _tag: 'InvalidPage', page: input.url }
+    if (!source.indexingUrl)
+      return { _tag: 'Failed', message: 'This source cannot read Indexing Evidence.' }
+    const resolved = await siteForPage({ page: url, siteId: input.siteId })
+    if (resolved._tag !== 'Ready')
+      return { _tag: 'SiteUnavailable', context: resolved }
+    const host = hostOf(url) ?? url
+    if (resolved.site.host !== host)
+      return { _tag: 'SiteUnavailable', context: { _tag: 'NoSiteForPage', host } }
+    const read = await source.indexingUrl(resolved.site.siteId, url)
+    switch (read._tag) {
+      case 'Ok':
+        return read.row ? { _tag: 'Saved', ...read.row } : { _tag: 'NotSaved', url }
+      case 'RateLimited':
+        return { _tag: 'RateLimited' }
+      case 'Unauthorized':
+        sitesCache = null
+        return { _tag: 'SiteUnavailable', context: read.context }
+      case 'Failed':
+        return { _tag: 'Failed', message: read.message }
+    }
+  }
+
+  return { context, pageStats, pageIndexing }
 }
