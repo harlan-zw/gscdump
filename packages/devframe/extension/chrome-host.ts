@@ -1,5 +1,5 @@
 import type { PanelHost } from '../app/host'
-import type { GscdumpContext, PageLocation, PageStats } from '../src/shared/protocol'
+import type { GscdumpContext, PageIndexing, PageLocation, PageStats } from '../src/shared/protocol'
 import { errorMessage } from '../app/host'
 import { createPageStatsReader } from '../src/reader'
 import { createSessionSource } from '../src/sources/session'
@@ -24,6 +24,8 @@ export function createChromeHost(origin: string): PanelHost {
       .catch((error: unknown): GscdumpContext => ({ _tag: 'Unavailable', message: errorMessage(error) })),
     pageStats: input => reader.pageStats(input)
       .catch((error: unknown): PageStats => ({ _tag: 'Failed', message: errorMessage(error), requestId: null })),
+    pageIndexing: input => reader.pageIndexing(input)
+      .catch((error: unknown): PageIndexing => ({ _tag: 'Failed', message: errorMessage(error) })),
     followPage: (onPage) => {
       // A side panel belongs to a normal window. A panel opened as its own
       // popup window follows the last focused normal window instead.

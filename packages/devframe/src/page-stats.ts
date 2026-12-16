@@ -1,6 +1,7 @@
 // Pure page statistics: date windows, row parsing, and totals. No I/O.
 
-import type { DailyPoint, DateWindow, MetricTotals, QueryRow, SiteSummary } from './shared/protocol'
+import type { BrandSplit, DailyPoint, DateWindow, MetricTotals, QueryRow, SiteSummary } from './shared/protocol'
+import { isBrandQuery } from './shared/brand'
 
 const DAY_MS = 86_400_000
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -139,6 +140,22 @@ export function parseQueryRows(rows: readonly Record<string, unknown>[]): QueryR
       position: row.position == null ? null : num(row.position),
     }))
     .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions)
+}
+
+/**
+ * Split the page's query rows by Brand terms. `complete` is `false` when the
+ * read stopped at its row limit, so the split covers the top rows only.
+ */
+export function brandSplit(queries: readonly QueryRow[], terms: readonly string[], complete: boolean): BrandSplit {
+  const brand = { clicks: 0, impressions: 0, queries: 0 }
+  const nonBrand = { clicks: 0, impressions: 0, queries: 0 }
+  for (const row of queries) {
+    const side = isBrandQuery(row.query, terms) ? brand : nonBrand
+    side.clicks += row.clicks
+    side.impressions += row.impressions
+    side.queries += 1
+  }
+  return { terms: [...terms], brand, nonBrand, complete }
 }
 
 /** The page's view in the gscdump.com dashboard. */

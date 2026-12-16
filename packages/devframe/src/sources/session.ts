@@ -4,10 +4,11 @@
 
 import type { ArchetypeQuery } from '@gscdump/contracts/archetypes'
 import type { BlockedContext, DateWindow, SiteSummary } from '../shared/protocol'
-import type { RowsRead, SitesRead, StatsSource } from '../source'
+import type { IndexingRead, RowsRead, SitesRead, StatsSource } from '../source'
 import { parseRecordReadRefusal } from '@gscdump/contracts'
 import { entityDailyTimeseries, topNBreakdown } from '@gscdump/contracts/archetypes'
 import { z } from 'zod'
+import { parseBrandTerms } from '../shared/brand'
 import { hostOf } from '../source'
 
 export interface SessionSourceOptions {
@@ -23,7 +24,22 @@ const sitesSchema = z.array(z.object({
   hostname: z.string(),
   oldestDateSynced: z.string().nullable().optional(),
   newestDateSynced: z.string().nullable().optional(),
+  brandTerms: z.string().nullable().optional(),
 }).loose())
+
+/** `GET /api/__gsc/sites/:siteId/indexing/urls`: saved URL Inspections. */
+const indexingUrlsSchema = z.object({
+  urls: z.array(z.object({
+    url: z.string(),
+    verdict: z.string().nullable().optional(),
+    coverageState: z.string().nullable().optional(),
+    lastCrawlTime: z.string().nullable().optional(),
+    lastCheckedAt: z.string(),
+    userCanonical: z.string().nullable().optional(),
+    googleCanonical: z.string().nullable().optional(),
+    inspectionResultLink: z.string().nullable().optional(),
+  }).loose()),
+}).loose()
 
 const archetypeResultSchema = z.object({
   rows: z.array(z.record(z.string(), z.unknown())),
@@ -68,6 +84,7 @@ export function createSessionSource(options: SessionSourceOptions = {}): StatsSo
         host: hostOf(site.hostname) ?? site.hostname,
         oldestDate: site.oldestDateSynced ?? null,
         newestDate: site.newestDateSynced ?? null,
+        brandTerms: parseBrandTerms(site.brandTerms),
       })),
     }
   }
@@ -97,8 +114,42 @@ export function createSessionSource(options: SessionSourceOptions = {}): StatsSo
     }
   }
 
+  async function indexingUrl(siteId: string, url: string): Promise<IndexingRead> {
+    // `search` matches a substring, so the exact URL is picked from the rows.
+    const query = new URLSearchParams({ search: url, limit: '20', count: '0' })
+    const response = await send(`/api/__gsc/sites/${encodeURIComponent(siteId)}/indexing/urls?${query}`)
+    if (response instanceof Error)
+      return { _tag: 'Failed', message: `gscdump.com did not answer: ${response.message}` }
+    if (response.status === 401 || response.status === 403)
+      return { _tag: 'Unauthorized', context: signedOut }
+    if (response.status === 429)
+      return { _tag: 'RateLimited' }
+    if (!response.ok)
+      return { _tag: 'Failed', message: `gscdump.com answered ${response.status}.` }
+    const parsed = indexingUrlsSchema.safeParse(await response.json().catch(() => null))
+    if (!parsed.success)
+      return { _tag: 'Failed', message: 'gscdump.com returned Indexing Evidence this version cannot read.' }
+    const row = parsed.data.urls.find(item => item.url === url)
+    return {
+      _tag: 'Ok',
+      row: row
+        ? {
+            url: row.url,
+            verdict: row.verdict ?? null,
+            coverageState: row.coverageState ?? null,
+            lastCrawlTime: row.lastCrawlTime ?? null,
+            lastCheckedAt: row.lastCheckedAt,
+            userCanonical: row.userCanonical ?? null,
+            googleCanonical: row.googleCanonical ?? null,
+            inspectionResultLink: row.inspectionResultLink ?? null,
+          }
+        : null,
+    }
+  }
+
   return {
     sites,
+    indexingUrl,
     dailyRows: (siteId, path, window: DateWindow) =>
       archetype(siteId, entityDailyTimeseries(siteId, window, { dimension: 'page', value: path })),
     queryRows: (siteId, path, window: DateWindow, limit) =>

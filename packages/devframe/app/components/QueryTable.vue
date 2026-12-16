@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { QueryRow } from '../../src/shared/protocol'
+import { isBrandQuery } from '../../src/shared/brand'
 import { formatMetric } from '../format'
 
-const { queries } = defineProps<{ queries: QueryRow[] }>()
+const { queries, brandTerms = [] } = defineProps<{ queries: QueryRow[], brandTerms?: string[] }>()
 </script>
 
 <template>
@@ -30,7 +31,7 @@ const { queries } = defineProps<{ queries: QueryRow[] }>()
       <tbody>
         <tr v-for="row in queries" :key="row.query">
           <th scope="row" class="query" :title="row.query">
-            {{ row.query }}
+            <span v-if="brandTerms.length && isBrandQuery(row.query, brandTerms)" class="tag">Brand</span>{{ row.query }}
           </th>
           <td class="tabular">
             {{ formatMetric(row.clicks, 'clicks') }}
@@ -111,6 +112,16 @@ th.query {
 
 thead th.query {
   font-weight: 500;
+}
+
+.tag {
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 tbody tr:last-child th,

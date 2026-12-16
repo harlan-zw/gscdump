@@ -19,6 +19,24 @@ export type RowsRead
     | { _tag: 'Unauthorized', context: BlockedContext }
     | { _tag: 'Failed', message: string, requestId: string | null }
 
+/** One saved URL Inspection, as the dashboard's indexing route returns it. */
+export interface IndexingRow {
+  url: string
+  verdict: string | null
+  coverageState: string | null
+  lastCrawlTime: string | null
+  lastCheckedAt: string
+  userCanonical: string | null
+  googleCanonical: string | null
+  inspectionResultLink: string | null
+}
+
+export type IndexingRead
+  = | { _tag: 'Ok', row: IndexingRow | null }
+    | { _tag: 'RateLimited' }
+    | { _tag: 'Unauthorized', context: BlockedContext }
+    | { _tag: 'Failed', message: string }
+
 export interface StatsSource {
   /** The credential holder's Sites. */
   sites: () => Promise<SitesRead>
@@ -26,6 +44,11 @@ export interface StatsSource {
   dailyRows: (siteId: string, path: string, window: DateWindow) => Promise<RowsRead>
   /** One page's queries in `window`, most clicks first. */
   queryRows: (siteId: string, path: string, window: DateWindow, limit: number) => Promise<RowsRead>
+  /**
+   * The saved URL Inspection for one exact URL. Absent when the source has no
+   * route for it: the public v1 API does not serve Indexing Evidence to users.
+   */
+  indexingUrl?: (siteId: string, url: string) => Promise<IndexingRead>
   /** The gscdump.com origin whose dashboard shows these Sites. */
   dashboardOrigin: string
 }
