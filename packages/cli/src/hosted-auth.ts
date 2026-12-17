@@ -3,6 +3,9 @@ import { z } from 'zod'
 import { userStopError } from './stop'
 
 const ORIGIN = 'https://gscdump.com'
+// The longest approval window gscdump.com grants. A full Google sign-in with
+// 2FA in the browser takes longer than the 10 minutes older hosts grant.
+const MAX_LOGIN_WINDOW_SECONDS = 1800
 const MAX_TRANSIENT_POLL_FAILURES = 5
 const BASE_POLL_INTERVAL_MS = 2000
 const MAX_POLL_BACKOFF_MS = 8000
@@ -77,24 +80,26 @@ async function requestJson(request: typeof fetch, route: string, init: RequestIn
  */
 export async function loginWithHostedSession(deps: {
   request: typeof fetch
-  authorize: (url: string) => Promise<void>
+  authorize: (url: string, expiresInSeconds: number) => Promise<void>
   wait: (milliseconds: number) => Promise<void>
   now: () => number
   userAgent?: string
 }): Promise<string> {
   // `mode=cloud` is a wire constant. gscdump.com releases before the Hosted
   // rename need it to issue a session code; newer releases ignore it.
+  // `expiresIn` requests the 30-minute approval window. Hosts before the
+  // window parameter ignore it and grant 10 minutes; both values parse below.
   const init = z.object({
     code: z.string().regex(/^S-[A-F0-9]{20}$/),
-    expiresIn: z.number().int().positive().max(600),
-  }).parse(await requestJson(deps.request, 'init?mode=cloud', { method: 'POST' }))
+    expiresIn: z.number().int().positive().max(MAX_LOGIN_WINDOW_SECONDS),
+  }).parse(await requestJson(deps.request, `init?mode=cloud&expiresIn=${MAX_LOGIN_WINDOW_SECONDS}`, { method: 'POST' }))
   const deadline = deps.now() + init.expiresIn * 1000
   const pollParams = new URLSearchParams({ code: init.code })
   if (deps.userAgent?.trim())
     pollParams.set('userAgent', deps.userAgent.trim())
   const pollRoute = `poll?${pollParams.toString()}`
   // Ignore response URLs. Only the fixed origin opens in a browser.
-  await deps.authorize(`${ORIGIN}/app/cli/auth?code=${init.code}`)
+  await deps.authorize(`${ORIGIN}/app/cli/auth?code=${init.code}`, init.expiresIn)
   let transientFailures = 0
   while (deps.now() < deadline) {
     let payload: unknown
