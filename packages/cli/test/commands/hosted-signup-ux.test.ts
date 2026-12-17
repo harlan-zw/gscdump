@@ -59,7 +59,7 @@ describe('hosted CLI signup & Site setup UX', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
       const url = new URL(input instanceof Request ? input.url : input)
       if (url.pathname === '/api/cli/auth/init')
-        return Response.json({ code: CODE, expiresIn: 600 })
+        return Response.json({ code: CODE, expiresIn: 1800 })
       if (url.pathname === '/api/cli/auth/poll') {
         expect(url.searchParams.get('userAgent')).toContain('gscdump-cli/')
         return Response.json({ status: 'complete', sessionId: SESSION })
@@ -77,6 +77,7 @@ describe('hosted CLI signup & Site setup UX', () => {
 
     await expect(run(['auth', 'login', '--mode', 'hosted', '--no-browser', '--json'])).resolves.toBe(0)
     expect(stderr).toContain(`https://gscdump.com/app/cli/auth?code=${CODE}`)
+    expect(stderr).toContain('Approve within 30 minutes.')
     expect(stderr).toContain('Waiting for browser approval')
     const json = JSON.parse(stdout.join('\n'))
     expect(json).toMatchObject({

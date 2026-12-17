@@ -7,14 +7,25 @@ describe('hosted login', () => {
   it('links Hosted mode in the browser without receiving Google tokens or an API key', async () => {
     const sessionId = 'a'.repeat(64)
     const request = vi.fn()
-      .mockResolvedValueOnce(response({ code: `S-${'A'.repeat(20)}`, expiresIn: 600, authUrl: 'https://evil.example/' }))
+      .mockResolvedValueOnce(response({ code: `S-${'A'.repeat(20)}`, expiresIn: 1800, authUrl: 'https://evil.example/' }))
       .mockResolvedValueOnce(response({ status: 'pending' }))
       .mockResolvedValueOnce(response({ status: 'complete', sessionId }))
     const authorize = vi.fn()
     await expect(loginWithHostedSession({ request, authorize, wait: async () => {}, now: () => 0 })).resolves.toBe(sessionId)
-    expect(authorize).toHaveBeenCalledWith(`https://gscdump.com/app/cli/auth?code=S-${'A'.repeat(20)}`)
+    expect(authorize).toHaveBeenCalledWith(`https://gscdump.com/app/cli/auth?code=S-${'A'.repeat(20)}`, 1800)
+    expect(new URL(request.mock.calls[0]![0] as string).searchParams.get('expiresIn')).toBe('1800')
     expect(request.mock.calls.map(([url]) => new URL(url).origin)).toEqual(Array.from({ length: 3 }).fill('https://gscdump.com'))
     expect(request.mock.calls.map(([url]) => new URL(url).pathname)).not.toContain('/api/cli/auth/refresh')
+  })
+
+  it('accepts the 10-minute window a host without the window parameter grants', async () => {
+    const sessionId = 'f'.repeat(64)
+    const request = vi.fn()
+      .mockResolvedValueOnce(response({ code: `S-${'F'.repeat(20)}`, expiresIn: 600 }))
+      .mockResolvedValueOnce(response({ status: 'complete', sessionId }))
+    const authorize = vi.fn()
+    await expect(loginWithHostedSession({ request, authorize, wait: async () => {}, now: () => 0 })).resolves.toBe(sessionId)
+    expect(authorize).toHaveBeenCalledWith(`https://gscdump.com/app/cli/auth?code=S-${'F'.repeat(20)}`, 600)
   })
 
   it('rejects a Google token response from an old host', async () => {

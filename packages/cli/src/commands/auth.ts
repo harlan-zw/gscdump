@@ -119,8 +119,8 @@ export async function loginHosted(args: Record<string, unknown>): Promise<{ site
       now: Date.now,
       wait: waitForPoll,
       userAgent: cliSessionUserAgent(),
-      authorize: async (url) => {
-        const prompt = `Open this URL to link the CLI to gscdump.com:\n${url}\nWaiting for browser approval...`
+      authorize: async (url, expiresInSeconds) => {
+        const prompt = `Open this URL to link the CLI to gscdump.com:\n${url}\nApprove within ${Math.round(expiresInSeconds / 60)} minutes. Waiting for browser approval...`
         if (json)
           console.error(prompt)
         else

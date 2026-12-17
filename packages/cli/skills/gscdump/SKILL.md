@@ -77,6 +77,9 @@ gscdump sites --json
 gscdump query --site example.com -d page -f json
 ```
 
+Hosted login prints its approval window and waits up to 30 minutes.
+Approve within that window. A late approval stops the CLI with `Authorization expired`.
+
 Hosted mode can run these commands: `sites`, `sites available`, `sites connect`, `sites coverage`, `fleet`, `annotations list|create|update|delete`, `query`, `sql`, `report`,
 `analyze` (`device-gap`, `position-distribution`, `ctr-curve`, `dark-traffic`, `content-velocity`, `keyword-breadth`),
 `sitemaps current`, `sitemaps history`, `sitemaps membership`, `sitemaps lastmod`, `sitemaps export`, `sitemaps inspect`, `sitemaps visibility`,
