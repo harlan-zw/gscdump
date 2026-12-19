@@ -1,6 +1,6 @@
 # gscdump
 
-Ask Claude to compare your Google Search Console clicks this quarter with the same quarter last year. See which queries and pages gained or lost clicks. Check whether Google indexed a URL. Answers include the rows and dates behind them.
+Ask your agent to compare your Google Search Console clicks this quarter with the same quarter last year. See which queries and pages gained or lost clicks. Check whether Google indexed a URL. Answers include the rows and dates behind them.
 
 Connect your Sites with one Google sign-in. gscdump backfills up to 16 months of available history. It keeps each day it syncs past Google's 16-month window.
 
@@ -17,6 +17,8 @@ For weekly SEO reporting, ask Claude for a weekly Site check. It compares the la
 [Open the full-size Claude report](https://gscdump.com/mcp-captures/claude-answer.webp) · [See the weekly example](https://gscdump.com/mcp/claude)
 
 ## Connect
+
+In GitHub Copilot, install gscdump from the plugin catalog. Connect the gscdump MCP server when prompted, then approve the Sites Copilot can read.
 
 In Claude, open the plugin's **Connectors** tab and select **Connect** for gscdump. Sign in with Google and allow read-only Search Console access for your Google account. In gscdump, connect a Site if needed, then approve the Sites Claude can read. [Claude setup guide](https://gscdump.com/mcp/claude)
 
@@ -40,6 +42,8 @@ claude plugin install gscdump@gscdump
 ```
 
 Open Claude Code and run `/mcp`. Select the gscdump server and follow the sign-in steps in your browser. Approve the Sites Claude can read, then return to Claude Code.
+
+The plugin exposes the `gscdump-mcp` and `weekly-site-check` skills in supported agents. Both skills use the same hosted MCP server declaration.
 
 Open source: the engine, CLI, and SDK are MIT licensed on GitHub.
 
