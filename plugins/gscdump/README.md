@@ -34,7 +34,7 @@ By default, gscdump tools read Search Console and Bing Webmaster Tools data stor
 
 ## Install in GitHub Copilot
 
-Install **gscdump** from the GitHub Copilot plugin catalog. The plugin loads the `gscdump-mcp` and `weekly-site-check` skills and connects the hosted MCP server from [`.mcp.json`](./.mcp.json).
+The plugin is packaged at the repository path `plugins/gscdump` with the Agent Plugins 1.0 `plugin.json`, root `mcp.json`, and the `gscdump-mcp` and `weekly-site-check` skills. It is not yet listed in the GitHub Copilot app's built-in marketplace. Until the public Awesome Copilot listing is approved, connect directly to the hosted MCP server at `https://gscdump.com/mcp`.
 
 ## Install from GitHub in Claude Code
 

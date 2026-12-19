@@ -43,12 +43,13 @@ gscdump.com runs the sync and keeps the data it collects past [Google's 16-month
 In Local mode, `gscdump sync` saves rows to a Parquet Store on your disk. If you keep the Store, you can query those rows after they leave Google's window.
 Google's [API quotas](https://gscdump.com/learn-google-search-console/api/rate-limits?ref=gh) and [row limits](https://gscdump.com/learn-google-search-console/limits/export-row-limits?ref=gh) still apply when collecting data.
 
-## Use with Claude or ChatGPT
+## Use with agents and MCP
 
 Add gscdump from your agent's directory, then connect a Site. Once gscdump syncs its data, your agent can query it.
 
 - **Claude:** [gscdump in the Claude directory](https://claude.ai/directory/gscdump)
 - **ChatGPT:** [gscdump in the ChatGPT directory](https://chatgpt.com/plugins/plugin_asdk_app_6ac71bf470188191a736feaa2f0c8c6c)
+- **GitHub Copilot app:** the plugin is packaged for Agent Plugins 1.0 discovery, but is not yet listed in the built-in marketplace. Until listing is approved, connect directly to `https://gscdump.com/mcp`.
 - **Other MCP clients:** connect to `https://gscdump.com/mcp`.
 
 For developers, the CLI runs its own MCP server.

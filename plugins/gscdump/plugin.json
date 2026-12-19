@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "gscdump",
+  "version": "0.2.2",
+  "description": "Google Search Console data for agents. Unofficial: gscdump is not affiliated with Google. Start free. Open-source engine (MIT).",
+  "author": {
+    "name": "Harlan Wilton",
+    "url": "https://gscdump.com"
+  },
+  "homepage": "https://gscdump.com/mcp/claude",
+  "repository": "https://github.com/harlan-zw/gscdump",
+  "license": "MIT",
+  "keywords": [
+    "google-search-console",
+    "seo-reporting",
+    "click-loss",
+    "url-inspection",
+    "indexing",
+    "ctr"
+  ]
+}
