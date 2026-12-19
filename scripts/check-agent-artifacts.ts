@@ -33,10 +33,18 @@ async function checkRelativePath(reference: unknown, label: string): Promise<str
 async function checkCopilotPlugin(): Promise<void> {
   const claudeManifest = await readJson(path.join(pluginRoot, '.claude-plugin/plugin.json'))
   const copilotManifest = await readJson(path.join(pluginRoot, '.github/plugin/plugin.json'))
-  const metadata = ['name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords'] as const
+  const agentPluginManifest = await readJson(path.join(pluginRoot, 'plugin.json'))
+  const legacyMetadata = ['name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords'] as const
+  const sharedMetadata = ['name', 'version', 'author', 'repository', 'license', 'keywords'] as const
 
-  for (const field of metadata)
+  for (const field of legacyMetadata)
     assert.deepEqual(copilotManifest[field], claudeManifest[field], `Copilot ${field} metadata must match Claude metadata.`)
+  for (const field of sharedMetadata)
+    assert.deepEqual(agentPluginManifest[field], claudeManifest[field], `Agent Plugins ${field} metadata must match Claude metadata.`)
+
+  assert.equal(agentPluginManifest.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json')
+  assert.equal(typeof agentPluginManifest.description, 'string')
+  assert.equal(agentPluginManifest.homepage, 'https://gscdump.com/mcp')
 
   const skills = copilotManifest.skills
   assert(Array.isArray(skills), 'Copilot skills must be an array of relative paths.')
@@ -59,6 +67,15 @@ async function checkCopilotPlugin(): Promise<void> {
   assert(gscdumpServer && typeof gscdumpServer === 'object' && !Array.isArray(gscdumpServer), 'MCP config must define gscdump.')
   assert.equal((gscdumpServer as Record<string, unknown>).type, 'http')
   assert.equal((gscdumpServer as Record<string, unknown>).url, 'https://gscdump.com/mcp')
+
+  const agentMcpConfig = await readJson(path.join(pluginRoot, 'mcp.json'))
+  assert.equal(agentMcpConfig.$schema, 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json')
+  const agentServers = agentMcpConfig.mcpServers
+  assert(agentServers && typeof agentServers === 'object' && !Array.isArray(agentServers), 'Agent Plugins MCP config must define mcpServers.')
+  assert.deepEqual((agentServers as Record<string, unknown>).gscdump, {
+    type: 'streamable-http',
+    url: 'https://gscdump.com/mcp',
+  })
 
   const readme = await readFile(path.join(pluginRoot, 'README.md'), 'utf8')
   assert.match(readme, /GitHub Copilot/, 'Plugin README must document GitHub Copilot installation.')
