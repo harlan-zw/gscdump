@@ -1,0 +1,24 @@
+{
+  "name": "gscdump",
+  "version": "0.2.1",
+  "description": "Google Search Console data for agents. Query owned Sites through the hosted gscdump MCP server.",
+  "author": {
+    "name": "Harlan Wilton",
+    "url": "https://gscdump.com"
+  },
+  "homepage": "https://gscdump.com/mcp",
+  "repository": "https://github.com/harlan-zw/gscdump",
+  "license": "MIT",
+  "keywords": [
+    "google-search-console",
+    "seo",
+    "mcp",
+    "analytics",
+    "indexing"
+  ],
+  "skills": [
+    "skills/gscdump-mcp",
+    "skills/weekly-site-check"
+  ],
+  "mcpServers": ".mcp.json"
+}

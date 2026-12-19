@@ -1,6 +1,6 @@
 # gscdump
 
-Ask Claude to compare your Google Search Console clicks this quarter with the same quarter last year. See which queries and pages gained or lost clicks. Check whether Google indexed a URL. Answers include the rows and dates behind them.
+Ask your coding agent to compare your Google Search Console clicks this quarter with the same quarter last year. See which queries and pages gained or lost clicks. Check whether Google indexed a URL. Answers include the rows and dates behind them.
 
 Connect your Sites with one Google sign-in. gscdump backfills up to 16 months of available history. It keeps each day it syncs past Google's 16-month window.
 
@@ -10,7 +10,7 @@ Connect your Sites with one Google sign-in. gscdump backfills up to 16 months of
 - Which queries sit at positions 4 to 20 with high impressions?
 - Is my home page indexed by Google? Show the verdict and the date.
 
-For weekly SEO reporting, ask Claude for a weekly Site check. It compares the latest seven days with the seven before. In Claude Code or Cowork, run `/gscdump:weekly-site-check`.
+For weekly SEO reporting, ask your agent for a weekly Site check. It compares the latest seven days with the seven before. In Claude Code or Cowork, run `/gscdump:weekly-site-check`.
 
 ![Claude shows the top five Search Console queries for nuxtseo.com from 31 August to 27 September 2026.](./assets/claude-search-console-report.webp)
 
@@ -18,7 +18,7 @@ For weekly SEO reporting, ask Claude for a weekly Site check. It compares the la
 
 ## Connect
 
-In Claude, open the plugin's **Connectors** tab and select **Connect** for gscdump. Sign in with Google and allow read-only Search Console access for your Google account. In gscdump, connect a Site if needed, then approve the Sites Claude can read. [Claude setup guide](https://gscdump.com/mcp/claude)
+In Claude, open the plugin's **Connectors** tab and select **Connect** for gscdump. Sign in with Google and allow read-only Search Console access for your Google account. In gscdump, connect a Site if needed, then approve the Sites your agent can read. [Claude setup guide](https://gscdump.com/mcp/claude)
 
 Google Search Console access is read-only. A live URL Inspection counts toward your allowance.
 
@@ -40,6 +40,12 @@ claude plugin install gscdump@gscdump
 ```
 
 Open Claude Code and run `/mcp`. Select the gscdump server and follow the sign-in steps in your browser. Approve the Sites Claude can read, then return to Claude Code.
+
+## Install in GitHub Copilot
+
+After the official catalog lists gscdump, open the Copilot plugin catalog, find **gscdump**, and select **Install**. Then start an MCP sign-in from Copilot and approve the Sites it can read.
+
+Until the official listing is available, install the plugin from the [gscdump repository](https://github.com/harlan-zw/gscdump/tree/main/plugins/gscdump).
 
 Open source: the engine, CLI, and SDK are MIT licensed on GitHub.
 
