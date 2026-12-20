@@ -27,5 +27,5 @@ export const REPORTS: readonly DefinedReport<ReportParams>[] = [
 
 export const defaultReportRegistry = createReportRegistry({
   reports: REPORTS,
-  version: '1',
+  version: '2',
 })

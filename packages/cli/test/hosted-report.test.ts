@@ -32,6 +32,22 @@ describe('hosted report text', () => {
     }],
   } as unknown as RunReportV1Data
 
+  it('flags partial page counts even if every step ran and all returned pages fit', () => {
+    const { lines } = formatHostedReport('opportunities', {
+      ...report,
+      meta: { ...report.meta, degraded: false },
+      sections: [{
+        id: 'opportunity-pages',
+        title: 'Pages by distinct queries',
+        coverage: 'partial',
+        summary: {},
+        findings: [{ entity: { kind: 'page', value: '/docs' }, metrics: { queryCount: 3 } }],
+      }],
+    })
+    expect(lines).toContain('Pages by distinct queries (partial)')
+    expect(lines).toContain('/docs: queryCount=3')
+  })
+
   it('prints each response field on its own line without terminal control sequences', () => {
     const { lines, warnings } = formatHostedReport('movers', report)
     for (const line of [...lines, ...warnings])

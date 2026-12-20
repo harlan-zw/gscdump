@@ -45,7 +45,8 @@ export function formatHostedReport(reportId: string, result: Pick<RunReportV1Dat
     lines.push(`vs ${cleanText(result.window.comparison.start)} to ${cleanText(result.window.comparison.end)}`)
   const warnings: string[] = []
   for (const section of result.sections) {
-    lines.push('', `${cleanText(section.title)}${section.dataUnavailable ? ' (unavailable)' : ''}`)
+    const status = section.dataUnavailable ? ' (unavailable)' : section.coverage === 'partial' ? ' (partial)' : ''
+    lines.push('', `${cleanText(section.title)}${status}`)
     if (section.id === 'site-change' && section.summary.magnitudeLabel)
       lines.push(cleanText(section.summary.magnitudeLabel))
     for (const finding of section.findings) {
