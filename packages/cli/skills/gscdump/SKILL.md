@@ -404,6 +404,34 @@ gscdump query --site example.com --type web --start 2026-08-01 --end 2026-08-28 
 Keep exact verified pairs once. Preserve query case and trailing slashes. Flag limited lists.
 Show dates, observed counts, an example and one question per page. Confirm shared code before suggesting one change across pages.
 
+### Follow an existing Nuxt SEO Pro Action
+
+For prioritisation or follow-up, use Pro only when the task includes it and `nuxtseo-cli` already has access.
+Otherwise continue with gscdump alone. Skip installation and login. Keep the baseline private.
+
+1. Follow `nuxtseo-cli` in read-only mode. Confirm the intended Team with `nuxtseo whoami --json`.
+   In `nuxtseo sites list --json`, require one Site with the exact registered host and `searchConsole.status` of `connected`.
+   Use its Pro Site ID. Never substitute a gscdump ID or match a Local property spanning hosts.
+2. If you have an Action ID, go straight to step 3.
+   Otherwise check `nuxtseo actions list --help --json` for `--scope`.
+   If absent, explain that this CLI cannot list all open Actions. Skip discovery.
+   Run `nuxtseo actions list --site <pro-site-id> --scope open --all --json`.
+   Read each JSON line. Require `data.scope` to be `open` and complete paging. Include advisory and claimed Actions.
+   Check each candidate's `evidence.freshness`.
+3. Check each candidate with `nuxtseo actions show <action-id> --site <pro-site-id> --json`.
+   Check the evidence groups' source dates, even for a known ID.
+   Confirm the same finding, exact host, stored path and relevant query in the subject and evidence groups.
+   Keep the path case and trailing slash. Never infer a match from the page alone.
+
+For a unique match, return the Pro Site ID, Action ID, status and verifier for that finding.
+Keep Pro's order. Recheck the same ID later. Match any Receipt by Action ID in `nuxtseo status --site <pro-site-id> --json`.
+A claim or a missing row cannot verify an outcome. Report the measured change separately from verification.
+Never claim, dismiss or annotate during this lookup.
+
+If access fails or details are missing, stale or ambiguous, report the match as unconfirmed.
+Never replace a supplied ID or treat incomplete results as an empty list.
+Use the private baseline below for standalone tracking or an explicit request for an export or comparison.
+
 ### Save a baseline and check an edit
 
 On a baseline request, use the requested complete Web weeks before the change.

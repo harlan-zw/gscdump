@@ -49,6 +49,21 @@ For a page shortlist, use this read-only workflow instead of paging through all 
 Stored Page metrics cover a pathname on the registered host. Even a full URL in a response can represent combined variants.
 Stop on unverified historical host scope or if the comparison requires separate schemes or query strings.
 
+### Follow an existing Nuxt SEO Pro Action
+
+Only if the task includes Pro, use evidence already available from the separate `nuxtseo-cli` skill.
+Otherwise continue with gscdump alone. Never send the baseline to Pro or require another connection.
+For a known Action ID, use its current details. Otherwise check the complete open list, including advisory and claimed Actions.
+Require one connected Site in the intended Team with the exact registered host. Site IDs differ between products.
+Check Pro's freshness verdict and source dates. Require a unique match on finding, exact stored path and relevant query.
+Keep case and trailing slashes. A page match alone is insufficient.
+
+Keep Pro's order. Return its Site ID, Action ID, status and verifier for follow-up.
+Only report a Receipt for the same Action ID. Separate observed traffic changes from verification.
+Never claim, dismiss or annotate during this lookup.
+If details are missing, stale or ambiguous, report the match as unconfirmed. Never replace a supplied ID.
+Use the private baseline below for standalone tracking or an explicit request for an export or comparison.
+
 ### Save a baseline and check an edit
 
 On a baseline request, use the requested complete Web weeks before the change.
