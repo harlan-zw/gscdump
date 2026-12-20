@@ -430,22 +430,32 @@ gscdump analyze striking-distance --site example.com --json
 ### Trace lost clicks to one page and its queries
 
 Use this for Web content decay. If the user names a page, skip discovery.
-Otherwise run `gscdump report risks --site example.com --period 28d --vs prev-period --json` for the resolved Site.
+For discovery, use only adjacent equal windows. For other comparisons, ask for a page and keep both requested windows.
+Run `gscdump report risks --site example.com --period 28d --vs prev-period --json` for the resolved Site.
 For explicit dates, use `--start` and `--end` instead of `--period 28d`.
-Check both windows. Use only a full, available `decay` Section. Flag truncation.
+Stop if either returned window differs. Use only a full, available `decay` Section. Flag truncation.
 Choose the returned page with the most lost clicks. If none qualifies, stop and state the filters.
 
 Keep the same Site and both requested windows, or use the Report dates.
 For an undated page, compare the latest complete 28 days with the previous 28 days.
-For each window, substitute the page and dates in both commands.
+In Hosted mode, check both windows even when the user supplies a page. Substitute the Site and all four dates.
 
 ```sh
-gscdump query --site example.com --type web --page /blog/post --start 2026-08-01 --end 2026-08-28 -d date,page -f json
+gscdump sites coverage --site example.com --type web --start 2026-08-01 --end 2026-08-28 --prev-start 2026-07-04 --prev-end 2026-07-31 --json
+```
+
+Require matching dates and both `current.complete` and `comparison.complete` before comparing Hosted rows.
+For each window, substitute the page and dates in both commands below.
+Set the daily limit to at least the inclusive day count, even for longer periods.
+
+```sh
+gscdump query --site example.com --type web --page /blog/post --start 2026-08-01 --end 2026-08-28 -d date,page --limit 28 -f json
 gscdump query --site example.com --type web --page /blog/post --start 2026-08-01 --end 2026-08-28 -d page,query --limit 100 -f json
 ```
 
-Check `meta.source`, exact page, dates and coverage before comparing.
-Stop if coverage is unknown, the page is missing, or sources differ.
+Require successful reads from the same source. Check `meta.source` on all four results.
+In Local mode require `local` Store reads. Stop on live fallback. In Hosted mode require `hosted`.
+Stop for unknown coverage, missing page observations, or mismatched URLs or dates.
 Sum page clicks from the daily page rows. Show both totals, dates and change.
 Match queries present in both windows. Show up to three losses with both counts.
 Missing query rows are unknown. Query rows can omit clicks. Avoid causal claims.
