@@ -446,17 +446,17 @@ gscdump sites coverage --site example.com --type web --start 2026-08-01 --end 20
 
 Require matching dates and both `current.complete` and `comparison.complete` before comparing Hosted rows.
 For each window, substitute the page and dates in both commands below.
-Set the daily limit to at least the inclusive day count, even for longer periods.
+Use an exact page filter. Group by page so the CLI returns one total for the whole window.
 
 ```sh
-gscdump query --site example.com --type web --page /blog/post --start 2026-08-01 --end 2026-08-28 -d date,page --limit 28 -f json
+gscdump query --site example.com --type web --page /blog/post --start 2026-08-01 --end 2026-08-28 -d page --limit 1 -f json
 gscdump query --site example.com --type web --page /blog/post --start 2026-08-01 --end 2026-08-28 -d page,query --limit 100 -f json
 ```
 
 Require successful reads from the same source. Check `meta.source` on all four results.
 In Local mode require `local` Store reads. Stop on live fallback. In Hosted mode require `hosted`.
 Stop for unknown coverage, missing page observations, or mismatched URLs or dates.
-Sum page clicks from the daily page rows. Show both totals, dates and change.
+Use clicks from each page row. Show both counts, dates and change. For JSON requests return the original outputs.
 Match queries present in both windows. Show up to three losses with both counts.
 Missing query rows are unknown. Query rows can omit clicks. Avoid causal claims.
 
