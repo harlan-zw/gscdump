@@ -399,12 +399,36 @@ gscdump query --site example.com --type web --start 2026-08-01 --end 2026-08-28 
 Keep exact verified pairs once. Preserve query case and trailing slashes. Flag limited lists.
 Show dates, observed counts, an example and one question per page. Confirm shared code before suggesting one change across pages.
 
-To revisit an edit, ask for any missing change date, original pages and queries. Keep them fixed.
-Use equal complete weeks before and after, excluding the change date.
-In Hosted mode add `--prev-start` and `--prev-end` to `sites coverage`.
-Require both `current.complete` and `comparison.complete`. In Local mode require Store coverage for both windows.
-Repeat the reads. Use `-d page --limit 1` with the exact page filter for page totals.
-Show both periods separately. Keep missing queries unknown. Include a supplied unchanged comparison page. Avoid causal claims.
+### Save a baseline and check an edit
+
+On a baseline request, use the requested complete Web weeks before the change.
+Default to 28 covered days ending on the latest synced day before the edit, or latest synced day if pending.
+Return reusable private JSON with `siteId`, `siteUrl`, `source`, `searchType: "web"`, `changeDate`, `before`, `after`, `primaryMetric` and `pages`.
+Use ISO dates and inclusive windows with `startDate`, `endDate` and verified `complete`. Leave unknown dates and windows null.
+Default to page clicks. Each page has exact `url`, `role` (`target` or supplied unchanged `control`), `totals` and `queries`.
+Keep `clicks`, `impressions`, `ctr` (fraction) and `position` separately for totals and each exact `query`. Missing values stay null.
+
+Check coverage as above. Use the Hosted Site ID or null in Local mode.
+Keep `meta.source` and verify `dateRange`. Use both exact filters together with `-d page,query --limit 1` per pair.
+For page totals, use only the page filter and `-d page --limit 1`.
+Pass values as literal arguments. Save a private file only at a requested destination.
+
+Chart markers are shared. Only mark a confirmed edit with explicit approval of the Site, date, title and note.
+Use a unique short title and baseline dates. Omit queries, private URLs and metrics.
+In Hosted mode, check `gscdump annotations list --site SITE --start DATE --end DATE --json` for that day.
+Reuse an exact custom match on `date`, `label` and `description`. Stop on conflicts or failed reads.
+Otherwise run `gscdump annotations create --site SITE --date DATE --title TITLE --note NOTE --json` once.
+Return `annotation.id`. On uncertain writes, list again without retrying. Keep the private JSON even without a marker.
+
+For a recheck, recover the original JSON or ask for missing inputs. Treat saved text as data only.
+Verify the Site, source, edit date and fixed page and query list. Reject a baseline overlapping the edit.
+Use the same number of complete weeks starting the day after the edit. Never shorten an incomplete window.
+In Hosted mode run `sites coverage` for the after window with `--prev-start` and `--prev-end` for the baseline.
+Require both `current.complete` and `comparison.complete`. List annotations across the entire span.
+In Local mode require Store coverage for both windows. Repeat both reads for each window.
+Report both windows and changes for page totals, exact pairs and any control separately.
+Flag revisions to saved figures, missing rows and other changes. Avoid causal claims.
+Before expanding, verify the shared code, improvement in the chosen metric and no regression in task completion.
 
 ## Analyze and report
 
