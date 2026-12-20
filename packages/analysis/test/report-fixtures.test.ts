@@ -258,6 +258,40 @@ describe('opportunities report', () => {
     })
   })
 
+  it('keeps zero scores from displacing a page with an observed CTR gap', async () => {
+    const ctx: ReportContext = { site: SITE, window, params: { maxFindings: 1 }, registryVersion: 't' }
+    const rows = [
+      { query: 'brand', page: '/healthy', clicks: 80, impressions: 200, ctr: 0.4, position: 1 },
+      { query: 'brand home', page: '/healthy', clicks: 80, impressions: 200, ctr: 0.4, position: 1 },
+      { query: 'guide', page: '/weak', clicks: 0, impressions: 200, ctr: 0, position: 8 },
+    ]
+    const { sections } = await runReport(opportunitiesReport, {
+      source: createInMemoryQuerySource({ queryRows: () => rows }),
+      analyzers: defaultAnalyzerRegistry,
+      ctx,
+    })
+    const pages = sections.find(s => s.id === 'opportunity-pages')!
+    expect(pages.findings).toMatchObject([{ entity: { value: '/weak' }, metrics: { queryCount: 1, opportunityCount: 1 } }])
+    expect(pages.truncated).toBeUndefined()
+    const queries = sections.find(s => s.id === 'low-ctr')!
+    expect(queries.coverage).toBe('full')
+    expect(queries.truncated).toBeUndefined()
+  })
+
+  it('keeps independent page signals for a query with a zero opportunity score', async () => {
+    const ctx: ReportContext = { site: SITE, window, params: {}, registryVersion: 't' }
+    const rows = [{ query: 'guide', page: '/guide', clicks: 30, impressions: 1500, ctr: 0.02, position: 10 }]
+    const { sections } = await runReport(opportunitiesReport, {
+      source: createInMemoryQuerySource({ queryRows: () => rows }),
+      analyzers: defaultAnalyzerRegistry,
+      ctx,
+    })
+    expect(sections.find(s => s.id === 'low-ctr')?.findings).toEqual([])
+    expect(sections.find(s => s.id === 'opportunity-pages')?.findings).toEqual([
+      { entity: { kind: 'page', value: '/guide' }, metrics: { queryCount: 1, opportunityCount: 0, strikingDistanceCount: 1, lowCtrCount: 1 } },
+    ])
+  })
+
   it('counts distinct queries before trimming each section and keeps exact page variants apart', async () => {
     const ctx: ReportContext = { site: SITE, window, params: { maxFindings: 2 }, registryVersion: 't' }
     const repeated = { keyword: 'test', page: '/p', potentialClicks: 10 }
@@ -269,7 +303,7 @@ describe('opportunities report', () => {
         repeated,
         { ...repeated, keyword: 'Test' },
       ]),
-      stubAnalyzer('opportunity', [{ keyword: 'test', page: '/p' }, { keyword: 'other', page: '/p' }]),
+      stubAnalyzer('opportunity', [{ keyword: 'test', page: '/p', opportunityScore: 60 }, { keyword: 'other', page: '/p', opportunityScore: 40 }]),
       stubAnalyzer('zero-click', [{ query: 'test', page: '/p', ctr: 0.01, position: 6 }]),
       stubAnalyzer('query-migration', []),
     ])
@@ -284,8 +318,8 @@ describe('opportunities report', () => {
   })
 
   it.each([
-    ['unassigned page', stubAnalyzer('opportunity', [{ keyword: 'other', page: null }])],
-    ['empty query', stubAnalyzer('opportunity', [{ keyword: '', page: '/p' }])],
+    ['unassigned page', stubAnalyzer('opportunity', [{ keyword: 'other', page: null, opportunityScore: 60 }])],
+    ['empty query', stubAnalyzer('opportunity', [{ keyword: '', page: '/p', opportunityScore: 60 }])],
     ['failed analyzer', undefined],
   ] as const)('keeps observed page evidence despite missing inputs (%s)', async (_, optional) => {
     const ctx: ReportContext = { site: SITE, window, params: {}, registryVersion: 't' }
@@ -328,6 +362,9 @@ describe('opportunities report', () => {
     expect(pages.coverage).toBe(coverage)
     expect(pages.truncated).toBeUndefined()
     expect(pages.findings[0]?.metrics.queryCount).toBe(queryCount)
+    const queries = report.sections.find(s => s.id === 'low-ctr')!
+    expect(queries.coverage).toBe(coverage)
+    expect(queries.truncated).toBeUndefined()
   })
 })
 

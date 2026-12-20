@@ -48,6 +48,15 @@ export const opportunitiesReport = defineReport<OpportunitiesReportParams>({
   },
 })
 
+function hasPartialInput(source: AnalysisResult | undefined): boolean {
+  return !source || sectionCoverage(source) === 'partial' || resultTotal(source, source.results.length) > source.results.length
+}
+
+// The scorer also returns queries whose CTR already meets expectations.
+function hasPositiveScore(score: unknown): boolean {
+  return typeof score === 'number' && Number.isFinite(score) && score > 0
+}
+
 // Each analyzer can flag the same query. Count it once per exact page and once
 // per reason. Use analyzer rows before the query sections apply maxFindings.
 function buildPageSection(results: Record<string, AnalysisResult>, max: number): ReportSection {
@@ -61,9 +70,11 @@ function buildPageSection(results: Record<string, AnalysisResult>, max: number):
   let partial = false
 
   for (const [source, key, reason] of sources) {
-    if (!source || sectionCoverage(source) === 'partial' || resultTotal(source, source.results.length) > source.results.length)
+    if (hasPartialInput(source))
       partial = true
     for (const row of source?.results ?? []) {
+      if (reason === 'opportunityCount' && !hasPositiveScore(row.opportunityScore))
+        continue
       const page = row.page
       const query = row[key]
       if (typeof page !== 'string' || !page.trim() || typeof query !== 'string' || !query.trim()) {
@@ -146,6 +157,7 @@ interface OpportunityRow {
 
 function buildOpportunitySection(res: AnalysisResult | undefined, max: number): ReportSection {
   const rows = reportRows<OpportunityRow>(res)
+    .filter(row => hasPositiveScore(row.opportunityScore))
     .sort((a, b) => b.opportunityScore - a.opportunityScore)
   const kept = rows.slice(0, max)
   const findings: ReportFinding[] = kept.map(r => ({
@@ -165,8 +177,8 @@ function buildOpportunitySection(res: AnalysisResult | undefined, max: number): 
     severity: 'low',
     summary: {},
     findings,
-    truncated: truncation(resultTotal(res, rows.length), kept.length),
-    coverage: sectionCoverage(res),
+    truncated: truncation(rows.length, kept.length),
+    coverage: hasPartialInput(res) ? 'partial' : 'full',
     artifact: sectionArtifact(res, 'opportunity'),
   }
 }
