@@ -427,6 +427,29 @@ gscdump analyze striking-distance --site example.com --json
   with its dates, and quote `basis`. `basis._tag` is `clicks` when impressions cannot carry the read, for example
   when the peak falls in the period Search Console over-counted impressions, which ended 2026-04-27.
 
+### Trace lost clicks to one page and its queries
+
+Use this for Web content decay. If the user names a page, skip discovery.
+Otherwise run `gscdump report risks --site example.com --period 28d --vs prev-period --json` for the resolved Site.
+For explicit dates, use `--start` and `--end` instead of `--period 28d`.
+Check both windows. Use only a full, available `decay` Section. Flag truncation.
+Choose the returned page with the most lost clicks. If none qualifies, stop and state the filters.
+
+Keep the same Site and both requested windows, or use the Report dates.
+For an undated page, compare the latest complete 28 days with the previous 28 days.
+For each window, substitute the page and dates in both commands.
+
+```sh
+gscdump query --site example.com --type web --page /blog/post --start 2026-08-01 --end 2026-08-28 -d date,page -f json
+gscdump query --site example.com --type web --page /blog/post --start 2026-08-01 --end 2026-08-28 -d page,query --limit 100 -f json
+```
+
+Check `meta.source`, exact page, dates and coverage before comparing.
+Stop if coverage is unknown, the page is missing, or sources differ.
+Sum page clicks from the daily page rows. Show both totals, dates and change.
+Match queries present in both windows. Show up to three losses with both counts.
+Missing query rows are unknown. Query rows can omit clicks. Avoid causal claims.
+
 ## Hosted inspection
 
 Before hosted inspection, indexing, Sitemap coverage, or Watch tasks, read [Hosted inspection](references/hosted-inspection.md).
