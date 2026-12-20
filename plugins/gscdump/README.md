@@ -10,6 +10,8 @@ Connect your Sites with one Google sign-in. gscdump backfills up to 16 months of
 - Which queries sit at positions 4 to 20 with high impressions?
 - Is my home page indexed by Google? Show the verdict and the date.
 
+To [review page losses](https://gscdump.com/learn-google-search-console/ai-agents/seo-workflows?ref=gh-decay#review-page-losses), ask which page lost the most clicks in the last 28 days. Ask for the queries that lost clicks on that page in the same comparison.
+
 For weekly SEO reporting, ask for a weekly Site check. It compares the latest seven days with the seven before. The plugin includes the `gscdump-mcp` workflow skill and `weekly-site-check` reporting skill.
 
 ![Claude shows the top five Search Console queries for nuxtseo.com from 31 August to 27 September 2026.](./assets/claude-search-console-report.webp)

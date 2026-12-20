@@ -2,7 +2,7 @@
 name: gscdump-mcp
 description: >-
   Runs multi-step Google Search Console workflows through gscdump MCP tools.
-  Use when triaging traffic drops, finding striking-distance queries and CTR
+  Use when tracing content decay to pages and queries, triaging traffic drops, finding striking-distance queries and CTR
   gaps, checking Indexing Evidence and Sitemap search visibility, comparing a
   Fleet of Sites, or opening the Search Console Explorer.
 ---
@@ -11,7 +11,7 @@ description: >-
 
 Use gscdump MCP tools for data reads and actions. Never tell the user to run local CLI commands or terminal steps.
 
-For a latest-week click comparison across one Site or a Fleet, invoke `gscdump:weekly-site-check` before calling Tools. Follow its coverage checks for the report.
+For a latest-week summary across one Site or a Fleet, invoke `gscdump:weekly-site-check` before calling Tools. Follow its coverage checks for the report. For a specific page, use the page workflow below.
 
 ## 1. Start and resolve the Site
 
@@ -23,6 +23,18 @@ For a latest-week click comparison across one Site or a Fleet, invoke `gscdump:w
 6. Keep `Site` (one exact registered host in gscdump) distinct from `GSC Property` (the Search Console property it syncs from).
 
 ## 2. Triage a traffic drop or anomaly
+
+### Trace lost clicks to one page and its queries
+
+Use this read-only path for Web content decay or a page losing clicks. For broader anomalies, continue below.
+
+1. Resolve one connected Site with `list-sites`. Ask if ambiguous. Stop if unavailable. Do not connect a Site for this read. Keep the requested dates. Otherwise compare 28 days ending on `newestDateSynced` with the preceding 28 days. Name stale dates.
+2. Call `get-analytics-coverage` with the public Site ID as `siteUrl`, `searchType: "web"`, `startDate`, `endDate`, `comparisonStartDate` and `comparisonEndDate`. If either window lacks `complete: true` or the call fails, report the gap and stop.
+3. If the user supplied a page, use it directly. Otherwise, for adjacent equal windows, call `run-report` with `siteId`, `reportId: "risks"`, `period: "custom"`, current `start` and `end`, and `comparison: "prev-period"`. Stop if either returned window differs. Require `coverage: "full"` and available data in the `decay` section. Flag truncation. Pick `entity.value` with the largest `metrics.lostClicks` among returned findings. The default filters require 50 previous clicks and a drop of at least 20%. If no page qualifies, report that and stop. Smaller losses may exist. For other comparisons, ask for a page.
+4. Call `get-page-details` twice with the same `siteUrl`, page `url` and explicit `startDate` and `endDate` for each window. Resolve relative paths on that Site. If `url` or `meta.requestedRange` differs, report the mismatch and stop. Never combine slash variants. If either `series` is empty, flag missing observations. Do not infer zero clicks.
+5. Show the Site, both date ranges, page clicks and absolute change. Compare matching `keywords` by query. Show up to three losses with both click counts. Missing rows are unknown. Top queries may omit clicks. Do not infer a cause or claim that query changes explain the entire page change.
+
+### Broader traffic changes
 
 1. Before reading comparison metrics, call `get-analytics-coverage` with `startDate`, `endDate`, `comparisonStartDate`, and `comparisonEndDate`, using the same Site and `searchType` as the analytics reads. For `prev-period`, use the preceding equal-length window. For `yoy`, shift both dates back 52 weeks. If either window's `complete` is false or the check fails, report the unverified window and stop. Check narrower dates only if the user asks. Site sync bounds alone cannot prove that every day is covered.
 2. Call `get-analytics` with `startDate`, `endDate`, `comparison: "prev-period"` (or `"yoy"`), and `timeSeries: true`; add `trajectory: true` when checking multi-month decline against peak traffic.
