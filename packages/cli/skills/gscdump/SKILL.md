@@ -374,6 +374,38 @@ gscdump sync --site example.com --json
 
 Before row queries, SQL, or Store exports, read [Store queries](references/store-queries.md).
 
+## Review opportunity pages
+
+For a Web page shortlist, run `gscdump report opportunities --site example.com --period 28d --max-findings 10 --json`.
+Substitute the resolved Site. Keep explicit dates with `--start` and `--end` instead of the preset. For this month use `--period mtd`.
+Use the returned window for every query. Check the dates and `meta.source`.
+In Hosted mode run `gscdump sites coverage --site example.com --type web --start 2026-08-01 --end 2026-08-28 --json` with those dates.
+Require `current.complete`. In Local mode require Store coverage. Stop on live fallback, coverage gaps or source changes.
+
+Read `opportunity-pages` findings by `entity.value` and `metrics.queryCount`.
+Show up to three pages unless asked otherwise. Skip unavailable Sections. Flag truncation.
+Partial counts are lower bounds. Flag ties. Reason counts overlap. Never add counts or potential clicks. Keep migrations separate.
+If the Section is absent, start with up to three distinct query findings. Verify up to three pages total. In this case show examples only, without a ranking or counts. Never parse `why` for a URL.
+
+Replace the example dates and values. Use literal filters. Confirm the host before using a path.
+For a selected page, check related queries, then check a representative query across pages.
+For a supplied query, reverse the order.
+
+```sh
+gscdump query --site example.com --type web --start 2026-08-01 --end 2026-08-28 --page 'eq:/guide' -d page,query --limit 100 -f json
+gscdump query --site example.com --type web --start 2026-08-01 --end 2026-08-28 --query 'eq:example query' -d page,query --limit 100 -f json
+```
+
+Keep exact verified pairs once. Preserve query case and trailing slashes. Flag limited lists.
+Show dates, observed counts, an example and one question per page. Confirm shared code before suggesting one change across pages.
+
+To revisit an edit, ask for any missing change date, original pages and queries. Keep them fixed.
+Use equal complete weeks before and after, excluding the change date.
+In Hosted mode add `--prev-start` and `--prev-end` to `sites coverage`.
+Require both `current.complete` and `comparison.complete`. In Local mode require Store coverage for both windows.
+Repeat the reads. Use `-d page --limit 1` with the exact page filter for page totals.
+Show both periods separately. Keep missing queries unknown. Include a supplied unchanged comparison page. Avoid causal claims.
+
 ## Analyze and report
 
 ```sh

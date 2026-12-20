@@ -35,11 +35,32 @@ For a latest-week click comparison across one Site or a Fleet, invoke `gscdump:w
 
 ## 3. Find striking-distance queries and CTR wins
 
+### Choose pages to review
+
+For a page shortlist, use this read-only workflow instead of paging through all queries.
+
+1. Resolve one connected Site. Keep requested Web dates. For this month use the first through `newestDateSynced` within the current month. Otherwise default to 28 days ending on that date. Check `get-analytics-coverage` for that Site ID, `searchType: "web"`, `startDate` and `endDate`. Stop on missing or unverified coverage.
+2. Call `run-report` with `siteId`, `reportId: "opportunities"`, `period: "custom"`, the same `start` and `end`, and `maxFindings: 10`. Verify the window. Skip unavailable Sections. Disclose partial coverage and limits.
+3. In `opportunity-pages`, read the page from `entity.value` and distinct queries from `metrics.queryCount`. Partial counts are lower bounds. The order can change. Flag ties. A higher count is not a traffic forecast. Reason counts overlap. Never add them or potential clicks. Keep migration separate.
+4. Check up to three pages unless asked otherwise. Call `get-page-details` with each `url`. Check a representative query with `get-keyword-details` and `keyword`. If the page Section is missing, start with up to three distinct query findings and reverse these reads for up to three pages total. In that case show examples only, without a ranking or counts. Keep only verified pairs. Never parse `why` for a URL.
+5. Use the Site ID as `siteUrl` and set `startDate` and `endDate` on both reads. Check `meta.requestedRange`, exact query case and exact URL including trailing slash. Resolve paths against the Site. Exclude mismatches. Keep separate pages for one query. Count identical pairs once. Related queries need not have triggered the Report.
+6. Show dates, observed counts, one verified example and one question per page. Check existing behavior before proposing a test. A shared URL prefix cannot prove a shared component.
+
+### Check an edit
+
+Ask for any missing change date, original pages and queries. Keep them fixed even when the shortlist changes.
+Use equal complete weeks on either side, excluding the change date.
+Call `get-analytics-coverage` with both windows, including `comparisonStartDate` and `comparisonEndDate`.
+Stop unless `current.complete` and `comparison.complete` are both true.
+Read `list-annotations` for context. Repeat the same detail reads. Show both page totals separately from matching query clicks, impressions, CTR and position. Include an unchanged comparison page if supplied. Flag missing rows as unknown. Avoid causal claims.
+
+### Find individual queries
+
 1. Call `get-keywords` for the target window; use `questions: "questions"` for question queries or `longQueries: true` for queries with 8 or more words.
 2. While `page.hasMore` is true and `page.nextOffset` is set, fetch the next page. Keep the same Site, dates, filters, `searchType`, and `limit`. Filter the combined rows to the requested positions and impressions. For striking-distance opportunities, default to positions 4 to 20. If you stop early, report that the list is incomplete.
 3. If the user asks for low CTR or CTR opportunities, call `get-ctr-curve` for the same window and compare query CTR with the Site's position buckets. For a request about positions and impressions alone, keep qualifying rows at any CTR.
-4. Call `get-keyword-details` (`keyword`) to list every page ranking for that query and check split rankings across URLs.
-5. Before proposing title, snippet, or content edits, call `get-page-details` (`url`) to see every query the page serves.
+4. Call `get-keyword-details` (`keyword`) for the top pages and check for split rankings.
+5. Call `get-page-details` (`url`) for related queries. Both detail tools default to 20 rows by clicks. Use `pageLimit` or `keywordLimit` up to 250. Missing rows do not prove zero clicks.
 
 ## 4. Triage Indexing Evidence and sitemaps
 

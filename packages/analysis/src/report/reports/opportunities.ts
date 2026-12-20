@@ -28,9 +28,9 @@ export const opportunitiesReport = defineReport<OpportunitiesReportParams>({
   plan: (_params, window) => {
     const dates = { startDate: window.start, endDate: window.end }
     return [
-      { key: 'striking', type: 'striking-distance', params: { ...dates, limit: 100 }, required: true, feeds: ['striking-distance'] },
-      { key: 'opportunity', type: 'opportunity', params: { ...dates, limit: 100 }, feeds: ['low-ctr'] },
-      { key: 'zero-click', type: 'zero-click', params: { ...dates, limit: 100 } },
+      { key: 'striking', type: 'striking-distance', params: { ...dates, limit: 100 }, required: true, feeds: ['striking-distance', 'opportunity-pages'] },
+      { key: 'opportunity', type: 'opportunity', params: { ...dates, limit: 100 }, feeds: ['low-ctr', 'opportunity-pages'] },
+      { key: 'zero-click', type: 'zero-click', params: { ...dates, limit: 100 }, feeds: ['zero-click', 'opportunity-pages'] },
       { key: 'query-migration', type: 'query-migration', params: { ...dates, limit: 50 } },
     ]
   },
@@ -42,10 +42,64 @@ export const opportunitiesReport = defineReport<OpportunitiesReportParams>({
         buildOpportunitySection(results.opportunity, max),
         buildLowCtrQueriesSection(results['zero-click'], max),
         buildMigrationSection(results['query-migration'], max),
+        buildPageSection(results, max),
       ],
     }
   },
 })
+
+// Each analyzer can flag the same query. Count it once per exact page and once
+// per reason. Use analyzer rows before the query sections apply maxFindings.
+function buildPageSection(results: Record<string, AnalysisResult>, max: number): ReportSection {
+  const sources = [
+    [results.striking, 'keyword', 'strikingDistanceCount'],
+    [results.opportunity, 'keyword', 'opportunityCount'],
+    [results['zero-click'], 'query', 'lowCtrCount'],
+  ] as const
+  type Reason = typeof sources[number][2]
+  const pages = new Map<string, Record<Reason | 'queries', Set<string>>>()
+  let partial = false
+
+  for (const [source, key, reason] of sources) {
+    if (!source || sectionCoverage(source) === 'partial' || resultTotal(source, source.results.length) > source.results.length)
+      partial = true
+    for (const row of source?.results ?? []) {
+      const page = row.page
+      const query = row[key]
+      if (typeof page !== 'string' || !page.trim() || typeof query !== 'string' || !query.trim()) {
+        partial = true
+        continue
+      }
+      let counts = pages.get(page)
+      if (!counts) {
+        counts = { queries: new Set(), strikingDistanceCount: new Set(), opportunityCount: new Set(), lowCtrCount: new Set() }
+        pages.set(page, counts)
+      }
+      counts.queries.add(query)
+      counts[reason].add(query)
+    }
+  }
+
+  const ranked = [...pages].sort(([a, left], [b, right]) =>
+    right.queries.size - left.queries.size || (a < b ? -1 : a > b ? 1 : 0))
+  const findings: ReportFinding[] = ranked.slice(0, max).map(([page, counts]) => {
+    const metrics: Record<string, number> = { queryCount: counts.queries.size }
+    for (const [source, , reason] of sources) {
+      if (source)
+        metrics[reason] = counts[reason].size
+    }
+    return { entity: { kind: 'page', value: page }, metrics }
+  })
+  return {
+    id: 'opportunity-pages',
+    title: 'Pages by distinct queries',
+    severity: 'info',
+    summary: partial ? { magnitudeLabel: 'Incomplete results. Counts include only observed queries.' } : {},
+    coverage: partial ? 'partial' : 'full',
+    truncated: truncation(pages.size, findings.length),
+    findings,
+  }
+}
 
 interface StrikingRow {
   keyword: string

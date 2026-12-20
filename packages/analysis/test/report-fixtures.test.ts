@@ -2,10 +2,11 @@ import type { Analyzer, AnalyzerRegistry, RowQueriesPlan } from '@gscdump/engine
 import type { ResolvedWindow } from '@gscdump/engine/period'
 import type { ReportContext } from '@gscdump/engine/report'
 import { describe, expect, it } from 'vitest'
+import { defaultAnalyzerRegistry } from '../src/default-registry'
+import { defaultReportRegistry, runReport } from '../src/report'
 import { healthReport } from '../src/report/reports/health'
 import { moversReport } from '../src/report/reports/movers'
-import { runReport } from '../src/report/runtime'
-import { createInMemoryQuerySource } from '../src/source/in-memory'
+import { createInMemoryQuerySource } from '../src/source'
 
 function stubAnalyzer(id: string, results: unknown[], meta?: Record<string, unknown>): Analyzer {
   return {
@@ -201,8 +202,9 @@ describe('health report', () => {
 
 describe('opportunities report', () => {
   const window: ResolvedWindow = { start: '2025-01-01', end: '2025-01-28', days: 28 }
+  const opportunitiesReport = defaultReportRegistry.getReport('opportunities')!
 
-  it('produces 4 sections with correct severities', async () => {
+  it('keeps query migration separate from page counts and preserves observed low CTR clicks', async () => {
     const ctx: ReportContext = { site: SITE, window, params: {}, registryVersion: 't' }
     const analyzers = stubRegistry([
       stubAnalyzer('striking-distance', [
@@ -220,9 +222,8 @@ describe('opportunities report', () => {
         { sourcePage: '/old', targetPage: '/new', weight: 0.9, queryCount: 12, exactCount: 8, fuzzyCount: 4, examples: [] },
       ]),
     ])
-    const { opportunitiesReport } = await import('../src/report/reports/opportunities')
     const out = await runReport(opportunitiesReport, { source, analyzers, ctx })
-    expect(out.sections.map(s => s.id)).toEqual(['striking-distance', 'low-ctr', 'zero-click', 'query-migration'])
+    expect(out.sections.find(s => s.id === 'opportunity-pages')?.findings.map(f => f.entity.value)).toEqual(['/p1', '/p2', '/p3'])
     expect(out.meta.degraded).toBe(false)
     const zeroClick = out.sections.find(s => s.id === 'zero-click')!.findings[0]!
     expect(zeroClick.why).toBe('0.8% CTR at position 2.4 on /p3')
@@ -246,12 +247,87 @@ describe('opportunities report', () => {
       stubAnalyzer('query-migration', []),
     ])
     const oneRowSource = createInMemoryQuerySource({ queryRows: () => [{ query: 'x' }] })
-    const { opportunitiesReport } = await import('../src/report/reports/opportunities')
     const out = await runReport(opportunitiesReport, { source: oneRowSource, analyzers, ctx })
     const section = out.sections.find(s => s.id === 'striking-distance')!
     expect(section.coverage).toBe('partial')
     expect(section.truncated).toEqual({ kept: 2, total: 40 })
     expect(out.meta.steps.find(s => s.key === 'striking')!.coverage).toEqual({ kind: 'truncated', fetched: 1 })
+    expect(out.sections.find(s => s.id === 'opportunity-pages')).toMatchObject({
+      coverage: 'partial',
+      findings: [{ entity: { kind: 'page', value: '/p' }, metrics: { queryCount: 3 } }],
+    })
+  })
+
+  it('counts distinct queries before trimming each section and keeps exact page variants apart', async () => {
+    const ctx: ReportContext = { site: SITE, window, params: { maxFindings: 2 }, registryVersion: 't' }
+    const repeated = { keyword: 'test', page: '/p', potentialClicks: 10 }
+    const analyzers = stubRegistry([
+      stubAnalyzer('striking-distance', [
+        { ...repeated, page: '/p/' },
+        { ...repeated, page: '/P' },
+        repeated,
+        repeated,
+        { ...repeated, keyword: 'Test' },
+      ]),
+      stubAnalyzer('opportunity', [{ keyword: 'test', page: '/p' }, { keyword: 'other', page: '/p' }]),
+      stubAnalyzer('zero-click', [{ query: 'test', page: '/p', ctr: 0.01, position: 6 }]),
+      stubAnalyzer('query-migration', []),
+    ])
+    const { sections } = await runReport(opportunitiesReport, { source, analyzers, ctx })
+    const pages = sections.find(s => s.id === 'opportunity-pages')!
+    expect(pages.coverage).toBe('full')
+    expect(pages.truncated).toEqual({ kept: 2, total: 3 })
+    expect(pages.findings).toEqual([
+      { entity: { kind: 'page', value: '/p' }, metrics: { queryCount: 3, strikingDistanceCount: 2, opportunityCount: 2, lowCtrCount: 1 } },
+      { entity: { kind: 'page', value: '/P' }, metrics: { queryCount: 1, strikingDistanceCount: 1, opportunityCount: 0, lowCtrCount: 0 } },
+    ])
+  })
+
+  it.each([
+    ['unassigned page', stubAnalyzer('opportunity', [{ keyword: 'other', page: null }])],
+    ['empty query', stubAnalyzer('opportunity', [{ keyword: '', page: '/p' }])],
+    ['failed analyzer', undefined],
+  ] as const)('keeps observed page evidence despite missing inputs (%s)', async (_, optional) => {
+    const ctx: ReportContext = { site: SITE, window, params: {}, registryVersion: 't' }
+    const analyzers = stubRegistry([
+      stubAnalyzer('striking-distance', [{ keyword: 'test', page: '/p', potentialClicks: 10 }]),
+      ...(optional ? [optional] : []),
+      stubAnalyzer('zero-click', []),
+      stubAnalyzer('query-migration', []),
+    ])
+    const { sections } = await runReport(opportunitiesReport, { source, analyzers, ctx })
+    const pages = sections.find(s => s.id === 'opportunity-pages')!
+    expect(pages).toMatchObject({
+      coverage: 'partial',
+      findings: [{ entity: { kind: 'page', value: '/p' }, metrics: { queryCount: 1 } }],
+    })
+    if (!optional)
+      expect(pages.findings[0]?.metrics).not.toHaveProperty('opportunityCount')
+  })
+
+  it.each([
+    { matches: 1, fetchBudget: 1, coverage: 'partial', queryCount: 1 },
+    { matches: 100, fetchBudget: 500, coverage: 'full', queryCount: 100 },
+    { matches: 101, fetchBudget: 500, coverage: 'partial', queryCount: 100 },
+  ])('distinguishes source and analyzer caps from page trimming ($matches matches)', async ({ matches, fetchBudget, coverage, queryCount }) => {
+    const ctx: ReportContext = { site: SITE, window, params: { maxFindings: 1000 }, registryVersion: 't', fetchBudget }
+    const rows = Array.from({ length: matches }, (_, i) => ({
+      query: `q${i}`,
+      page: '/p',
+      clicks: 1,
+      impressions: 250,
+      ctr: 0.004,
+      position: 25,
+    }))
+    const report = await runReport(opportunitiesReport, {
+      source: createInMemoryQuerySource({ queryRows: () => rows }),
+      analyzers: defaultAnalyzerRegistry,
+      ctx,
+    })
+    const pages = report.sections.find(s => s.id === 'opportunity-pages')!
+    expect(pages.coverage).toBe(coverage)
+    expect(pages.truncated).toBeUndefined()
+    expect(pages.findings[0]?.metrics.queryCount).toBe(queryCount)
   })
 })
 
