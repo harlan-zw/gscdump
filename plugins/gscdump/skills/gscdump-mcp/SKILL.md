@@ -2,7 +2,8 @@
 name: gscdump-mcp
 description: >-
   Runs multi-step Google Search Console workflows through gscdump MCP tools.
-  Use when tracing content decay to pages and queries, triaging traffic drops, finding striking-distance queries and CTR
+  Use when reviewing page opportunities, tracing content decay to queries,
+  triaging traffic drops, finding striking-distance queries and CTR
   gaps, checking Indexing Evidence and Sitemap search visibility, comparing a
   Fleet of Sites, or opening the Search Console Explorer.
 ---
@@ -64,6 +65,21 @@ Keep explicit dates unchanged. Never present provisional figures as a settled co
 
 Stored Page metrics cover a pathname on the registered host. Even a full URL in a response can represent combined variants.
 Stop on unverified historical host scope or if the comparison requires separate schemes or query strings.
+
+### Choose a test for one page
+
+When asked what to improve, start with one verified page. If Pro applies, keep its priority order.
+Separate queries naming other brands from generic searches. Flag uncertain intent and keep the original counts.
+A tie or zero clicks cannot explain why someone skipped a result.
+
+Compare page clicks and average position with the preceding equal period unless the user specified other dates.
+Verify coverage and scope for both periods first. Compare the same exact queries separately from page totals.
+Identify a query already sending clicks. If evidence is missing, say what you cannot verify.
+
+Check the existing behavior against the task. If you cannot observe it, describe a check the user can reproduce.
+Propose one small test, how to measure success and what must keep working. Leave the page unchanged.
+For example, measure draft previews per visit and protect completed URL checks per visit.
+Track search clicks and position separately. Search Console cannot measure task completion.
 
 ### Follow an existing Nuxt SEO Pro Action
 
