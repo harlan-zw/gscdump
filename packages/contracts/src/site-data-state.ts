@@ -50,7 +50,10 @@ export const SITE_DATA_LINK_GAPS = [
  * Access that worked and stopped, or that Google refuses. A person must repair
  * it. A provider that does not answer is `work: failed`, never a fault.
  *
- * - `reauth_required`: the provider no longer accepts the account's grant.
+ * - `reauth_required`: the account must sign in again. The provider no longer accepts its grant, the
+ *   grant has no refresh token, or the Google connection now belongs to another partner.
+ * - `relink_required`: the account works, and the Site must be linked to it again. A new sign-in
+ *   changes nothing.
  * - `scope_missing`: the grant lacks a scope the data set needs.
  * - `permission_lost`: the account no longer has the property.
  * - `property_unverified`: the account has the property and is not verified for it.
@@ -59,6 +62,7 @@ export const SITE_DATA_LINK_GAPS = [
  */
 export const SITE_DATA_ACCESS_FAULTS = [
   'reauth_required',
+  'relink_required',
   'scope_missing',
   'permission_lost',
   'property_unverified',
@@ -96,12 +100,14 @@ export const SITE_DATA_WORK_STEPS = ['queued', 'running', 'preparing'] as const
 export const SITE_DATA_FAILURES = ['provider', 'quota', 'ours', 'site'] as const
 
 const instant = z.iso.datetime()
+/** Null when the host stores no such time. The key stays, so a host never drops it by mistake. */
+const knownInstant = instant.nullable()
 const milliseconds = z.number().int().nonnegative()
 const complete = z.boolean()
 
 const coversShape = { from: z.iso.date(), to: z.iso.date() }
-const emptyShape = { _tag: z.literal('empty'), askedAt: instant, freshUntil: instant, complete }
-const heldShape = { _tag: z.literal('held'), lastRowAt: z.iso.date().nullable(), freshUntil: instant, complete }
+const emptyShape = { _tag: z.literal('empty'), askedAt: knownInstant, freshUntil: knownInstant, complete }
+const heldShape = { _tag: z.literal('held'), lastRowAt: z.iso.date().nullable(), freshUntil: knownInstant, complete }
 const movingShape = { _tag: z.literal('moving'), step: z.enum(SITE_DATA_WORK_STEPS), since: instant, waitMs: milliseconds }
 const failedShape = { _tag: z.literal('failed'), cause: z.enum(SITE_DATA_FAILURES) }
 
@@ -169,21 +175,24 @@ const workClient = z.union([
  * One data set of one Site.
  *
  * - `access`: can gscdump ask the provider about this Site?
- * - `data`: what does gscdump hold? Covered days alone do not prove a row, so
- *   `held` with `lastRowAt: null` means the host cannot tell. `empty` means the
- *   provider answered and has nothing. `live` means each read asks the
- *   provider, so there is nothing to wait for.
+ * - `data`: what does gscdump hold? `held` means it holds rows, and
+ *   `lastRowAt: null` means it does not know their days. `empty` means the
+ *   provider answered and has nothing. Covered days alone prove neither: a host
+ *   that cannot tell whether a row exists leaves the entry out. `live` means
+ *   each read asks the provider, so there is nothing to wait for.
  * - `work`: is anything on its way? `since` is a stored time of progress, never
  *   the time of the read. Work is late when it still moves `waitMs` after `since`.
  *
  * `covers` and `lastRowAt` are the provider's calendar days, ends included.
+ * A null `freshUntil` means the age is not known, so a client never calls the
+ * data stale. A null `askedAt` means the host stores no time for the answer.
  */
 export const siteDataStateV1Schemas = {
   producer: z.strictObject({ access: accessProducer, data: dataProducer, work: workProducer }),
   client: z.looseObject({ access: accessClient, data: dataClient, work: workClient }),
 }
 
-/** Every data set gscdump reports for one Site. An absent key means gscdump says nothing about it. */
+/** Every data set gscdump reports for one Site. An absent key means gscdump says nothing about it, or cannot tell. */
 export const siteDataStatesV1Schemas = {
   producer: z.strictObject({
     searchConsole: siteDataStateV1Schemas.producer.optional(),

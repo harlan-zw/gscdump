@@ -60,6 +60,22 @@ describe('site data states a host sends', () => {
   })
 
   it.each([
+    ['held data of unknown age', { access: linked, data: { ...held, freshUntil: null }, work: idle }],
+    ['an answer of nothing with no stored time', { access: linked, data: { ...empty, askedAt: null, freshUntil: null }, work: idle }],
+    ['a Site that must be linked again', { access: { _tag: 'broken', fault: 'relink_required' }, data: held, work: idle }],
+  ])('sends %s, and a client reads it unchanged', (_, entry) => {
+    expect(send({ bing: entry }).success).toBe(true)
+    expect(read({ bing: entry })).toEqual({ bing: entry })
+  })
+
+  it('must still send a null time, never leave it out', () => {
+    const { askedAt: _askedAt, ...noAskedAt } = empty
+    const { freshUntil: _freshUntil, ...noFreshUntil } = held
+    expect(send({ bing: { access: linked, data: noAskedAt, work: idle } }).success).toBe(false)
+    expect(send({ bing: { access: linked, data: noFreshUntil, work: idle } }).success).toBe(false)
+  })
+
+  it.each([
     ['an unknown data set', { crawl: allDataSets.bing }],
     ['a computed view', { bing: { ...allDataSets.bing, view: 'ready' } }],
     ['a dependency only a consumer can know', { bing: { ...allDataSets.bing, access: { _tag: 'broken', fault: 'reauth_required', via: 'searchConsole' } } }],

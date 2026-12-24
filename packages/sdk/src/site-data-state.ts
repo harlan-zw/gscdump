@@ -34,10 +34,13 @@ export type SiteDataContent
   = | { _tag: 'none' }
     /** Each read asks the provider, so there is nothing to wait for. */
     | { _tag: 'live' }
-    /** The provider answered, and it has nothing. `complete` means the whole history was asked. */
-    | { _tag: 'empty', askedAt: number, freshUntil: number, complete: boolean }
-    /** A null `covers` or `lastRowAt` is not known, so nothing is claimed from it. */
-    | { _tag: 'held', covers: SiteDataPeriod | null, lastRowAt: number | null, freshUntil: number, complete: boolean }
+    /**
+     * The provider answered, and it has nothing. `complete` means the whole
+     * history was asked. A null time is not known, so nothing is claimed from it.
+     */
+    | { _tag: 'empty', askedAt: number | null, freshUntil: number | null, complete: boolean }
+    /** We hold rows. A null `covers`, `lastRowAt`, or `freshUntil` is not known, so nothing is claimed from it. */
+    | { _tag: 'held', covers: SiteDataPeriod | null, lastRowAt: number | null, freshUntil: number | null, complete: boolean }
     | SiteDataUnknown
 
 /** Who has to act before work succeeds. */
@@ -81,7 +84,8 @@ export type SiteDataView<TVia extends string = string>
     | { _tag: 'sync_failed', region: 'work', cause: SiteDataFailure | 'overdue' | 'not_started', since: number | null }
     | { _tag: 'paused', by: string }
     | { _tag: 'pending', step: 'queued' | 'running' | 'preparing', since: number }
-    | { _tag: 'no_data', askedAt: number, notices: readonly SiteDataNotice[], work: SiteDataWork }
+    /** A null `askedAt` means nobody stored when the provider answered. */
+    | { _tag: 'no_data', askedAt: number | null, notices: readonly SiteDataNotice[], work: SiteDataWork }
     | {
       _tag: 'ready'
       data: 'held' | 'live'
@@ -128,6 +132,7 @@ function knowsEveryRegion(regions: SiteDataRegions): boolean {
  * - Data we hold is always `ready`. Trouble beside it is a notice.
  * - Nothing held and nothing moving is `sync_failed`, never "on its way".
  * - `no_data` needs a complete answer of nothing.
+ * - Data of unknown age is never stale.
  * - Work is overdue only when a read after its deadline still found it moving.
  *   A read from before the deadline proves nothing, so an outage never turns a
  *   wait into a failure.
@@ -143,7 +148,7 @@ export function viewOf<TVia extends string = string>(facts: SiteDataFacts<TVia>,
     found.add('paused')
   if (work._tag === 'failed' || overdue)
     found.add('refresh_failed')
-  if ((data._tag === 'held' || data._tag === 'empty') && now > data.freshUntil)
+  if ((data._tag === 'held' || data._tag === 'empty') && data.freshUntil !== null && now > data.freshUntil)
     found.add('stale')
   const notices = (): SiteDataNotice[] => NOTICE_ORDER.filter(notice => found.has(notice))
 
@@ -247,6 +252,8 @@ export type SiteDataStatesFacts = Partial<Record<SiteDataSet, SiteDataFacts>>
  * Each entry gscdump sends as `dataStates` is used as it is. For an entry it
  * does not send, the older lifecycle fields give the best honest answer. They
  * say nothing about Bing, IndexNow, or social profiles, so those stay absent.
+ * They cannot tell a Site with rows from one without, so a covered range reads
+ * as `held` with `lastRowAt: null`, and never as quiet.
  *
  * A Google access fault appears on every data set that reads Google. Show it
  * once, on `searchConsole`.
@@ -282,6 +289,10 @@ function regionsFromWire({ access, data, work }: SiteDataStateClient): SiteDataR
   return { access: accessFromWire(access), data: contentFromWire(data), work: workFromWire(work) }
 }
 
+function timeFromWire(time: string | null): number | null {
+  return time === null ? null : Date.parse(time)
+}
+
 function accessFromWire(access: SiteDataStateClient['access']): SiteDataAccess {
   switch (access._tag) {
     case 'not_applicable':
@@ -304,13 +315,13 @@ function contentFromWire(data: SiteDataStateClient['data']): SiteDataContent {
     case 'live':
       return { _tag: 'live' }
     case 'empty':
-      return { _tag: 'empty', askedAt: Date.parse(data.askedAt), freshUntil: Date.parse(data.freshUntil), complete: data.complete }
+      return { _tag: 'empty', askedAt: timeFromWire(data.askedAt), freshUntil: timeFromWire(data.freshUntil), complete: data.complete }
     case 'held':
       return {
         _tag: 'held',
         covers: data.covers && { from: Date.parse(data.covers.from), to: Date.parse(data.covers.to) },
-        lastRowAt: data.lastRowAt === null ? null : Date.parse(data.lastRowAt),
-        freshUntil: Date.parse(data.freshUntil),
+        lastRowAt: timeFromWire(data.lastRowAt),
+        freshUntil: timeFromWire(data.freshUntil),
         complete: data.complete,
       }
     default:
@@ -344,13 +355,13 @@ const FULL_BACKFILL_DAYS = 486
 const PREVIEW_DAYS = 7
 /** Counted from the newest covered day. Google is 2 to 3 days late, so this is a week without a Sync. */
 const SEARCH_CONSOLE_FRESH_MS = 10 * DAY_MS
-/** The older fields carry no capture time here. An age that is not known never reads as stale. */
-const AGE_NOT_KNOWN = Number.MAX_SAFE_INTEGER
 
 const LINKED: SiteDataAccess = { _tag: 'linked' }
 const IDLE: SiteDataWork = { _tag: 'idle' }
 const NONE: SiteDataContent = { _tag: 'none' }
-const HELD_WITHOUT_DAYS = { _tag: 'held', covers: null, lastRowAt: null, freshUntil: AGE_NOT_KNOWN } as const
+// The older fields carry no capture time for these, and `updatedAt` moves for any change to the Site.
+const HELD_WITHOUT_DAYS = { _tag: 'held', covers: null, lastRowAt: null, freshUntil: null } as const
+const ANSWERED_NOTHING: SiteDataContent = { _tag: 'empty', askedAt: null, freshUntil: null, complete: true }
 
 function deriveRegions({ account, site }: SiteDataStatesInput): Partial<Record<SiteDataSet, SiteDataRegions>> {
   const access = googleAccess(account.status, site)
@@ -415,7 +426,8 @@ function searchConsoleRegions(
       return {
         _tag: 'held',
         covers,
-        // The range is the days a Sync covered, with or without rows. `ready` never means rows exist.
+        // The range is the days a Sync covered, with or without rows. `ready` never means rows exist,
+        // and these fields cannot tell. The record is read as held so that its report still shows.
         lastRowAt: null,
         freshUntil: covers.to + SEARCH_CONSOLE_FRESH_MS,
         // Open jobs on a short range are the history that follows the preview. On a full range they
@@ -427,7 +439,7 @@ function searchConsoleRegions(
     }
     // Every job finished, none failed, and the host has no days to cover.
     if (status === 'queryable_live' && !hold && progress.total > 0 && !open && progress.failed === 0)
-      return { _tag: 'empty', askedAt: updatedAt, freshUntil: AGE_NOT_KNOWN, complete: true }
+      return ANSWERED_NOTHING
     return NONE
   })()
 
@@ -462,7 +474,7 @@ function searchConsoleRegions(
 function indexingRegions({ status, reason, progress }: PartnerLifecycleSite['indexing'], google: SiteDataAccess, updatedAt: number): SiteDataRegions {
   const inspected = progress.completed > 0
   const data: SiteDataContent = status === 'no_urls'
-    ? { _tag: 'empty', askedAt: updatedAt, freshUntil: AGE_NOT_KNOWN, complete: true }
+    ? ANSWERED_NOTHING
     : inspected || status === 'ready'
       ? { ...HELD_WITHOUT_DAYS, complete: status === 'ready' }
       : NONE
@@ -498,7 +510,7 @@ function sitemapRegions({ status, discoveredCount }: PartnerLifecycleSite['sitem
   const data: SiteDataContent = discoveredCount > 0
     ? { ...HELD_WITHOUT_DAYS, complete: status === 'ready' || status === 'auto_submitted' }
     : status === 'ready' || status === 'none_found'
-      ? { _tag: 'empty', askedAt: updatedAt, freshUntil: AGE_NOT_KNOWN, complete: true }
+      ? ANSWERED_NOTHING
       : NONE
   if (access._tag !== 'linked')
     return { access, data, work: IDLE }
