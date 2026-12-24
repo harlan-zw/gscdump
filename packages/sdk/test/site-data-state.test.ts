@@ -1,6 +1,6 @@
 import type { AccountStatus, AnalyticsNextAction, AnalyticsStatus, LifecycleErrorCode, LifecycleProgress, SiteDataStatesClient, SiteHoldReason } from '@gscdump/contracts'
 import type { SiteDataAccess, SiteDataContent, SiteDataNotice, SiteDataRegions, SiteDataStatesInput, SiteDataView, SiteDataWork } from '../src/lifecycle'
-import { answerOf, resolveSiteDataStates, viewOf } from '../src/lifecycle'
+import { answerOf, readSiteDataStates, resolveSiteDataStates, viewOf } from '../src/lifecycle'
 
 const DAY = 86_400_000
 const now = Date.parse('2026-12-25T12:00:00.000Z')
@@ -422,5 +422,13 @@ describe('resolveSiteDataStates with dataStates', () => {
 
   it('ignores a data set it does not know', () => {
     expect(resolveSiteDataStates(lifecycle({ dataStates: { discover: { anything: true } } }))).not.toHaveProperty('discover')
+  })
+
+  it('reads the field alone for a reader without a lifecycle Site, and guesses nothing for the rest', () => {
+    const states = readSiteDataStates({ ...sent, discover: { anything: true } }, now)
+    expect(Object.keys(states).sort()).toEqual(['indexNow', 'searchConsole'])
+    const { searchConsole: withSite, indexNow } = resolveSiteDataStates(lifecycle({ dataStates: sent }))
+    expect(states).toEqual({ searchConsole: withSite, indexNow })
+    expect(readSiteDataStates({}, now)).toEqual({})
   })
 })

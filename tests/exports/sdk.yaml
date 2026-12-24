@@ -99,6 +99,7 @@
   findLifecycleSite: function
   isLifecycleBackfillComplete: function
   lifecycleSiteToSyncStatus: function
+  readSiteDataStates: function
   resolveLifecycleBackfill: function
   resolveSiteDataStates: function
   viewOf: function

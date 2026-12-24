@@ -1,3 +1,4 @@
+import type { SiteDataView } from '@gscdump/sdk/lifecycle'
 import type { GscdumpV1Client } from '@gscdump/sdk/v1'
 import type { HostedAuthentication, SiteManager } from './auth-state'
 import type { StopDetails } from './stop'
@@ -6,6 +7,8 @@ import { connectSiteStep, getHostedAccount, hostedCredential, parseAuthenticatio
 import { loadConfig } from './config'
 import { resolveCliEnvironment } from './environment'
 import { hostedRequestContext } from './hosted-context'
+import { useCliRuntime } from './runtime'
+import { refusalNote, searchConsoleView } from './site-state'
 import { commandLineError, stopError } from './stop'
 
 export const HOSTED_ARGS = {
@@ -107,7 +110,14 @@ export async function resolveHostedAuthentication(
 export async function resolveHostedSite(
   args: Record<string, unknown>,
   command: { name: string, localAlternative: string },
-): Promise<{ client: GscdumpV1Client, site: HostedSite, authentication: HostedAuthentication, siteManager: SiteManager }> {
+): Promise<{
+  client: GscdumpV1Client
+  site: HostedSite
+  authentication: HostedAuthentication
+  siteManager: SiteManager
+  /** What gscdump.com knows about the Site's Search Console data. Null when it did not say. */
+  searchConsole: SiteDataView | null
+}> {
   // citty parks undeclared positional tokens in `args._`; without this guard a
   // stale `sitemaps current s_01` invocation silently reads the default Site.
   if ((args._ as string[] | undefined)?.length)
@@ -120,11 +130,16 @@ export async function resolveHostedSite(
   const match = matchHostedSite(account.sites, target)
   if (match.kind !== 'found')
     throw stopError(siteMatchStop(match, siteManager))
+  const { siteId } = match.site
+  const searchConsole = searchConsoleView(account.sites.find(site => site.siteId === siteId)!)
+  // A refused read answers without the Site, so its cause waits here.
+  useCliRuntime().siteNote = searchConsole ? refusalNote(searchConsole, siteManager) ?? undefined : undefined
   return {
     client: createGscdumpV1Client({ apiRoot: authentication.apiRoot, credential: hostedCredential(authentication), requestContext: hostedRequestContext(environment) }),
     site: match.site,
     authentication,
     siteManager,
+    searchConsole,
   }
 }
 

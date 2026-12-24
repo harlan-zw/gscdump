@@ -1,6 +1,7 @@
 import type { GscdumpV1Client, GscdumpV1OperationResponse } from '@gscdump/sdk/v1'
 import type { HostedAuthentication } from './auth-state'
 import type { BingDumpDataset, BingDumpSummary, parseBingDumpOptions } from './bing-data'
+import type { StopDetails } from './stop'
 import { createGscdumpV1Client } from '@gscdump/sdk/v1'
 import { getHostedAccount, hostedCredential, siteManagerOf } from './auth-state'
 import { writeBingDump } from './bing-data'
@@ -72,8 +73,24 @@ export async function resolveHostedBingSites(state: HostedAuthentication, input:
     throw stopError({ code: 'SITE_NOT_FOUND', message: 'No matching Bing site. Run `gscdump bing sites`.', nextCommand: BING_SITES_COMMAND })
   const unconnected = input.requireConnected === false ? undefined : selected.find(site => site.connection._tag !== 'connected')
   if (unconnected)
-    throw stopError({ code: 'BING_NOT_CONNECTED', message: `Bing is not connected for ${unconnected.siteUrl}. Run \`gscdump bing login --site ${unconnected.siteId}\`.`, nextCommand: `gscdump bing login --site ${unconnected.siteId}` })
+    throw stopError(bingStop(unconnected))
   return selected
+}
+
+/** An account that never connected, a grant that ended, and a Site that waits for its DNS record need different steps. */
+function bingStop({ siteId, siteUrl, connection }: HostedBingSite): StopDetails {
+  const login = `gscdump bing login --site ${siteId}`
+  const verify = `gscdump bing verify --site ${siteId}`
+  switch (connection._tag) {
+    case 'reauthorization-required':
+      return { code: 'BING_NOT_CONNECTED', message: `Bing access expired for ${siteUrl}. Run \`${login}\`.`, nextCommand: login }
+    case 'unavailable':
+      return { code: 'BING_NOT_CONNECTED', message: `Bing no longer lists ${siteUrl} for the connected account. Run \`${login}\`.`, nextCommand: login }
+    case 'verification-required':
+      return { code: 'BING_NOT_CONNECTED', message: `Bing has not verified ${siteUrl} yet. Add its DNS record, then run \`${verify}\`.`, nextCommand: verify }
+    default:
+      return { code: 'BING_NOT_CONNECTED', message: `Bing is not connected for ${siteUrl}. Run \`${login}\`.`, nextCommand: login }
+  }
 }
 
 export async function dumpHostedBingSite(

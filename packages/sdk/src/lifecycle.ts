@@ -6,6 +6,7 @@ import type { GscdumpSyncStatusResponse, LifecycleProgress, PartnerLifecycleSite
 
 export {
   answerOf,
+  readSiteDataStates,
   resolveSiteDataStates,
   viewOf,
 } from './site-data-state'

@@ -11,6 +11,17 @@ interface WireFilter {
   _groupType?: 'and' | 'or'
 }
 
+/** A fact about a hosted Site, and the step that changes it. The step names who can take it, because that is often another person. */
+export interface SiteNote {
+  message: string
+  nextStep: string | null
+}
+
+/** The note as one line. */
+export function siteNoteLine({ message, nextStep }: SiteNote): string {
+  return nextStep ? `${message} ${nextStep}` : message
+}
+
 /** The builder carries a type-only `_constraints` key. The v1 contract rejects unknown keys, so keep the wire fields only. */
 function toWireFilter(filter: Filter<any>): WireFilter {
   const source = filter as unknown as WireFilter
@@ -48,19 +59,24 @@ export async function queryHostedRows(client: GscdumpV1Client, siteId: string, s
   return rows
 }
 
-/** The CLI line for a hosted read the Site's record cannot serve, and the next step. Pure. */
-export function describeRecordReadRefusal(refusal: RecordReadRefusal): { message: string, hint: string } {
+/**
+ * The CLI line for a hosted read the Site's record cannot serve, and the next
+ * step. `note` is what gscdump.com knows about the Site, when it said so. Pure.
+ */
+export function describeRecordReadRefusal(refusal: RecordReadRefusal, note?: SiteNote): { message: string, hint: string } {
   const running = refusal.syncStatus === 'syncing' || refusal.syncStatus === 'pending'
   if (refusal.reason === 'record_not_ready') {
-    const hint = refusal.syncStatus === 'synced' && refusal.lastSyncAt !== undefined
-      ? `Sync finished at ${utcMinute(refusal.lastSyncAt)}. gscdump prepares the record for reads after Sync. Try again in a few minutes.`
-      : running
-        ? 'Sync is still running. Run `gscdump sites` to see its progress, then try again when it finishes.'
-        : 'Try again in a few minutes. Run `gscdump sites` to see the Sync state.'
+    const hint = note
+      ? siteNoteLine(note)
+      : refusal.syncStatus === 'synced' && refusal.lastSyncAt !== undefined
+        ? `Sync finished at ${utcMinute(refusal.lastSyncAt)}. gscdump prepares the record for reads after Sync. Try again in a few minutes.`
+        : running
+          ? 'Sync is still running. Run `gscdump sites` to see its progress, then try again when it finishes.'
+          : 'Try again in a few minutes. Run `gscdump sites` to see the Sync state.'
     return { message: 'The Site\'s record is not readable yet.', hint }
   }
   const days = refusal.missingStart === refusal.missingEnd ? refusal.missingStart : `${refusal.missingStart} to ${refusal.missingEnd}`
-  return { message: `The Site's record does not hold ${days}.`, hint: rangeHint(refusal, running) }
+  return { message: `The Site's record does not hold ${days}.`, hint: rangeHint(refusal, running, note) }
 }
 
 /**
@@ -68,7 +84,7 @@ export function describeRecordReadRefusal(refusal: RecordReadRefusal): { message
  * record can lag them. Days inside that range are not yet in the record, so
  * the hint never says the record holds them.
  */
-function rangeHint(refusal: Extract<RecordReadRefusal, { reason: 'range_not_synced' }>, running: boolean): string {
+function rangeHint(refusal: Extract<RecordReadRefusal, { reason: 'range_not_synced' }>, running: boolean, note?: SiteNote): string {
   const { oldestDateSynced: oldest, newestDateSynced: newest } = refusal
   const synced = oldest !== undefined && newest !== undefined
   if (synced && refusal.missingStart >= oldest && refusal.missingEnd <= newest)
@@ -76,6 +92,8 @@ function rangeHint(refusal: Extract<RecordReadRefusal, { reason: 'range_not_sync
   const covers = synced ? `Sync covers ${oldest} to ${newest}. ` : ''
   if (running)
     return `${covers}Sync is still running. Try again when it finishes.`
+  if (synced && note)
+    return `${covers}${siteNoteLine(note)} ${note.nextStep ? 'Until then, pick' : 'Try again later, or pick'} dates in that range with --start and --end.`
   return synced
     ? `${covers}Pick dates in that range with --start and --end.`
     : 'Run `gscdump sites` to see the Sync state.'

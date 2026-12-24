@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { siteDataStatesV1Schemas } from '@gscdump/contracts'
 import { writeFileAtomic } from '@gscdump/engine/filesystem'
 import { z } from 'zod'
 import { HOSTED_KEY_REJECTED_MESSAGE, HOSTED_SESSION_EXPIRED, HOSTED_SESSION_REJECTED_MESSAGE, isSessionExpiredBody } from './hosted-session'
@@ -152,6 +153,8 @@ const hostedSiteSchema = z.object({
   lastSyncAt: z.number().nullable().optional(),
   newestDateSynced: z.string().nullable().optional(),
   oldestDateSynced: z.string().nullable().optional(),
+  // An older gscdump.com sends no states. States this CLI cannot read never fail the account.
+  dataStates: siteDataStatesV1Schemas.client.optional().catch(undefined),
 }).passthrough()
 /** A partner's display name, for example `Request Indexing`. It reaches the terminal, so control characters fail the parse. */
 const partnerNameSchema = z.string().trim().min(1).max(80).regex(/^\P{Cc}+$/u)
@@ -372,7 +375,7 @@ export async function connectHostedSite(
 
 const HOSTED_GOOGLE_RECONNECT_URL = 'https://gscdump.com/auth/google?reauth=1&redirect=%2Fapp%2Fonboarding%3Fstep%3Dconnect-sites%26agent%3Dskip'
 
-function reconnectGooglePlace(manager: SiteManager): string {
+export function reconnectGooglePlace(manager: SiteManager): string {
   switch (manager._tag) {
     case 'gscdump': return `at ${HOSTED_GOOGLE_RECONNECT_URL}`
     case 'partner': return `in ${manager.name}`

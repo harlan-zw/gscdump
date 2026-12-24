@@ -16,6 +16,7 @@ import { loadConfig, saveConfig } from '../config'
 import { resolveCliEnvironment } from '../environment'
 import { loginWithHostedSession } from '../hosted-auth'
 import { useCliRuntime } from '../runtime'
+import { hostedSiteLine, hostedSiteStateJson } from '../site-state'
 import { currentAccessToken, fetchTokenInfo, redactTokens } from '../token-info'
 import { applyOutputMode, logger, OUTPUT_ARGS, VERSION } from '../utils'
 import { runSmokeTest } from './init'
@@ -244,7 +245,8 @@ async function runStatus(args: Record<string, unknown>): Promise<void> {
       return
     }
     const sites = account.value.sites
-    const warnings = hostedAccountWarnings(account.value, siteManagerOf(authentication, account.value.issuer))
+    const siteManager = siteManagerOf(authentication, account.value.issuer)
+    const warnings = hostedAccountWarnings(account.value, siteManager)
     if (json) {
       console.log(JSON.stringify({
         authenticated: true,
@@ -261,6 +263,7 @@ async function runStatus(args: Record<string, unknown>): Promise<void> {
           oldestDateSynced: site.oldestDateSynced ?? null,
           newestDateSynced: site.newestDateSynced ?? null,
           ...(site.hold ? { hold: site.hold, holdMessage: site.holdMessage ?? null } : {}),
+          ...hostedSiteStateJson(site, siteManager),
         })),
         ...(warnings.length > 0 ? { warnings } : {}),
         commands: HOSTED_COMMANDS,
@@ -272,10 +275,14 @@ async function runStatus(args: Record<string, unknown>): Promise<void> {
         logger.warn(warning)
       console.log(`  API: ${authentication.apiRoot}`)
       console.log(`  Sites: ${sites.length}`)
-      for (const site of sites)
+      for (const site of sites) {
         console.log(`    ${site.siteUrl}  ${formatHostedSync(site)}`)
+        const line = hostedSiteLine(site, siteManager)
+        if (line)
+          console.log(`      ${line}`)
+      }
       if (sites.length === 0)
-        console.log(`  ${noSitesNextStep(siteManagerOf(authentication, account.value.issuer))}`)
+        console.log(`  ${noSitesNextStep(siteManager)}`)
       console.log(`  ${HOSTED_MODE_NOTE}`)
       console.log(`  Hosted commands: ${HOSTED_COMMANDS.join(', ')}`)
     }

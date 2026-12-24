@@ -12,6 +12,7 @@ import { sitesCommandMeta } from '../command-meta'
 import { createCommandContext, formatSiteResolution } from '../context'
 import { resolveCliEnvironment } from '../environment'
 import { HOSTED_ARGS, resolveHostedSiteWithTarget } from '../hosted-site'
+import { hostedSiteLine, hostedSiteStateJson } from '../site-state'
 import { commandLineError, stopError } from '../stop'
 import { ALL_SEARCH_TYPES, applyOutputMode, logger, OUTPUT_ARGS, parseSearchType, plural } from '../utils'
 import { COMPARISON_FLAGS, DEFAULT_WINDOW, parseWindowFlags, PERIOD_FLAGS, windowFlagErrorToException } from '../window'
@@ -394,6 +395,7 @@ async function runListHostedSites(args: Record<string, unknown>, authentication:
   if (args['with-sitemaps'] || args['owner-only'])
     throw localModeRequired('--with-sitemaps and --owner-only read Search Console permissions.')
   const { sites, issuer } = await getHostedAccount(authentication)
+  const siteManager = siteManagerOf(authentication, issuer)
   if (args.json) {
     console.log(JSON.stringify(sites.map(site => ({
       siteId: site.siteId,
@@ -404,18 +406,23 @@ async function runListHostedSites(args: Record<string, unknown>, authentication:
         oldestDateSynced: site.oldestDateSynced ?? null,
         newestDateSynced: site.newestDateSynced ?? null,
         ...(site.hold ? { hold: site.hold, holdMessage: site.holdMessage ?? null } : {}),
+        ...hostedSiteStateJson(site, siteManager),
       },
     })), null, 2))
     return
   }
   if (sites.length === 0) {
-    logger.warn(`Your hosted record has no Sites. ${connectSiteStep(siteManagerOf(authentication, issuer))}`)
+    logger.warn(`Your hosted record has no Sites. ${connectSiteStep(siteManager)}`)
     return
   }
   logger.success(`Found ${plural(sites.length, 'hosted Site', 'hosted Sites')}:`)
   console.log()
-  for (const site of sites)
+  for (const site of sites) {
     console.log(`  ${site.siteUrl} \x1B[90m(${site.siteId})\x1B[0m  hosted sync ${formatHostedSync(site)}`)
+    const line = hostedSiteLine(site, siteManager)
+    if (line)
+      console.log(`    ${line}`)
+  }
 }
 
 async function runListSites(args: Record<string, unknown>): Promise<void> {

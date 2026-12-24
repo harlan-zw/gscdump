@@ -49,6 +49,9 @@ gscdump has 2 access modes. Check `gscdump auth status --json` before queries. R
 In Local mode, `googleAuthenticated: true` means Google accepted the credentials. When it is false, `googleError` says why.
 In Hosted mode, `hostedSync` lists each hosted Site with `syncStatus` and `syncProgress`, and `commands` lists what Hosted mode can run.
 `gscdump sites` shows the same Sites and progress.
+In Hosted mode, `sites --json` and `auth status --json` have `hostedSync.searchConsole` for each Site. Its `view` is `ready`, `no_data`, `pending`, `paused`, `sync_failed` or `unconnected`.
+`no_data` means that the whole history was synced and Google has nothing for the Site. A synced range alone does not prove traffic.
+`message` says what is wrong, and `nextStep` says who must act. An older gscdump.com omits `searchConsole`. Then claim nothing from it.
 An empty `sites` list means the hosted record has no Sites. Commands that need a Site then stop with `NO_SITES`.
 Tell the user to connect a Site in the place the `NO_SITES` message names.
 A browser login connects Sites on gscdump.com.
@@ -156,6 +159,7 @@ mixes Store rows and live rows.
 - `query --sql` reads the Store only. It stops when no table it names has data.
 - `sql` runs read-only DuckDB SQL against the hosted record in Hosted mode, or against the Store in Local mode (or with `--local`). Pass `--schema` to list available tables, columns, date ranges, and macros.
 - JSON output carries `meta.source`: `local`, `live`, or `hosted`.
+- A Hosted `query` without rows has `meta.noRows`. `why` is `none_in_period` (the days are synced and hold no row), `none_match` (the filters match nothing), `not_covered` (some days are missing), or `no_answer` (no day holds a row yet). Report zero only for `none_in_period`. Without `meta.noRows`, check `sites coverage` first.
 - A failure with JSON output prints `{ "error" }` on stdout and exits 1. See [Stops](#stops).
   Partial coverage and a running sync are normal progress. Run `nextCommand`, or tell the user to.
 - A sync is running only while its heartbeat is recent. A killed sync does not block reads.
@@ -277,8 +281,8 @@ A routing stop also has `siteUrl`. `STORE_RANGE_NOT_COVERED` adds `missingDates`
 | `SITE_NOT_FOUND` | No hosted Site matches `--site` |
 | `SITE_AMBIGUOUS` | More than one hosted Site matches `--site` |
 | `SITE_REQUIRED` | The hosted record has more than one Site. Pass `--site` |
-| `BING_NOT_CONNECTED` | The Site has no hosted Bing connection |
-| `RECORD_NOT_READY` | gscdump has not prepared the Site's record for reads yet |
+| `BING_NOT_CONNECTED` | The Site has no working hosted Bing connection. The message says whether Bing was never connected, its access expired, or a verification waits |
+| `RECORD_NOT_READY` | The Site's record cannot be read. The message names the cause when gscdump.com knows it, such as ended Google access. Retry only when it says to try again |
 | `RANGE_NOT_SYNCED` | The hosted record does not hold the requested dates |
 | `QUOTA_USED_UP` | A Google API quota is used up. The message says when it resets |
 
