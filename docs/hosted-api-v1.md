@@ -251,7 +251,7 @@ its own pauses and setup, and then decides what to show. `viewOf` in
 | --- | --- |
 | `not_applicable.reason` | `not_enabled`, `not_supported` |
 | `unlinked.gap` | `account_not_connected`, `not_linked`, `not_verified`, `inspection_off`, `no_key`, `key_not_verified`, `no_profile` |
-| `broken.fault` | `reauth_required`, `scope_missing`, `permission_lost`, `property_unverified`, `insufficient_permission`, `key_rejected` |
+| `broken.fault` | `reauth_required`, `relink_required`, `scope_missing`, `permission_lost`, `property_unverified`, `insufficient_permission`, `key_rejected` |
 | `moving.step` | `queued`, `running`, `preparing` |
 | `paused.by` | `size_limit`, `sitemap_limit`, `size_unknown`, `idle`, `billing`, `owner` |
 | `failed.cause` | `provider`, `quota`, `ours` (gscdump failed), `site` (the Site's own files or host failed) |
@@ -261,19 +261,23 @@ Rules for the host:
 - `broken` is access that a person must repair. If a provider does not answer, send `work: failed`.
 - Access never changes `data`. If a Google grant is lost, the record stays `held`.
 - A fault appears on every entry it stops. If a Google grant is lost, send it on each data set that reads Google.
-- `held` means gscdump holds rows. `lastRowAt` is the newest day with a row. Covered days alone do not prove a row.
-- If every covered day is empty, send `empty`. If the host cannot tell, send `held` with `lastRowAt: null`.
+- `reauth_required` means the account must sign in again: the provider no longer accepts its grant, the grant has no refresh token, or the Google connection now belongs to another partner.
+- `relink_required` means the account works and the Site must be linked to it again. A new sign-in changes nothing.
+- `held` means gscdump holds rows. `lastRowAt` is the newest day with a row. Send `null` only when gscdump holds rows and does not know their days.
+- If every covered day is empty, send `empty`. Covered days alone do not prove a row. If the host cannot tell whether a row exists, leave the entry out.
+- Send `freshUntil: null` when the host does not know the age of the data, or when the data does not age. A client then never calls it stale.
+- Send `askedAt: null` when the host stores no time for the answer. Never send the time of the read in its place.
 - `complete` says the whole history was asked, not only a preview of it.
 - `live` means each read asks the provider, so a consumer has nothing to wait for.
 - `moving.since` is a stored time of progress, never the time of the read. Work is late when it still moves `waitMs` milliseconds after `since`.
 - `covers.from`, `covers.to`, and `lastRowAt` are the provider's calendar days (`YYYY-MM-DD`), ends included. `askedAt`, `freshUntil`, and `since` are ISO 8601 times.
-- An absent entry means gscdump says nothing about that data set. It never means "not connected".
+- An absent entry means gscdump says nothing about that data set, or cannot tell. It never means "not connected".
 
 Rules for a client:
 
 - The client schema defines a fallback from its first version. A new `_tag`, `step`, or `cause` reads as `{ "_tag": "unknown" }`. A new `reason`, `gap`, `fault`, or `by` stays as sent. New data sets and keys are accepted.
 - Read `unknown` as "a newer host". Never read it as linked, or as no data.
-- A host that predates this field sends no `dataStates`. `resolveSiteDataStates` in `@gscdump/sdk/lifecycle` then reads the older lifecycle fields.
+- A host that predates this field sends no `dataStates`. `resolveSiteDataStates` in `@gscdump/sdk/lifecycle` reads the older lifecycle fields for each absent entry. Those fields cannot tell a Site with rows from one without, so a covered range reads as `held` with `lastRowAt: null`.
 
 ## Record read refusals
 

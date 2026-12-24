@@ -73,6 +73,16 @@ describe('viewOf', () => {
     expect(notices({ data: { ...empty, freshUntil: now - DAY } })).toEqual(['stale'])
   })
 
+  it('never calls data stale when its age is not known', () => {
+    expect(notices({ data: { ...held, freshUntil: null } })).toEqual([])
+    expect(notices({ data: { ...empty, freshUntil: null } })).toEqual([])
+    expect(answerOf(view({ data: { ...held, freshUntil: null } }), 0, { from: day('2026-12-01'), to: day('2026-12-25') }, false)).toBe('none_in_period')
+  })
+
+  it('does not invent a time for an answer of nothing', () => {
+    expect(view({ data: { ...empty, askedAt: null } })).toEqual({ _tag: 'no_data', askedAt: null, notices: [], work: idle })
+  })
+
   it('has nothing to wait for when each read asks the provider', () => {
     expect(view({ data: { _tag: 'live' } })).toMatchObject({ _tag: 'ready', data: 'live', covers: null, notices: [] })
     expect(view({ data: { _tag: 'live' }, access: { _tag: 'broken', fault: 'scope_missing' } })).toMatchObject({ _tag: 'sync_failed', region: 'access', cause: 'scope_missing' })
@@ -281,7 +291,7 @@ describe('resolveSiteDataStates without dataStates: Search Console', () => {
   })
 
   it('reads finished jobs with no covered day as an answer of nothing', () => {
-    expect(searchConsole({ status: 'queryable_live', progress: { completed: 4, total: 4 } })).toMatchObject({ _tag: 'no_data', notices: [] })
+    expect(searchConsole({ status: 'queryable_live', progress: { completed: 4, total: 4 } })).toMatchObject({ _tag: 'no_data', askedAt: null, notices: [] })
   })
 
   it('waits for a new Site, and stops when nothing moves for a day', () => {
@@ -306,6 +316,12 @@ describe('resolveSiteDataStates without dataStates: the other data sets', () => 
   it('does not hold generative AI back while Search Console waits or is on hold', () => {
     expect(other('generativeAi', { status: 'queued', hold: 'size_limit' })).toMatchObject({ _tag: 'ready', data: 'live', notices: [] })
     expect(other('generativeAi', { account: 'reauth_required', status: 'failed' })).toMatchObject({ _tag: 'sync_failed', cause: 'reauth_required' })
+  })
+
+  it('claims no age the older fields do not carry', () => {
+    const { indexing, sitemaps } = resolveSiteDataStates(lifecycle({ indexing: { status: 'no_urls' } }))
+    expect(indexing!.regions.data).toEqual({ _tag: 'empty', askedAt: null, freshUntil: null, complete: true })
+    expect(sitemaps!.regions.data).toMatchObject({ _tag: 'held', freshUntil: null })
   })
 
   it('trap: ready Sitemaps with no URL are an answer of nothing', () => {
@@ -378,6 +394,26 @@ describe('resolveSiteDataStates with dataStates', () => {
         work: { _tag: 'moving', step: 'queued', since: day('2026-12-25'), waitMs: DAY },
       },
     })
+  })
+
+  it('keeps a wire time that is not known as not known', () => {
+    const { bing } = resolveSiteDataStates(lifecycle({
+      dataStates: {
+        bing: { access: { _tag: 'broken', fault: 'relink_required' }, data: { _tag: 'empty', askedAt: null, freshUntil: null, complete: true }, work: { _tag: 'idle' } },
+      },
+    }))
+    expect(bing!.regions).toEqual({
+      access: { _tag: 'broken', fault: 'relink_required' },
+      data: { _tag: 'empty', askedAt: null, freshUntil: null, complete: true },
+      work: idle,
+    })
+  })
+
+  it('reads held data of unknown age from the wire as ready, with no notice', () => {
+    const { indexNow } = resolveSiteDataStates(lifecycle({
+      dataStates: { indexNow: { access: { _tag: 'linked' }, data: { _tag: 'held', covers: null, lastRowAt: null, freshUntil: null, complete: true }, work: { _tag: 'idle' } } },
+    }))
+    expect(viewOf(indexNow!, now + 400 * DAY)).toMatchObject({ _tag: 'ready', notices: [] })
   })
 
   it('does not guess from the older fields when a newer host sends a tag it does not know', () => {

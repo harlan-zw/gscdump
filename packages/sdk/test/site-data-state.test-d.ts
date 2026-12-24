@@ -20,6 +20,10 @@ describe('Site data state types', () => {
     expectTypeOf<keyof SiteDataStates>().toEqualTypeOf<SiteDataSet>()
   })
 
+  it('makes a caller handle a time that is not known', () => {
+    expectTypeOf<Extract<SiteDataView, { _tag: 'no_data' }>['askedAt']>().toEqualTypeOf<number | null>()
+  })
+
   it('keeps the consumer\'s own dependency ids', () => {
     type Id = 'search-console' | 'bing'
     const view = viewOf({} as SiteDataFacts<Id>, 0)
