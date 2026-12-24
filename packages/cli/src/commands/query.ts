@@ -26,6 +26,7 @@ import { renderQuery } from '../render/query'
 import { terminalOutputOptions } from '../render/terminal'
 import { decideRoute, describeStop, liveNote, readRouteState, readSiteStates, resolveReadSite, stopAtRoute } from '../route'
 import { useCliRuntime } from '../runtime'
+import { noRowsNote } from '../site-state'
 import { runLocalSqlMode } from '../sql-runner'
 import { commandLineError } from '../stop'
 import { ALL_SEARCH_TYPES, logger, parseSearchType, setJsonOutput, toCSV } from '../utils'
@@ -282,7 +283,7 @@ export const queryCommand = defineCommand({
     if (!forceLive && (await resolveAuthentication())._tag === 'Hosted') {
       if (dataState || aggregationType)
         logger.warn('--data-state / --aggregation-type are ignored without --live')
-      const { client, site } = await resolveHostedSite(args as Record<string, unknown>, {
+      const { client, site, siteManager, searchConsole } = await resolveHostedSite(args as Record<string, unknown>, {
         name: 'query',
         localAlternative: 'run `gscdump sync --site <site>` first, or pass --live',
       })
@@ -300,6 +301,10 @@ export const queryCommand = defineCommand({
       if (!args.quiet)
         logger.debug(`Querying ${site.siteUrl} through gscdump...`)
       const rows = await queryHostedRows(client, site.siteId, state, usesBrand ? 'live' : undefined)
+      // A live read asks Google, so the record does not explain it.
+      const noRows = rows.length === 0 && searchConsole && !usesBrand
+        ? noRowsNote(searchConsole, { start: startDate, end: endDate }, filterDims.length > 0, siteManager)
+        : null
       await writeOutput({
         output: {
           siteUrl: site.siteUrl,
@@ -307,12 +312,14 @@ export const queryCommand = defineCommand({
           dateRange: { start: startDate, end: endDate },
           total: rows.length,
           data: rows,
-          meta: { source },
+          meta: { source, ...(noRows ? { noRows } : {}) },
         },
         format,
         path: args.output ? String(args.output) : undefined,
         quiet: Boolean(args.quiet),
       })
+      if (noRows && !args.quiet)
+        logger.warn(noRows.message)
       return
     }
     const resolvable = isDatasetResolvable(dimNames as Dimension[], filterDims)

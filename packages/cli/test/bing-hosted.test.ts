@@ -6,6 +6,7 @@ import { runCommand } from 'citty'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bingCommand } from '../src/commands/bing'
 import { createCliRuntime, runWithCliRuntime } from '../src/runtime'
+import { stopDetailsOf } from '../src/stop'
 
 const siteUrl = 'https://example.com/'
 const connected = { _tag: 'connected', searchEngine: 'bing', remoteSiteUrl: siteUrl, verified: true, scopes: ['webmaster.manage'], tokenExpiresAt: null, lastEvidenceAt: null }
@@ -18,6 +19,7 @@ describe('hosted Bing commands', () => {
   let requests: URL[]
   let unavailable: boolean
   let changedSnapshot: boolean
+  let connection: Record<string, unknown>
 
   beforeEach(async () => {
     runtime = createCliRuntime({
@@ -28,6 +30,7 @@ describe('hosted Bing commands', () => {
     requests = []
     unavailable = false
     changedSnapshot = false
+    connection = connected
     vi.spyOn(console, 'log').mockImplementation((...args) => output.push(args.join(' ')))
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = new URL(input)
@@ -39,7 +42,7 @@ describe('hosted Bing commands', () => {
       }
       expect(new Headers(init?.headers).get('authorization')).toBe('Bearer gsd_user_private')
       if (url.pathname.endsWith('/connection'))
-        return envelope(connected)
+        return envelope(connection)
       if (url.pathname.endsWith('/bing/data')) {
         const offset = Number(url.searchParams.get('offset'))
         const rows = Array.from({ length: offset === 0 ? 500 : 1 }, (_, i) => ({ date: '2026-08-11', clicks: i + offset, impressions: 1000 }))
@@ -84,6 +87,18 @@ describe('hosted Bing commands', () => {
     unavailable = true
     await expect(dump()).rejects.toThrow('missing')
     await expect(fs.access(path.join(runtime.configDir, 'export'))).rejects.toThrow()
+  })
+
+  it.each([
+    [{ _tag: 'disconnected', searchEngine: 'bing' }, 'Bing is not connected for', 'login'],
+    [{ ...connected, _tag: 'reauthorization-required' }, 'Bing access expired for', 'login'],
+    [{ ...connected, _tag: 'unavailable', reason: 'permission-lost' }, 'Bing no longer lists', 'login'],
+    [{ _tag: 'verification-required', searchEngine: 'bing', remoteSiteUrl: siteUrl, verified: false, verification: { _tag: 'cname', name: 'abc', value: 'verify.bing.com' } }, 'Bing has not verified', 'verify'],
+  ])('names the cause and the next command for %o', async (state, message, command) => {
+    connection = state
+    const error = await dump().then(() => null, (thrown: Error) => thrown)
+    expect(error?.message).toContain(`${message} sc-domain:example.com`)
+    expect(stopDetailsOf(error)).toMatchObject({ code: 'BING_NOT_CONNECTED', nextCommand: `gscdump bing ${command} --site s_site` })
   })
 
   it('refuses mixed snapshots instead of publishing a corrupt dump', async () => {

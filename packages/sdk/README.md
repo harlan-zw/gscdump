@@ -75,6 +75,7 @@ for (const site of data.sites) {
 ```
 
 An absent entry means that gscdump says nothing about the data set.
+`readSiteDataStates` reads a `dataStates` field without a lifecycle Site around it.
 The [Site data state contract](../../docs/hosted-api-v1.md#site-data-states) lists every value.
 
 `@gscdump/sdk/indexing` holds the pure indexing dashboard maths: Portfolio

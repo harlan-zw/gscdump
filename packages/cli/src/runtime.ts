@@ -1,4 +1,5 @@
 import type { ConsolaInstance } from 'consola'
+import type { SiteNote } from './hosted-query'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import os from 'node:os'
 import path from 'node:path'
@@ -19,6 +20,8 @@ export interface CliRuntime {
   logger: ConsolaInstance
   quiet: boolean
   rawArgs: string[]
+  /** Set when a hosted Site is resolved, so a refused read can name its cause. */
+  siteNote?: SiteNote
 }
 
 export interface CreateCliRuntimeOptions {

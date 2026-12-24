@@ -263,7 +263,17 @@ export function resolveSiteDataStates(input: SiteDataStatesInput): SiteDataState
   const states: SiteDataStatesFacts = {}
   for (const [dataSet, regions] of Object.entries(deriveRegions(input)))
     states[dataSet as SiteDataSet] = { regions, readAt }
-  for (const [dataSet, sent] of Object.entries(input.site.dataStates ?? {})) {
+  return { ...states, ...readSiteDataStates(input.site.dataStates ?? {}, readAt) }
+}
+
+/**
+ * The facts in a `dataStates` field alone, for a reader that has no lifecycle
+ * Site, such as the CLI. A data set that gscdump did not send stays absent, and
+ * a tag that this version does not know becomes `unknown`.
+ */
+export function readSiteDataStates(dataStates: SiteDataStatesClient, readAt: number): SiteDataStatesFacts {
+  const states: SiteDataStatesFacts = {}
+  for (const [dataSet, sent] of Object.entries(dataStates)) {
     if (isSiteDataSet(dataSet) && sent)
       states[dataSet] = { regions: regionsFromWire(sent as SiteDataStateClient), readAt }
   }

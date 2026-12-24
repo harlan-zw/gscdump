@@ -13,6 +13,7 @@ import { isUsageError } from './command-registry'
 import { describeRecordReadRefusal } from './hosted-query'
 import { HOSTED_SESSION_EXPIRED, hostedV1UnauthorizedStop, isHostedV1Error, isSessionExpiredError } from './hosted-session'
 import { quotaStopOf } from './quota-ledger'
+import { useCliRuntime } from './runtime'
 import { isUserStop, stopDetailsOf } from './stop'
 
 const QUOTA_MESSAGE_RE = /quota|rate\s*limit/i
@@ -253,7 +254,7 @@ export function describeCliError(error: unknown): CliErrorReport {
     return { kind: 'expected', message: unauthorizedV1.message, hint: '', showAuthSources: false, stop: unauthorizedV1 }
   const refusal = recordReadRefusalOf(error)
   if (refusal) {
-    const text = describeRecordReadRefusal(refusal)
+    const text = describeRecordReadRefusal(refusal, useCliRuntime().siteNote)
     return { kind: 'expected', ...text, showAuthSources: false, stop: recordReadStop(refusal, text) }
   }
   if (isHostedV1Error(error))
