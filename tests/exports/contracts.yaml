@@ -190,8 +190,17 @@
   searchTypeSupportsDimensions: function
   searchTypeSupportsQueries: function
   singleRowLookup: function
+  SITE_DATA_ACCESS_FAULTS: object
+  SITE_DATA_FAILURES: object
+  SITE_DATA_LINK_GAPS: object
+  SITE_DATA_NOT_APPLICABLE_REASONS: object
+  SITE_DATA_PAUSES: object
+  SITE_DATA_SETS: object
+  SITE_DATA_WORK_STEPS: object
   SITE_HOLD_REASONS: object
   siteDailyTimeseries: function
+  siteDataStatesV1Schemas: object
+  siteDataStateV1Schemas: object
   siteHoldReasonSchema: object
   siteIntIdCrosswalkResponseSchema: object
   siteListItemSchema: object

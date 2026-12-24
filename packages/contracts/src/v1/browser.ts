@@ -17,6 +17,7 @@ import {
   sitemapStatuses,
 } from '../onboarding'
 import { GSC_SEARCH_TYPES } from '../search-types'
+import { siteDataStatesV1Schemas } from '../site-data-state'
 import { siteVersionIdentityResponseSchema } from '../site-version'
 import { defineResponseObject, defineSuccessResponse } from './http-core'
 import { createRealtimeV1Schemas } from './realtime'
@@ -127,6 +128,7 @@ function lifecycleResponseSchemas(ids: RealtimeV1Schemas) {
       indexing: indexing.producer,
       hold: siteHoldReasonSchema.nullable(),
       registration: siteVersionIdentityResponseSchema.optional(),
+      dataStates: siteDataStatesV1Schemas.producer.optional(),
       latestError: latestError.producer.nullable(),
       updatedAt: z.iso.datetime(),
     },
@@ -146,6 +148,9 @@ function lifecycleResponseSchemas(ids: RealtimeV1Schemas) {
       // Absent when the host sends none: an older host, a user key, or a Site
       // whose identity read would refuse. Read the identity operation then.
       registration: siteVersionIdentityResponseSchema.optional(),
+      // Absent from a host that predates Site data states. Read the older
+      // fields through `resolveSiteDataStates` in `@gscdump/sdk/lifecycle` then.
+      dataStates: siteDataStatesV1Schemas.client.optional(),
       latestError: latestError.client.nullable(),
       updatedAt: z.iso.datetime(),
     },

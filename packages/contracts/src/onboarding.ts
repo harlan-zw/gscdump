@@ -1,4 +1,5 @@
 import type { SiteHoldReason } from './entitlements'
+import type { SiteDataStates } from './site-data-state'
 
 export const GSCDUMP_ONBOARDING_CONTRACT_VERSION = '2026-05-11' as const
 
@@ -199,6 +200,8 @@ export interface PartnerLifecycleSite {
   }
   /** Why gscdump holds the Site before its Backfill, or `null` when it does not hold it. */
   hold: SiteHoldReason | null
+  /** What gscdump knows about each data set of the Site. Absent from a host that does not send it. */
+  dataStates?: SiteDataStates
   latestError: LifecycleError | null
   lifecycleRevision: number
   updatedAt: string

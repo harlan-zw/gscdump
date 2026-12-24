@@ -95,10 +95,13 @@
   issueGroups: object
   severityOrder: object
 ./lifecycle:
+  answerOf: function
   findLifecycleSite: function
   isLifecycleBackfillComplete: function
   lifecycleSiteToSyncStatus: function
   resolveLifecycleBackfill: function
+  resolveSiteDataStates: function
+  viewOf: function
 ./partner:
   createPartnerClient: function
 ./partner-errors:
