@@ -127,6 +127,8 @@ const cases: readonly TreeShakeCase[] = [
     maxBytes: 20_000,
     allowedImports: ['@gscdump/contracts/v1/realtime'],
   },
+  { entry: 'packages/sdk/dist/lifecycle.mjs', exportName: 'viewOf', maxBytes: 2_500 },
+  { entry: 'packages/sdk/dist/lifecycle.mjs', exportName: 'resolveSiteDataStates', maxBytes: 5_000 },
   {
     entry: 'packages/sdk/dist/indexing.mjs',
     exportName: 'portfolioIssueCounts',

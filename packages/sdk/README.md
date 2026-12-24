@@ -56,6 +56,27 @@ const report = await gscdump.queryAnalyticsReport({
 })
 ```
 
+`@gscdump/sdk/lifecycle` decides what to show for each of a Site's data sets.
+`resolveSiteDataStates` reads one lifecycle Site. `viewOf` turns each Site data
+state into one view, and `answerOf` says what zero rows means.
+
+```ts
+import { answerOf, resolveSiteDataStates, viewOf } from '@gscdump/sdk/lifecycle'
+
+const readAt = Date.now()
+const { data } = await gscdump.getUserLifecycle({ params: { userId: 'u_01' } })
+
+for (const site of data.sites) {
+  const states = resolveSiteDataStates({ account: data.account, site, readAt })
+  const view = viewOf(states.searchConsole!, Date.now())
+  if (view._tag === 'ready')
+    console.log(site.requestedUrl, view.covers, view.notices)
+}
+```
+
+An absent entry means that gscdump says nothing about the data set.
+The [Site data state contract](../../docs/hosted-api-v1.md#site-data-states) lists every value.
+
 `@gscdump/sdk/indexing` holds the pure indexing dashboard maths: Portfolio
 stacks and issue counts, the Indexing window, the Indexing overview, the Trust
 gate, Index cohorts, the Regression lead, and the Portfolio Markdown export.

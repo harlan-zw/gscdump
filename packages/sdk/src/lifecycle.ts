@@ -4,6 +4,27 @@
 
 import type { GscdumpSyncStatusResponse, LifecycleProgress, PartnerLifecycleSite, SiteHoldReason } from '@gscdump/contracts'
 
+export {
+  answerOf,
+  resolveSiteDataStates,
+  viewOf,
+} from './site-data-state'
+export type {
+  SiteDataAccess,
+  SiteDataAnswer,
+  SiteDataContent,
+  SiteDataFacts,
+  SiteDataFailure,
+  SiteDataNotice,
+  SiteDataPeriod,
+  SiteDataRegions,
+  SiteDataStatesFacts,
+  SiteDataStatesInput,
+  SiteDataUnknown,
+  SiteDataView,
+  SiteDataWork,
+} from './site-data-state'
+
 /**
  * Stable lifecycle fields shared by the legacy partner response and public v1.
  * Keeping the adapters structural lets consumers migrate to v1 without
@@ -59,6 +80,10 @@ function normalizeGscPropertyKey(url: string | null | undefined): string {
  * - `Held`: no Backfill starts until the user acts. `size_pending` is still
  *   measuring, so it reads as `Starting`.
  * - `Failed`: the Backfill stopped.
+ *
+ * This names the progress of one Backfill. It cannot say whether rows exist,
+ * and it reads a lost Google grant as `Failed`. To decide what a person sees,
+ * use `resolveSiteDataStates` and `viewOf`.
  */
 export type LifecycleBackfill
   = | { _tag: 'Starting' }

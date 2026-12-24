@@ -229,6 +229,52 @@ reads it on the D1 primary during the lifecycle read.
 - A host that predates this field sends no `registration`. Read the identity operation then.
 - A `registration` is as old as the lifecycle read that carried it. `identity.dataVersion` changes when a sync writes rows, so a cached lifecycle is not a live identity read.
 
+## Site data states
+
+A lifecycle Site can carry `dataStates`. It says what gscdump knows about each
+of the Site's data sets: `searchConsole`, `indexing`, `sitemaps`, `bing`,
+`indexNow`, `generativeAi`, and `socialProfiles`.
+
+Each entry is a Site data state with three regions:
+
+| Region | Question | `_tag` values |
+| --- | --- | --- |
+| `access` | Can gscdump ask the provider about this Site? | `not_applicable`, `unlinked`, `linked`, `broken` |
+| `data` | What does gscdump hold? | `none`, `live`, `empty`, `held` |
+| `work` | Is anything on its way? | `idle`, `moving`, `paused`, `failed` |
+
+gscdump sends facts, never a view. A consumer adds what only it knows, such as
+its own pauses and setup, and then decides what to show. `viewOf` in
+`@gscdump/sdk/lifecycle` is the shared rule for that step.
+
+| Field | Values |
+| --- | --- |
+| `not_applicable.reason` | `not_enabled`, `not_supported` |
+| `unlinked.gap` | `account_not_connected`, `not_linked`, `not_verified`, `inspection_off`, `no_key`, `key_not_verified`, `no_profile` |
+| `broken.fault` | `reauth_required`, `scope_missing`, `permission_lost`, `property_unverified`, `insufficient_permission`, `key_rejected` |
+| `moving.step` | `queued`, `running`, `preparing` |
+| `paused.by` | `size_limit`, `sitemap_limit`, `size_unknown`, `idle`, `billing`, `owner` |
+| `failed.cause` | `provider`, `quota`, `ours` (gscdump failed), `site` (the Site's own files or host failed) |
+
+Rules for the host:
+
+- `broken` is access that a person must repair. If a provider does not answer, send `work: failed`.
+- Access never changes `data`. If a Google grant is lost, the record stays `held`.
+- A fault appears on every entry it stops. If a Google grant is lost, send it on each data set that reads Google.
+- `held` means gscdump holds rows. `lastRowAt` is the newest day with a row. Covered days alone do not prove a row.
+- If every covered day is empty, send `empty`. If the host cannot tell, send `held` with `lastRowAt: null`.
+- `complete` says the whole history was asked, not only a preview of it.
+- `live` means each read asks the provider, so a consumer has nothing to wait for.
+- `moving.since` is a stored time of progress, never the time of the read. Work is late when it still moves `waitMs` milliseconds after `since`.
+- `covers.from`, `covers.to`, and `lastRowAt` are the provider's calendar days (`YYYY-MM-DD`), ends included. `askedAt`, `freshUntil`, and `since` are ISO 8601 times.
+- An absent entry means gscdump says nothing about that data set. It never means "not connected".
+
+Rules for a client:
+
+- The client schema defines a fallback from its first version. A new `_tag`, `step`, or `cause` reads as `{ "_tag": "unknown" }`. A new `reason`, `gap`, `fault`, or `by` stays as sent. New data sets and keys are accepted.
+- Read `unknown` as "a newer host". Never read it as linked, or as no data.
+- A host that predates this field sends no `dataStates`. `resolveSiteDataStates` in `@gscdump/sdk/lifecycle` then reads the older lifecycle fields.
+
 ## Record read refusals
 
 By default, if the Site's record cannot serve an `analytics.rows.query` read, the host
