@@ -97,10 +97,47 @@ const SAFE_TABLE_FUNCTIONS = new Set([
 ])
 /** These read the table that their first argument names, so that name is a table of the statement. */
 const FUNCTIONS_OF_A_TABLE = new Set(['histogram', 'histogram_values'])
+/** DuckDB reads that argument as SQL once more, so quotes and dots inside the name would name another table. */
+const PLAIN_TABLE_NAME = /^[^\s"'`.\\]+$/
 
+// The schemas and views that every DuckDB session has. A caller's own `pg_totals` is fine.
 const SYSTEM_CATALOG_NAMES = new Set([
+  'duckdb_columns',
+  'duckdb_constraints',
+  'duckdb_databases',
+  'duckdb_indexes',
+  'duckdb_logs',
+  'duckdb_schemas',
+  'duckdb_secrets',
+  'duckdb_settings',
+  'duckdb_tables',
+  'duckdb_types',
+  'duckdb_views',
   'information_schema',
+  'pg_am',
+  'pg_attrdef',
+  'pg_attribute',
   'pg_catalog',
+  'pg_class',
+  'pg_collation',
+  'pg_constraint',
+  'pg_database',
+  'pg_depend',
+  'pg_description',
+  'pg_enum',
+  'pg_index',
+  'pg_indexes',
+  'pg_namespace',
+  'pg_prepared_statements',
+  'pg_proc',
+  'pg_sequence',
+  'pg_sequences',
+  'pg_settings',
+  'pg_tables',
+  'pg_tablespace',
+  'pg_type',
+  'pg_views',
+  'pragma_database_list',
   'sqlite_master',
   'sqlite_schema',
   'sqlite_temp_master',
@@ -144,16 +181,14 @@ const CLAUSE_END_KEYWORDS = new Set([
 // `main.pages` and `memory.main.pages` are a table of the session. Any other qualified name can only be a file.
 const SESSION_SCHEMAS = new Set(['main', 'memory', 'temp'])
 const CLOSING_BRACKETS: Record<string, string> = { '(': ')', '[': ']', '{': '}' }
-/** DuckDB refuses deeper text itself (`max_expression_depth`). */
-const MAX_BRACKET_DEPTH = 1_000
+/** The time that DuckDB needs to plan nested lists and joins grows fast with their depth. Our deepest query has 15 levels. */
+const MAX_BRACKET_DEPTH = 100
+/** DuckDB plans the body of a lambda twice, so each level inside another doubles the work. */
+const MAX_LAMBDA_DEPTH = 8
 
 function isBannedFunction(name: string): boolean {
   return BANNED_FUNCTIONS.has(name) || name.endsWith('_scan')
     || (BANNED_FUNCTION_PREFIX.test(name) && !SAFE_PG_FUNCTIONS.has(name))
-}
-
-function isSystemCatalog(name: string): boolean {
-  return SYSTEM_CATALOG_NAMES.has(name) || name.startsWith('duckdb_') || name.startsWith('pragma_')
 }
 
 function isWord(token: SqlToken | undefined, word: string): boolean {
@@ -178,6 +213,8 @@ interface Statement {
   closing: ReadonlyMap<number, number>
   bracketsMatch: boolean
   depth: number
+  /** The most lambdas, each inside the body or the arguments of another. */
+  lambdaDepth: number
 }
 
 /** After `AS` and after a dot, every word is a name: `SELECT 1 AS from FROM pages`. */
@@ -194,23 +231,37 @@ function namesAsNames(tokens: readonly SqlToken[]): SqlToken[] {
 function readStatement(sql: readonly SqlToken[]): Statement {
   const tokens = namesAsNames(sql)
   const closing = new Map<number, number>()
-  const open: number[] = []
+  const open: Array<{ index: number, lambda: boolean, innerLambdas: number }> = []
   let bracketsMatch = true
   let depth = 0
+  let lambdaDepth = 0
   for (const [index, token] of tokens.entries()) {
+    const level = open.at(-1)
     if (opensBracket(token)) {
-      open.push(index)
+      open.push({ index, lambda: false, innerLambdas: 0 })
       depth = Math.max(depth, open.length)
     }
     else if (isOperator(token, ')') || isOperator(token, ']') || isOperator(token, '}')) {
-      const opener = open.pop()
-      if (opener === undefined || CLOSING_BRACKETS[tokens[opener]!.value] !== token.value)
+      open.pop()
+      if (!level || CLOSING_BRACKETS[tokens[level.index]!.value] !== token.value) {
         bracketsMatch = false
-      else
-        closing.set(opener, index)
+        continue
+      }
+      closing.set(level.index, index)
+      const lambdas = level.innerLambdas + Number(level.lambda)
+      lambdaDepth = Math.max(lambdaDepth, lambdas)
+      const outer = open.at(-1)
+      if (outer)
+        outer.innerLambdas = Math.max(outer.innerLambdas, lambdas)
+    }
+    else if (level && (isWord(token, 'lambda')
+      || (isOperator(token, '-') && isOperator(tokens[index + 1], '>') && tokens[index + 1]!.start === token.end)
+      || (isWord(token, 'for') && isOperator(tokens[level.index], '[')))) {
+      // `lambda x: …`, `x -> …`, and the list `[… for x in …]`, which is a lambda too.
+      level.lambda = true
     }
   }
-  return { tokens, closing, bracketsMatch: bracketsMatch && open.length === 0, depth }
+  return { tokens, closing, bracketsMatch: bracketsMatch && open.length === 0, depth, lambdaDepth }
 }
 
 /** The CTE names of one query level. A linked list, so that a level costs nothing when it adds none. */
@@ -270,7 +321,7 @@ function inspectStatement(statement: Statement): SqlInspection {
   }
 
   /** Records the table whose name starts at `start`, and returns the index after the name. */
-  function readTableName(start: number, end: number, ctes: CteScope | null): { next: number, name: string } {
+  function readTableName(start: number, end: number, ctes: CteScope | null): { next: number, name: string, path: readonly string[] } {
     const path = [tokens[start]!.value]
     let i = start + 1
     while (i + 1 < end && isOperator(tokens[i], '.')) {
@@ -280,8 +331,8 @@ function inspectStatement(statement: Statement): SqlInspection {
     }
     const name = path.at(-1)!
     if (isOperator(tokens[i], '('))
-      return { next: i, name }
-    const system = path.find(part => isSystemCatalog(part) || part.startsWith('pg_'))
+      return { next: i, name, path }
+    const system = path.find(part => SYSTEM_CATALOG_NAMES.has(part))
     if (system !== undefined)
       found.systemRelations.add(system)
     if (path.length > 1 || !hasCte(ctes, name, start)) {
@@ -289,7 +340,15 @@ function inspectStatement(statement: Statement): SqlInspection {
       if (path.slice(0, -1).some(part => !SESSION_SCHEMAS.has(part)) || name.includes('.'))
         found.fileRelations.add(path.join('.'))
     }
-    return { next: i, name }
+    return { next: i, name, path }
+  }
+
+  /** `histogram(pages, clicks)` reads `pages`. Records it, and tells if the first argument is a plain table name. */
+  function readTableArgument(open: number, close: number, ctes: CteScope | null): boolean {
+    if (!isIdentifier(tokens[open + 1]))
+      return false
+    const { next, path } = readTableName(open + 1, close + 1, ctes)
+    return isOperator(tokens[next], ',') && path.every(part => PLAIN_TABLE_NAME.test(part))
   }
 
   /** An argument list is an expression too, and its FROM is syntax: `extract(year FROM date)`. */
@@ -309,7 +368,8 @@ function inspectStatement(statement: Statement): SqlInspection {
 
   /**
    * Where the recursive part of a CTE starts: after its last UNION. Only there is
-   * its own name the CTE. Before it, DuckDB reads a table with that name.
+   * its own name the CTE. Before it, DuckDB reads a table with that name, and with
+   * `UNION BY NAME` it does so in the whole body.
    */
   function recursivePart(start: number, end: number): number {
     if (isOperator(tokens[start], '(') && closingBracket(start, end) === end - 1)
@@ -320,7 +380,7 @@ function inspectStatement(statement: Statement): SqlInspection {
       if (opensBracket(token))
         i = closingBracket(i, end)
       else if (isWord(token, 'union'))
-        last = i
+        last = tokens.slice(i + 1, i + 4).some((next, at, words) => isWord(next, 'by') && isWord(words[at + 1], 'name')) ? Number.POSITIVE_INFINITY : i
       else if (isWord(token, 'except'))
         last = Number.POSITIVE_INFINITY
     }
@@ -403,16 +463,12 @@ function inspectStatement(statement: Statement): SqlInspection {
             i = next
             if (isOperator(tokens[i], '(')) {
               const close = closingBracket(i, end)
-              if (FUNCTIONS_OF_A_TABLE.has(name) && isIdentifier(tokens[i + 1])
-                && isOperator(tokens[readTableName(i + 1, close + 1, ctes).next], ',')) {
-                // The name is recorded as a table, and the call is safe with it.
-              }
-              else if (name === 'summary' && startsQuery(i + 1, close)) {
-                // DuckDB never returns from `summary(table)`. It needs a subquery.
-              }
-              else {
+              // DuckDB never returns from `summary(table)`. It needs a subquery.
+              const known = FUNCTIONS_OF_A_TABLE.has(name)
+                ? readTableArgument(i, close, ctes)
+                : name === 'summary' && startsQuery(i + 1, close)
+              if (!known)
                 found.tableFunctions.add(name)
-              }
             }
           }
           else {
@@ -552,6 +608,8 @@ export function checkReadOnlySql(sql: string, options: SqlCheckOptions = {}): Sq
     return refuse('the parentheses do not match')
   if (statement.depth > MAX_BRACKET_DEPTH)
     return refuse(`more than ${MAX_BRACKET_DEPTH} nested parentheses`)
+  if (statement.lambdaDepth > MAX_LAMBDA_DEPTH)
+    return refuse(`more than ${MAX_LAMBDA_DEPTH} nested lambdas`)
 
   const found = inspectStatement(statement)
   const readsFiles = options.readableFiles !== undefined
@@ -572,7 +630,8 @@ export function checkReadOnlySql(sql: string, options: SqlCheckOptions = {}): Sq
     return refuse(wrongFile)
   if (found.readsStringAsTable)
     return refuse('disallowed string literal table source')
-  const [systemRelation = tokens.find(token => isIdentifier(token) && isSystemCatalog(token.value))?.value] = found.systemRelations
+  // The walk finds each table. These names have no other use, so look for them everywhere too. A column can be called `pg_type`.
+  const [systemRelation = tokens.find(token => isIdentifier(token) && SYSTEM_CATALOG_NAMES.has(token.value) && (token.value === 'pg_catalog' || !token.value.startsWith('pg_')))?.value] = found.systemRelations
   if (systemRelation !== undefined)
     return refuse(`disallowed system relation: ${systemRelation}`)
   const [file] = found.fileRelations

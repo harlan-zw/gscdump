@@ -352,7 +352,11 @@ describe('checkReadOnlySql', () => {
     'SELECT * FROM summary((SELECT * FROM pages))',
     'WITH RECURSIVE dates(d) AS (SELECT DATE \'2026-01-01\' UNION ALL SELECT d + 1 FROM dates WHERE d < DATE \'2026-01-09\') SELECT * FROM dates',
     'SELECT pg_typeof(clicks), histogram(clicks) FROM pages ORDER BY (clicks) DESC',
-    `SELECT ${'('.repeat(900)}1${')'.repeat(900)}`,
+    `SELECT ${'replace('.repeat(60)}url${', \'a\', \'b\')'.repeat(60)} FROM pages`,
+    'WITH pg_totals AS (SELECT sum(clicks) AS n FROM pages) SELECT n AS pg_type FROM pg_totals',
+    'WITH pg_settings AS (SELECT 1) SELECT * FROM pages',
+    'SELECT list_transform(list_filter([1, 2], lambda x: x > 1), lambda y: list_sum(list_transform([y], lambda z: z + 1)))',
+    'SELECT [upper(w) FOR w IN split(url, \'/\') IF len(w) > 1], coalesce(url->>\'a\', lower(url->\'b\'->>\'c\')) FROM pages',
     'SELECT count(*) FILTER (WHERE url LIKE \'%a%\') OVER (PARTITION BY date) FROM pages QUALIFY row_number() OVER () = 1',
   ])('allows %s', async (sql) => {
     expect(await parse(sql), 'DuckDB must accept the example as a query').toMatchObject({ tables: expect.anything() })
@@ -389,14 +393,41 @@ describe('checkReadOnlySql', () => {
     expect(inspectSql('WITH RECURSIVE pages AS (SELECT * FROM pages) SELECT * FROM pages').relations).toEqual(new Set(['pages']))
     expect(inspectSql('WITH RECURSIVE pages(n) AS ((SELECT 1 FROM pages UNION ALL SELECT n + 1 FROM pages)) SELECT * FROM pages').relations).toEqual(new Set(['pages']))
     expect(inspectSql('WITH RECURSIVE pages(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM pages) SELECT * FROM pages').relations).toEqual(new Set())
+    // `UNION BY NAME` is not recursive to DuckDB.
+    expect(inspectSql('WITH RECURSIVE pages(n) AS (SELECT 1 AS n UNION ALL BY NAME SELECT n + 1 AS n FROM pages) SELECT * FROM pages').relations).toEqual(new Set(['pages']))
+    expect(checkReadOnlySql('WITH RECURSIVE "a.csv"(n) AS (SELECT 1 AS n UNION BY NAME SELECT * FROM "a.csv") SELECT * FROM "a.csv"').ok).toBe(false)
     expect(inspectSql('SELECT * FROM histogram(pages, clicks)').relations).toEqual(new Set(['pages']))
   })
 
-  it('allows the nesting that DuckDB allows', async () => {
-    for (const depth of [990, 1_010]) {
-      const sql = `SELECT ${'('.repeat(depth)}1${')'.repeat(depth)}`
-      expect(checkReadOnlySql(sql).ok, String(depth)).toBe(await parse(sql) !== null)
+  it('stops nesting that takes DuckDB longer than a request has', () => {
+    const nested = (depth: number, open: string, inner: string, close: string) => `SELECT ${open.repeat(depth)}${inner}${close.repeat(depth)}`
+    expect(checkReadOnlySql(nested(100, '[', '1', ']')).ok).toBe(true)
+    expect(checkReadOnlySql(nested(101, '[', '1', ']'))).toEqual({ ok: false, reason: 'more than 100 nested parentheses' })
+    // Each level of these doubles the work. 24 levels do not answer in a minute.
+    for (const [open, inner, close] of [
+      ['list_transform([1], lambda x: ', 'x', ')'],
+      ['list_transform([1], x -> ', 'x', ')'],
+      ['[', '1', ' FOR x IN [1]]'],
+    ] as const) {
+      expect(checkReadOnlySql(nested(8, open, inner, close)).ok, open).toBe(true)
+      expect(checkReadOnlySql(nested(9, open, inner, close)), open).toEqual({ ok: false, reason: 'more than 8 nested lambdas' })
     }
+  })
+
+  it('knows every function of the engine that reads the table in its argument', async () => {
+    // `query_table` reads the name as SQL again, so a quote inside it names another table.
+    const macros = (await conn.runAndReadAll(`SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_type = 'table_macro' ORDER BY 1`)).getRowsJS().map(([name]) => String(name))
+    const typed = (await conn.runAndReadAll(`SELECT DISTINCT function_name FROM duckdb_functions() WHERE list_contains(parameter_types, 'TABLE') ORDER BY 1`)).getRowsJS().map(([name]) => String(name))
+    expect(macros).toContain('histogram_values')
+    expect(typed).toEqual(['summary'])
+    await conn.run('CREATE OR REPLACE TEMP VIEW pages AS SELECT 1 AS clicks')
+    for (const name of [...macros, ...typed, 'query_table']) {
+      for (const source of ['"""pg_settings"""', '`"pg_settings"`', 'main."""pg_settings"""', '"main.pages"', '"""main"".""pages"""', '\'pages\'', '"a b"', 'lower(\'pages\')', 'source := pages']) {
+        const sql = `SELECT * FROM ${name}(${source}, clicks)`
+        expect(checkReadOnlySql(sql), sql).toMatchObject({ ok: false })
+      }
+    }
+    expect((await conn.runAndReadAll('SELECT count(*) FROM histogram_values("""pg_settings""", name)')).getRowsJS()[0]![0]).not.toBe(0n)
   })
 
   it('tells how to write summary(), which never returns for a table name', () => {
@@ -550,7 +581,7 @@ describe('the functions that the guard lets through', () => {
     await writeFile(file, 'url,clicks\nhttps://example.com/a,3\n')
     process.env.SQL_PROBE = 'environment-value'
     try {
-      await conn.run(`CREATE TEMP VIEW pages AS SELECT url, clicks FROM read_csv('${file}')`)
+      await conn.run(`CREATE OR REPLACE TEMP VIEW pages AS SELECT url, clicks FROM read_csv('${file}')`)
       await conn.run('CREATE TEMP TABLE numbers AS SELECT oid::BIGINT AS i FROM pg_catalog.pg_class UNION SELECT oid FROM pg_catalog.pg_namespace UNION SELECT i FROM range(-1, 40) t(i)')
       await conn.run(`CREATE TEMP TABLE texts AS SELECT name AS s FROM duckdb_settings() WHERE name IN ('memory_limit', 'allowed_paths', 'temp_directory', 'threads') UNION SELECT unnest(['pages', 'main', 'temp', 'SQL_PROBE', 'pg_class', '%', '.', 'SELECT 1'])`)
       const names = (await conn.runAndReadAll('SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_type IN (\'scalar\', \'macro\', \'aggregate\', \'window\') ORDER BY 1')).getRowsJS().map(([name]) => String(name))
