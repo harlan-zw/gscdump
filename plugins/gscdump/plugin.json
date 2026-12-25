@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "gscdump",
   "description": "Google Search Console data for agents. Query retained analytics and indexing evidence for owned Sites.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "author": {
     "name": "Harlan Wilton",
     "url": "https://gscdump.com"

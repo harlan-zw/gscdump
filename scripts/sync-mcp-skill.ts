@@ -9,13 +9,13 @@
 // Usage, from the repository root:
 //   pnpm skill:sync-mcp                    # the published Skill
 //   pnpm skill:sync-mcp --from <SKILL.md>  # a Skill that is not deployed yet
-//   pnpm skill:sync-mcp --check            # compare the copy with the published Skill
+//   pnpm skill:sync-mcp --check            # fail when the published Skill differs, warn when the site does not answer
 
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const SKILL_URL = 'https://gscdump.com/skills/gscdump-mcp/SKILL.md'
 const INDEX_URL = 'https://gscdump.com/.well-known/agent-skills/index.json'
@@ -31,12 +31,17 @@ function assertMcpSkill(bytes: Uint8Array): void {
     throw new Error('The file does not start with the gscdump-mcp Skill frontmatter.')
 }
 
+/** The site did not give one Skill to compare with. It says nothing about the copy. */
+class SkillUnreachable extends Error {}
+
 /** The published Skill. Its bytes must match the digest that the site lists. */
 export async function publishedMcpSkill(request: typeof fetch = fetch): Promise<Uint8Array> {
   const read = async (url: string) => {
-    const response = await request(url)
+    const response = await request(url, { signal: AbortSignal.timeout(30_000) }).catch((error: unknown) => {
+      throw new SkillUnreachable(`${url} did not answer.`, { cause: error })
+    })
     if (!response.ok)
-      throw new Error(`${url} answered ${response.status}.`)
+      throw new SkillUnreachable(`${url} answered ${response.status}.`)
     return response
   }
   const [skill, index] = await Promise.all([
@@ -46,7 +51,7 @@ export async function publishedMcpSkill(request: typeof fetch = fetch): Promise<
   assertMcpSkill(skill)
   const listed = index.skills?.find(entry => entry.name === 'gscdump-mcp')?.digest
   if (listed !== skillDigest(skill))
-    throw new Error(`The digest of ${SKILL_URL} is not the one that ${INDEX_URL} lists. A deploy can be running. Try again.`)
+    throw new SkillUnreachable(`The digest of ${SKILL_URL} is not the one that ${INDEX_URL} lists. A deploy can be running. Try again.`)
   return skill
 }
 
@@ -56,22 +61,35 @@ export async function writeMcpSkillCopy(root: string, skill: Uint8Array): Promis
   await writeFile(path.join(root, MCP_SKILL_RECORD), `${JSON.stringify({ source: SKILL_URL, digest: skillDigest(skill) }, null, 2)}\n`)
 }
 
-/** Fails when somebody edited the copy, or when `published` is newer than it. */
-export async function checkMcpSkillCopy(root: string, published?: Uint8Array): Promise<void> {
-  const copy = skillDigest(await readFile(path.join(root, MCP_SKILL_COPY)))
+/** Fails when somebody edited the copy. It needs no network. */
+export async function checkMcpSkillCopy(root: string): Promise<void> {
   const record = JSON.parse(await readFile(path.join(root, MCP_SKILL_RECORD), 'utf8')) as { digest?: unknown }
-  if (record.digest !== copy)
+  if (record.digest !== skillDigest(await readFile(path.join(root, MCP_SKILL_COPY))))
     throw new Error(`${MCP_SKILL_COPY} was edited here. Change the Skill in the gscdump.com repository, then run \`pnpm skill:sync-mcp\`.`)
-  if (published && skillDigest(published) !== copy)
-    throw new Error(`gscdump.com publishes another version of the MCP Skill. Run \`pnpm skill:sync-mcp\`.`)
 }
 
-if (import.meta.main) {
+/** Fails only when the site publishes another Skill. */
+export async function comparePublishedMcpSkill(root: string, request: typeof fetch = fetch): Promise<{ _tag: 'Current' } | { _tag: 'Unreachable', reason: string }> {
+  const published = await publishedMcpSkill(request).catch((error: unknown) => {
+    if (error instanceof SkillUnreachable)
+      return error
+    throw error
+  })
+  if (published instanceof SkillUnreachable)
+    return { _tag: 'Unreachable', reason: published.message }
+  if (skillDigest(published) !== skillDigest(await readFile(path.join(root, MCP_SKILL_COPY))))
+    throw new Error('gscdump.com publishes another version of the MCP Skill. Run `pnpm skill:sync-mcp`.')
+  return { _tag: 'Current' }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = fileURLToPath(new URL('../', import.meta.url))
   const [option, file, ...rest] = process.argv.slice(2)
   if (option === '--check' && !file) {
-    await checkMcpSkillCopy(root, await publishedMcpSkill())
-    console.log('The plugin holds the published MCP Skill.')
+    const result = await comparePublishedMcpSkill(root)
+    console.log(result._tag === 'Current'
+      ? 'The plugin holds the published MCP Skill.'
+      : `${process.env.GITHUB_ACTIONS ? '::warning::' : 'Warning: '}The MCP Skill was not compared. ${result.reason}`)
   }
   else if (!option || (option === '--from' && file && rest.length === 0)) {
     await writeMcpSkillCopy(root, file ? await readFile(file) : await publishedMcpSkill())

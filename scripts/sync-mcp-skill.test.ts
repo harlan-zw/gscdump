@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { checkMcpSkillCopy, MCP_SKILL_COPY, MCP_SKILL_RECORD, publishedMcpSkill, skillDigest, writeMcpSkillCopy } from './sync-mcp-skill.ts'
+import { checkMcpSkillCopy, comparePublishedMcpSkill, MCP_SKILL_COPY, MCP_SKILL_RECORD, publishedMcpSkill, skillDigest, writeMcpSkillCopy } from './sync-mcp-skill.ts'
 
 const SKILL = '---\nname: gscdump-mcp\ndescription: Workflows.\n---\n\n# Workflows\n'
 let root: string
@@ -42,10 +42,21 @@ describe('the plugin copy of the MCP Skill', () => {
     await expect(checkMcpSkillCopy(root)).rejects.toThrow('gscdump.com')
   })
 
-  it('fails the check when the site has a newer Skill', async () => {
+  it('fails the comparison only for a real difference', async () => {
     await writeMcpSkillCopy(root, await publishedMcpSkill(site({})))
 
-    await expect(checkMcpSkillCopy(root, await publishedMcpSkill(site({ skill: `${SKILL}\nA new rule.\n` })))).rejects.toThrow('pnpm skill:sync-mcp')
+    await expect(comparePublishedMcpSkill(root, site({}))).resolves.toEqual({ _tag: 'Current' })
+    await expect(comparePublishedMcpSkill(root, site({ skill: `${SKILL}\nA new rule.\n` }))).rejects.toThrow('pnpm skill:sync-mcp')
+  })
+
+  it.each([
+    ['the site answers with an error', site({ status: 503 })],
+    ['no connection opens', (async () => { throw new TypeError('fetch failed') }) as typeof fetch],
+    ['a deploy is running, so the index names another file', site({ digest: 'sha256:0' })],
+  ])('says that it could not compare when %s', async (_case, request) => {
+    await writeMcpSkillCopy(root, await publishedMcpSkill(site({})))
+
+    await expect(comparePublishedMcpSkill(root, request)).resolves.toMatchObject({ _tag: 'Unreachable' })
   })
 
   it.each([

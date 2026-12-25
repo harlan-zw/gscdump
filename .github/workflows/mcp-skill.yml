@@ -1,0 +1,36 @@
+name: MCP Skill
+
+# The plugin holds a copy of the MCP Skill that gscdump.com publishes. This run
+# fails when the site has another version. It never runs on pull requests, so a
+# new Skill on the site cannot block unrelated work. It warns when the site does
+# not answer.
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  push:
+    branches: [main]
+    paths:
+      - plugins/gscdump/skills/gscdump-mcp/SKILL.md
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: node --experimental-strip-types scripts/sync-mcp-skill.ts --check
