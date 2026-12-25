@@ -496,6 +496,10 @@ Why gscdump holds a Site and does not start its Backfill: `size_limit`, `sitemap
 What gscdump knows about one data set of one Site, in three regions: `access` (can gscdump ask the provider?), `data` (what does gscdump hold?), and `work` (is anything on its way?). A lifecycle Site carries them as `dataStates`, with one key per data set. An absent key means that the host says nothing about that data set. gscdump sends these facts and no view, because a consumer has its own pauses and setup. `viewOf` in `@gscdump/sdk/lifecycle` turns the regions into one view. `data: held` means that gscdump holds rows. A Site on Hold is `work: paused`. Ratified by gscdump.com ADR-0066.
 _Avoid_: Source state, or `source` as a public name; sync status, readiness, or health for this answer.
 
+**State of an answer** (proposed, awaiting confirmation):
+The Site data state that explains one successful v1 answer, sent as `meta.dataState`. It names the data set (`id`), the view and its notices, the days that gscdump holds (`covers`), and one `message`. gscdump sends it only when the state says something, and only to a person's credential. `dataStates` on a lifecycle Site carries facts. `meta.dataState` carries a decided view.
+_Avoid_: warning, status, or health for this key.
+
 **Bing grant** (proposed, awaiting confirmation):
 The one stored Microsoft authorization of a user. It serves every Site the user owns. `partner.users.indexing.bing.sites.list` reports it as `authorized`, `reauthorization-required`, or `missing`. `partner.sites.indexing.bing.authorization.create` starts the Microsoft consent that creates or renews it. For a credential a partner's server holds, `partner.sites.indexing.bing.authorization.confirm` stores it after the partner confirms its starting browser.
 _Avoid_: Bing connection for the grant; `BingConnectionV1` names one Site's binding. Avoid "connect" as its verb, because Connect adds a Site.

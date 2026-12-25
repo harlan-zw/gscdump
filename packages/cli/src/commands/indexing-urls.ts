@@ -1,7 +1,7 @@
 import type { GscdumpV1Client, GscdumpV1OperationResponse } from '@gscdump/sdk/v1'
 import type { HostedSite } from '../hosted-site'
 import { defineCommand } from 'citty'
-import { explainEmptyInspections, withNoRows } from '../hosted-inspections'
+import { explainEmptyInspections, withDataState, withNoRows } from '../hosted-inspections'
 import { HOSTED_ARGS, resolveHostedSite } from '../hosted-site'
 import { renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
@@ -30,11 +30,11 @@ async function fetchAllPages(client: GscdumpV1Client, site: HostedSite, query: {
   const urls: IndexingUrlRow[] = []
   let first: IndexingUrlsPage | undefined
   while (true) {
-    const { data } = await client.listSiteIndexingUrls({
+    const { data, meta } = await client.listSiteIndexingUrls({
       params: { siteId: site.siteId },
       query: { ...query, limit: MAX_PAGE_SIZE, offset: urls.length },
     })
-    first ??= data
+    first ??= withDataState(data, meta)
     if (data.pagination.offset !== urls.length || (data.pagination.hasMore && data.urls.length === 0))
       throw new Error('The hosted API returned inconsistent indexing pagination. Run the command again.')
     urls.push(...data.urls)
@@ -82,7 +82,7 @@ export const indexingUrlsCommand = defineCommand({
     const { client, site } = hosted
     const page = args.all
       ? await fetchAllPages(client, site, filters)
-      : (await client.listSiteIndexingUrls({ params: { siteId: site.siteId }, query: { ...filters, limit, offset } })).data
+      : await client.listSiteIndexingUrls({ params: { siteId: site.siteId }, query: { ...filters, limit, offset } }).then(({ data, meta }) => withDataState(data, meta))
 
     const noRows = page.pagination.total === 0 ? await explainEmptyInspections(hosted) : null
 

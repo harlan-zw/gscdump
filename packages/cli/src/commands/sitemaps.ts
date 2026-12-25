@@ -4,6 +4,7 @@ import { defineCommand } from 'citty'
 import { fetchSitemap } from 'gscdump/sites'
 import { sitemapsCommandMeta } from '../command-meta'
 import { createCommandContext } from '../context'
+import { withDataState } from '../hosted-inspections'
 import { HOSTED_ARGS, resolveHostedSite, resolveHostedSiteWithTarget } from '../hosted-site'
 import { cleanText, renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
@@ -275,7 +276,7 @@ const currentCommand = defineCommand({
       params: { siteId: site.siteId },
     })
     if (json) {
-      console.log(JSON.stringify(result.data, null, 2))
+      console.log(JSON.stringify(withDataState(result.data, result.meta), null, 2))
       return
     }
     const generation = result.data.generation
@@ -330,7 +331,7 @@ const membershipCommand = defineCommand({
       },
     })
     if (json) {
-      console.log(JSON.stringify(result.data, null, 2))
+      console.log(JSON.stringify(withDataState(result.data, result.meta), null, 2))
       return
     }
     for (const evidence of result.data.evidence) {
@@ -433,7 +434,7 @@ const visibilityCommand = defineCommand({
       { name: 'sitemaps visibility', localAlternative: HOSTED_SITEMAP_ALTERNATIVE },
       args.target ? String(args.target) : undefined,
     )
-    const { data } = await client.getIndexPercent({
+    const { data, meta } = await client.getIndexPercent({
       params: { siteId: site.siteId },
       query: {
         ...(invisibleLimit !== undefined ? { invisibleLimit } : {}),
@@ -447,7 +448,7 @@ const visibilityCommand = defineCommand({
     const measured = hostReason === null && data.summary.totalSitemapUrls > 0
     if (json) {
       console.log(JSON.stringify({
-        ...data,
+        ...withDataState(data, meta),
         ...(!measured && searchConsole ? { searchConsole: siteStateJson(searchConsole, siteManager) } : {}),
       }, null, 2))
       return

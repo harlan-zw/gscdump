@@ -19,7 +19,7 @@ import {
 import { GSC_SEARCH_TYPES } from '../search-types'
 import { siteDataStatesV1Schemas } from '../site-data-state'
 import { siteVersionIdentityResponseSchema } from '../site-version'
-import { defineResponseObject, defineSuccessResponse } from './http-core'
+import { defineAnswerMeta, defineResponseObject, defineSuccessResponse } from './http-core'
 import { createRealtimeV1Schemas } from './realtime'
 import { GSCDUMP_HTTP_V1_VERSION } from './version'
 
@@ -269,7 +269,7 @@ export function createGscdumpV1BrowserSchemas(
   const analyticsRowData = defineResponseObject({
     rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))),
   })
-  const analyticsMeta = defineResponseObject({
+  const analyticsMeta = defineAnswerMeta({
     requestId: realtimeSchemas.publicRequestId,
     surface: z.literal('analytics'),
     version: z.literal(GSCDUMP_HTTP_V1_VERSION),

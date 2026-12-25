@@ -148,6 +148,21 @@ describe('@gscdump/sdk/v1 HTTP executor', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
+  it('hands on the state that the host sends beside the numbers', async () => {
+    const dataState = { id: 'searchConsole', view: 'ready', notices: ['stale'], lastRowDate: '2026-10-20', message: 'The newest day is 2026-10-20.', laterKey: true }
+    const client = createGscdumpV1Client({
+      credential: 'user_secret',
+      fetch: async () => jsonResponse({
+        data: { rows: [] },
+        meta: { requestId: 'req_state', surface: 'analytics', version: '1.0', sourceName: 'primary', sourceKind: 'sql', queryMs: 2, dataState },
+      }),
+    })
+
+    const { meta } = await client.queryAnalyticsRows({ params: { siteId: 's_site' }, body: { dimensions: ['query'], metrics: ['clicks'], rowLimit: 10 } })
+
+    expect(meta.dataState).toEqual(dataState)
+  })
+
   it('executes the response-compatible report family through registered v1 paths', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async (request, init) => {
       if (request === '/api/_gscdump/analytics/v1/sites/s_site/reports') {

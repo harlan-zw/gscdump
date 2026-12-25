@@ -9,6 +9,7 @@ import { LONG_QUERY_REGEX, QUESTION_REGEX } from '../../src/filters'
 import { createCliRuntime } from '../../src/runtime'
 
 const meta = { requestId: 'req_parity', surface: 'partner', version: '1.0' } as const
+const dataState = { id: 'searchConsole', view: 'ready', reason: 'reauth_required', notices: ['broken'], lastRowDate: '2026-10-20', message: 'Google access expired for this Site.' } as const
 
 describe('hosted CLI parity commands', () => {
   let runtime: CliRuntime
@@ -359,6 +360,26 @@ describe('hosted CLI parity commands', () => {
     expect(payload.meta.source).toBe('hosted')
     expect(payload.results).toHaveLength(1)
     expect(requests.some(r => r.url.pathname.endsWith(expectedSuffix))).toBe(true)
+  })
+
+  it.each([
+    'analyze ctr-curve --site example.com --start 2026-10-01 --end 2026-10-28',
+    'sitemaps visibility example.com',
+    'indexing canonical-mismatches example.com',
+    'indexing diagnostics example.com --sample-limit 5',
+    'indexing transitions example.com --start 2026-10-01 --end 2026-10-28 --field coverageState',
+  ])('keeps the state of the answer in the JSON of %s', async (command) => {
+    expect(await run([...command.split(' '), '--json'])).toBe(0)
+    expect(JSON.parse(stdout.join('\n')).meta ?? {}).not.toHaveProperty('dataState')
+
+    const answer = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (...args: Parameters<typeof fetch>) => {
+      const body = await (await answer(...args)).json()
+      return Response.json(body.meta ? { ...body, meta: { ...body.meta, dataState } } : body)
+    }))
+    stdout = []
+    expect(await run([...command.split(' '), '--json'])).toBe(0)
+    expect(JSON.parse(stdout.join('\n')).meta.dataState).toEqual(dataState)
   })
 
   it('checks recorded analytics coverage with sites coverage', async () => {
