@@ -358,6 +358,19 @@ describe('hosted commands say why', () => {
       await expect(run('sql', '--schema', '--site', 'example.com', '--json')).resolves.toBe(0)
       expect(json().notes).toEqual(['Use DuckDB SQL.', expect.stringContaining(`${ACCESS_EXPIRED} ${RECONNECT}`)])
     })
+
+    it.each([
+      ['a cause', EXPIRED_WITHOUT_DAYS, 'The Google sign-in of this Site ended. Do not report zero clicks.'],
+      ['the same fact', EMPTY, 'Backfill is complete, and Search Console reports no rows for this Site.'],
+    ])('adds no second reason to a schema that names %s', async (_, view, note) => {
+      routes['sql/schema'] = () => Response.json({
+        data: { tables: [], macros: [], notes: ['Use DuckDB SQL.', note] },
+        meta: { requestId: 'req_1', surface: 'analytics', version: '1.0' },
+      })
+      send(view)
+      await run('sql', '--schema', '--site', 'example.com', '--json')
+      expect(json().notes).toEqual(['Use DuckDB SQL.', note])
+    })
   })
 
   describe('gscdump sites coverage', () => {

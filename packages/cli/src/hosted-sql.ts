@@ -5,7 +5,7 @@ import { columnsFor } from './render/analysis'
 import { renderTable } from './render/layout'
 import { terminalOutputOptions } from './render/terminal'
 import { useCliRuntime } from './runtime'
-import { recordLine, sqlStateWarning } from './site-state'
+import { explainsItself, recordLine, sqlStateWarning } from './site-state'
 import { serializeCsvRows, writeSqlOutput } from './sql-runner'
 import { logger, toCSV } from './utils'
 
@@ -117,9 +117,9 @@ export async function runHostedSqlSchema(opts: HostedSqlSchemaOptions): Promise<
     },
   })
 
-  // An unavailable table says nothing about its cause, so the state of the Site does.
+  // An unavailable table says nothing about its cause. An older gscdump.com leaves it out of the notes, so the state of the Site gives it.
   const stateNote = searchConsole && recordLine(searchConsole, siteManager)
-  const data = stateNote ? { ...response.data, notes: [...response.data.notes, stateNote] } : response.data
+  const data = stateNote && !explainsItself(response.data.notes, stateNote) ? { ...response.data, notes: [...response.data.notes, stateNote] } : response.data
   const csvRows = data.tables.map(table => ({
     table: table.name,
     source: table.source,
