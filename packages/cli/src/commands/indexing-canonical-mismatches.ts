@@ -1,4 +1,5 @@
 import { defineCommand } from 'citty'
+import { explainEmptyInspections, withNoRows } from '../hosted-inspections'
 import { HOSTED_ARGS, resolveHostedSiteWithTarget } from '../hosted-site'
 import { renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
@@ -18,14 +19,20 @@ export const indexingCanonicalMismatchesCommand = defineCommand({
   },
   async run({ args }) {
     const { json } = applyOutputMode(args)
-    const { client, site } = await resolveHostedSiteWithTarget(
+    const hosted = await resolveHostedSiteWithTarget(
       args as Record<string, unknown>,
       { name: 'indexing canonical-mismatches', localAlternative: LOCAL_ALTERNATIVE },
       args.target ? String(args.target) : undefined,
     )
+    const { client, site } = hosted
     const { data } = await client.getCanonicalMismatches({ params: { siteId: site.siteId } })
+    const noRows = data.mismatches.length === 0 ? await explainEmptyInspections(hosted) : null
     if (json) {
-      console.log(JSON.stringify(data, null, 2))
+      console.log(JSON.stringify(withNoRows(data, noRows), null, 2))
+      return
+    }
+    if (noRows) {
+      console.log(noRows.message)
       return
     }
     if (data.mismatches.length === 0) {

@@ -81,7 +81,7 @@ function dataMessage(view: SiteDataView): string | null {
   }
 }
 
-/** What to tell the reader about the Site. Null when its data is current and complete. */
+/** What to tell the reader about the Site. Null when its data is current and complete, and while the first days are on their way. */
 export function siteNote(view: SiteDataView, manager: SiteManager): SiteNote | null {
   const code = accessCode(view)
   if (code !== null) {
@@ -89,12 +89,23 @@ export function siteNote(view: SiteDataView, manager: SiteManager): SiteNote | n
     return note && view._tag === 'ready' ? { ...note, message: `${note.message} No new data arrives, and the saved data stays readable.` } : note
   }
   const message = dataMessage(view)
-  return message ? { message, nextStep: null } : null
+  if (!message)
+    return null
+  // Waiting does not end a pause. Anything else beside held days can change by itself.
+  return view._tag === 'ready' && view.notices[0] !== 'paused' ? { message, nextStep: null, mayArrive: true } : { message, nextStep: null }
 }
 
 /** Why a hosted read is refused. A Site without traffic explains an empty answer, and never a missing day. */
 export function refusalNote(view: SiteDataView, manager: SiteManager): SiteNote | null {
   return view._tag === 'no_data' || (view._tag === 'ready' && view.notices[0] === 'quiet') ? null : siteNote(view, manager)
+}
+
+/** Why the record of a Site can lack days. gscdump.com words its own holds, and those words win. */
+export function hostedSiteNote(site: HostedSite, manager: SiteManager): SiteNote | null {
+  if (site.hold && site.holdMessage)
+    return { message: site.holdMessage, nextStep: null }
+  const view = searchConsoleView(site)
+  return view && refusalNote(view, manager)
 }
 
 /** The state for JSON output. Every optional key is absent when it says nothing. */
@@ -111,19 +122,84 @@ export function siteStateJson(view: SiteDataView, manager: SiteManager): Record<
   }
 }
 
+const NOT_ZERO = 'Do not report zero clicks.'
+const NO_SYNCED_DAY = 'No synced day of this Site holds a row yet.'
+const DAYS_MISSING = 'The hosted record does not hold all of these days.'
+
+/** An empty answer of JSON output, as `meta.noRows`. `why` is the machine-readable part. */
+export interface NoRows {
+  why: SiteDataAnswer
+  message: string
+}
+
 /** Why a hosted read has no rows. An empty result looks the same for each of these. */
-export function noRowsNote(view: SiteDataView, period: { start: string, end: string }, filtered: boolean, manager: SiteManager): { why: SiteDataAnswer, message: string } {
+export function noRowsNote(view: SiteDataView, period: { start: string, end: string }, filtered: boolean, manager: SiteManager): NoRows {
   const why = answerOf(view, 0, { from: Date.parse(period.start), to: Date.parse(period.end) }, filtered)
+  const note = siteNote(view, manager)
+  const reason = note && siteNoteLine(note)
   switch (why) {
     case 'none_match':
       return { why, message: 'These days are synced, and no row matches the filters.' }
     case 'not_covered':
-      return { why, message: 'The hosted record does not hold all of these days. Do not report zero clicks.' }
+      return { why, message: [DAYS_MISSING, reason, NOT_ZERO].filter(Boolean).join(' ') }
     case 'none_in_period':
-      return { why, message: view._tag === 'no_data' ? siteNoteLine(siteNote(view, manager)!) : 'These days are synced, and this query has no rows for them.' }
+      return { why, message: view._tag === 'no_data' ? reason! : 'These days are synced, and this query has no rows for them.' }
     default:
-      return { why, message: 'No synced day of this Site holds a row yet. Do not report zero clicks.' }
+      return { why, message: `${reason ?? NO_SYNCED_DAY} ${NOT_ZERO}` }
   }
+}
+
+/** Why a Site has no readable day, or fewer than expected. Null when its record is current and complete. */
+export function recordLine(view: SiteDataView, manager: SiteManager): string | null {
+  const note = siteNote(view, manager)
+  return note ? siteNoteLine(note) : view._tag === 'ready' ? null : NO_SYNCED_DAY
+}
+
+/** A result without one value above zero. `COUNT(*)` over an empty record answers it, and so does a Site without traffic. */
+function isBlank(rows: readonly Record<string, unknown>[]): boolean {
+  return rows.every(row => Object.values(row).every(value => value === null || (value !== '' && Number(value) === 0)))
+}
+
+/** The parts of a hosted SQL answer that decide whether it explains itself. */
+export interface SqlAnswer {
+  rows: readonly Record<string, unknown>[]
+  /** The tables the statement reads. */
+  tables: readonly string[]
+  /** The days asked for with --start and --end. Null reads the whole record. */
+  period: { start: string, end: string } | null
+  /** What gscdump.com already says about this answer. */
+  warnings: readonly string[]
+}
+
+/**
+ * What the state of the Site adds to a SQL answer. SQL over an empty record
+ * answers zero rows or a zero total, which reads as a Site without traffic.
+ * Null when the answer stands on its own, or when gscdump.com explains it.
+ */
+export function sqlStateWarning(view: SiteDataView, manager: SiteManager, { rows, tables, period, warnings }: SqlAnswer): string | null {
+  // The state is about Search Console rows. Bing and generative AI tables have their own.
+  if (!tables.some(table => !table.startsWith('bing_') && !table.startsWith('generative_ai_')))
+    return null
+  const line = recordLine(view, manager)
+  if (warnings.some(warning => warning.includes(NOT_ZERO) || (line !== null && warning.includes(line))))
+    return null
+  if (view._tag === 'no_data')
+    return line
+  if (view._tag !== 'ready')
+    return `${line} ${NOT_ZERO}`
+  const from = period && Date.parse(period.start)
+  const to = period && Date.parse(period.end)
+  if (from !== null && to !== null && view.covers && from >= view.covers.from && to <= view.covers.to)
+    return null
+  const blank = isBlank(rows)
+  // Search Console itself says that a quiet Site has no rows, so its zero is a zero.
+  if (line)
+    return blank && view.notices[0] !== 'quiet' ? `${line} ${NOT_ZERO}` : line
+  if (!blank)
+    return null
+  if (from !== null && to !== null)
+    return answerOf(view, 0, { from, to }, false) === 'not_covered' ? `${DAYS_MISSING} ${NOT_ZERO}` : null
+  return view.covers && `The hosted record covers ${day(view.covers.from)} to ${day(view.covers.to)}. Any other day is unknown, not zero.`
 }
 
 /** The line under a Site in a list. Null for a held Site, because its hold line says more. */

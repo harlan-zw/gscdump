@@ -10,7 +10,7 @@ import { isEngineError } from '@gscdump/engine/errors'
 import { classifyError } from 'gscdump/errors'
 import { isQueryError } from 'gscdump/query'
 import { isUsageError } from './command-registry'
-import { describeRecordReadRefusal } from './hosted-query'
+import { describeHostedError, describeRecordReadRefusal } from './hosted-query'
 import { HOSTED_SESSION_EXPIRED, hostedV1UnauthorizedStop, isHostedV1Error, isSessionExpiredError } from './hosted-session'
 import { quotaStopOf } from './quota-ledger'
 import { useCliRuntime } from './runtime'
@@ -252,13 +252,14 @@ export function describeCliError(error: unknown): CliErrorReport {
   const unauthorizedV1 = hostedV1UnauthorizedStop(error)
   if (unauthorizedV1)
     return { kind: 'expected', message: unauthorizedV1.message, hint: '', showAuthSources: false, stop: unauthorizedV1 }
+  const { note = null, synced = null } = useCliRuntime().hostedSite ?? {}
   const refusal = recordReadRefusalOf(error)
   if (refusal) {
-    const text = describeRecordReadRefusal(refusal, useCliRuntime().siteNote)
+    const text = describeRecordReadRefusal(refusal, { hostMessage: (error as Error).message, note })
     return { kind: 'expected', ...text, showAuthSources: false, stop: recordReadStop(refusal, text) }
   }
   if (isHostedV1Error(error))
-    return { kind: 'expected', message: error.message, hint: '', showAuthSources: false }
+    return { kind: 'expected', ...describeHostedError({ hostMessage: error.message, note }, synced), showAuthSources: false }
   if (error instanceof Error && (error as { hostedRequestError?: unknown }).hostedRequestError === true)
     return { kind: 'expected', message: error.message, hint: '', showAuthSources: false }
   const classified = classifyError(error)

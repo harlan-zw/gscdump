@@ -26,6 +26,7 @@ import { HOSTED_ARGS, resolveHostedSite } from '../hosted-site'
 import { ANALYZER_DISPLAY, coverageWarning, renderAnalysis } from '../render/analysis'
 import { terminalOutputOptions } from '../render/terminal'
 import { readSiteStates } from '../route'
+import { noRowsNote } from '../site-state'
 import { logger, parseFetchBudget, parseIntegerOption, setJsonOutput, toCSV } from '../utils'
 import { DEFAULT_WINDOW, newestDoneDate, parseWindowFlags, PERIOD_FLAGS, windowFlagErrorToException } from '../window'
 
@@ -330,7 +331,7 @@ function makeToolCommand(tool: AnalysisTool): CommandDef<any> {
       let params: AnalysisParams
 
       if (!args.live && isHostedAnalysisTool(tool) && (args['api-key'] || (await resolveAuthentication())._tag === 'Hosted')) {
-        const { client, site } = await resolveHostedSite(args as Record<string, unknown>, {
+        const { client, site, siteManager, searchConsole } = await resolveHostedSite(args as Record<string, unknown>, {
           name: `analyze ${tool}`,
           localAlternative: 'run `gscdump sync --site <site>` first',
         })
@@ -339,6 +340,11 @@ function makeToolCommand(tool: AnalysisTool): CommandDef<any> {
         logger.debug(`Running hosted ${tool} analysis...`)
         const explicitWindow = Boolean(args.period || args.start || args.end)
         result = await runHostedAnalysis(client, site.siteId, tool, params, explicitWindow)
+        if (result.results.length === 0 && searchConsole) {
+          const noRows = noRowsNote(searchConsole, { start: params.startDate!, end: params.endDate! }, false, siteManager)
+          result = { ...result, meta: { ...result.meta, noRows } }
+          logger.warn(noRows.message)
+        }
       }
       else {
         const resolved = await resolveAnalysisSource({

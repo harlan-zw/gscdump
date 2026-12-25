@@ -1,5 +1,6 @@
 import { GSCDUMP_INDEXING_TRANSITION_FIELDS } from '@gscdump/contracts'
 import { defineCommand } from 'citty'
+import { explainEmptyInspections, withNoRows } from '../hosted-inspections'
 import { HOSTED_ARGS, resolveHostedSiteWithTarget } from '../hosted-site'
 import { renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
@@ -41,11 +42,12 @@ export const indexingTransitionsCommand = defineCommand({
       throw commandLineError('--limit must be between 1 and 500.')
     const offset = parseIntegerOption(args.offset, '--offset', 0)
 
-    const { client, site } = await resolveHostedSiteWithTarget(
+    const hosted = await resolveHostedSiteWithTarget(
       args as Record<string, unknown>,
       { name: 'indexing transitions', localAlternative: LOCAL_ALTERNATIVE },
       args.target ? String(args.target) : undefined,
     )
+    const { client, site } = hosted
     const { data } = await client.listSiteIndexingTransitions({
       params: { siteId: site.siteId },
       query: {
@@ -58,8 +60,13 @@ export const indexingTransitionsCommand = defineCommand({
       },
     })
 
+    const noRows = data.pagination.total === 0 ? await explainEmptyInspections(hosted) : null
     if (json) {
-      console.log(JSON.stringify(data, null, 2))
+      console.log(JSON.stringify(withNoRows(data, noRows), null, 2))
+      return
+    }
+    if (noRows) {
+      console.log(noRows.message)
       return
     }
     if (data.transitions.length === 0) {

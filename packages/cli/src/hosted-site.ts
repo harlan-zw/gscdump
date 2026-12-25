@@ -1,14 +1,16 @@
 import type { SiteDataView } from '@gscdump/sdk/lifecycle'
 import type { GscdumpV1Client } from '@gscdump/sdk/v1'
-import type { HostedAuthentication, SiteManager } from './auth-state'
+import type { HostedSite as AccountSite, HostedAuthentication, SiteManager } from './auth-state'
+import type { SiteNote, SyncedDays } from './hosted-query'
 import type { StopDetails } from './stop'
 import { createGscdumpV1Client } from '@gscdump/sdk/v1'
 import { connectSiteStep, getHostedAccount, hostedCredential, parseAuthentication, resolveAuthentication, siteManagerOf } from './auth-state'
 import { loadConfig } from './config'
 import { resolveCliEnvironment } from './environment'
 import { hostedRequestContext } from './hosted-context'
+import { siteNoteLine } from './hosted-query'
 import { useCliRuntime } from './runtime'
-import { refusalNote, searchConsoleView } from './site-state'
+import { hostedSiteNote, recordLine, searchConsoleView } from './site-state'
 import { commandLineError, stopError } from './stop'
 
 export const HOSTED_ARGS = {
@@ -117,6 +119,12 @@ export async function resolveHostedSite(
   siteManager: SiteManager
   /** What gscdump.com knows about the Site's Search Console data. Null when it did not say. */
   searchConsole: SiteDataView | null
+  /** Why the record can lack days, and the step that changes it. Null when gscdump.com names nothing. */
+  note: SiteNote | null
+  /** The note as one line. It also says so when no synced day holds a row. */
+  recordReason: string | null
+  /** The days that Sync covers. Null without a synced day. */
+  synced: SyncedDays | null
 }> {
   // citty parks undeclared positional tokens in `args._`; without this guard a
   // stale `sitemaps current s_01` invocation silently reads the default Site.
@@ -131,16 +139,23 @@ export async function resolveHostedSite(
   if (match.kind !== 'found')
     throw stopError(siteMatchStop(match, siteManager))
   const { siteId } = match.site
-  const searchConsole = searchConsoleView(account.sites.find(site => site.siteId === siteId)!)
-  // A refused read answers without the Site, so its cause waits here.
-  useCliRuntime().siteNote = searchConsole ? refusalNote(searchConsole, siteManager) ?? undefined : undefined
+  const accountSite = account.sites.find(site => site.siteId === siteId)!
+  const searchConsole = searchConsoleView(accountSite)
+  const known = { note: hostedSiteNote(accountSite, siteManager), synced: syncedDays(accountSite) }
+  useCliRuntime().hostedSite = known
   return {
     client: createGscdumpV1Client({ apiRoot: authentication.apiRoot, credential: hostedCredential(authentication), requestContext: hostedRequestContext(environment) }),
     site: match.site,
     authentication,
     siteManager,
     searchConsole,
+    ...known,
+    recordReason: known.note ? siteNoteLine(known.note) : searchConsole && recordLine(searchConsole, siteManager),
   }
+}
+
+function syncedDays({ oldestDateSynced: oldest, newestDateSynced: newest }: AccountSite): SyncedDays | null {
+  return oldest && newest ? { oldest, newest } : null
 }
 
 /**

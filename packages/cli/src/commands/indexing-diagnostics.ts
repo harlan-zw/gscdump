@@ -1,4 +1,5 @@
 import { defineCommand } from 'citty'
+import { explainEmptyInspections, withNoRows } from '../hosted-inspections'
 import { HOSTED_ARGS, resolveHostedSiteWithTarget } from '../hosted-site'
 import { renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
@@ -28,11 +29,12 @@ export const indexingDiagnosticsCommand = defineCommand({
       ? String(args['sample-issues']).split(',').map(item => item.trim()).filter(Boolean)
       : undefined
 
-    const { client, site } = await resolveHostedSiteWithTarget(
+    const hosted = await resolveHostedSiteWithTarget(
       args as Record<string, unknown>,
       { name: 'indexing diagnostics', localAlternative: LOCAL_ALTERNATIVE },
       args.target ? String(args.target) : undefined,
     )
+    const { client, site } = hosted
     const { data } = await client.getSiteIndexingDiagnostics({
       params: { siteId: site.siteId },
       query: {
@@ -41,8 +43,20 @@ export const indexingDiagnosticsCommand = defineCommand({
       },
     })
 
+    // Zero counted URLs is no result: 0% of nothing says nothing about the Site.
+    const noRows = data.summary.totalUrls > 0
+      ? null
+      : await explainEmptyInspections(hosted) ?? {
+        why: 'no_answer' as const,
+        message: `gscdump has no current URL count for ${site.siteUrl}. Read the daily counts with \`gscdump indexing summary --site ${site.siteUrl}\`.`,
+      }
+
     if (json) {
-      console.log(JSON.stringify(data, null, 2))
+      console.log(JSON.stringify(withNoRows(data, noRows), null, 2))
+      return
+    }
+    if (noRows) {
+      console.log(noRows.message)
       return
     }
     console.log(`${site.siteUrl}: ${data.summary.indexed.toLocaleString('en-US')} / ${data.summary.totalUrls.toLocaleString('en-US')} indexed (${data.summary.indexedPercent.toFixed(1)}%)`)

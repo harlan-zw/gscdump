@@ -5,8 +5,9 @@ import { fetchSitemap } from 'gscdump/sites'
 import { sitemapsCommandMeta } from '../command-meta'
 import { createCommandContext } from '../context'
 import { HOSTED_ARGS, resolveHostedSite, resolveHostedSiteWithTarget } from '../hosted-site'
-import { renderTable } from '../render/layout'
+import { cleanText, renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
+import { siteStateJson } from '../site-state'
 import { discoverLiveSitemap, loadSitemapUrls } from '../sitemap'
 import { applyOutputMode, logger, OUTPUT_ARGS, parseIntegerOption, plural } from '../utils'
 
@@ -427,7 +428,7 @@ const visibilityCommand = defineCommand({
     const invisibleLimit = parseIntegerOption(args['invisible-limit'], '--invisible-limit')
     const invisibleOffset = parseIntegerOption(args['invisible-offset'], '--invisible-offset', 0)
     const orphanLimit = parseIntegerOption(args['orphan-limit'], '--orphan-limit')
-    const { client, site } = await resolveHostedSiteWithTarget(
+    const { client, site, siteManager, searchConsole, recordReason } = await resolveHostedSiteWithTarget(
       args as Record<string, unknown>,
       { name: 'sitemaps visibility', localAlternative: HOSTED_SITEMAP_ALTERNATIVE },
       args.target ? String(args.target) : undefined,
@@ -440,16 +441,33 @@ const visibilityCommand = defineCommand({
         ...(orphanLimit !== undefined ? { orphanLimit } : {}),
       },
     })
+    // gscdump.com sends zeros with a reason when it measured nothing. An older one sends the zeros alone.
+    const { visibilityMessage, visibilityState } = data.meta
+    const hostReason = typeof visibilityMessage === 'string' && visibilityMessage ? cleanText(visibilityMessage) : null
+    const measured = hostReason === null && data.summary.totalSitemapUrls > 0
     if (json) {
-      console.log(JSON.stringify(data, null, 2))
+      console.log(JSON.stringify({
+        ...data,
+        ...(!measured && searchConsole ? { searchConsole: siteStateJson(searchConsole, siteManager) } : {}),
+      }, null, 2))
       return
     }
     const formatDelta = (value: number | null): string => value === null ? 'n/a' : `${value >= 0 ? '+' : ''}${value.toFixed(1)}pp`
     console.log(`${site.siteUrl} (${data.summary.dataDate})`)
-    console.log(`  Sitemap Search Visibility: ${data.summary.currentPercent.toFixed(1)}% (${data.summary.visibleUrls.toLocaleString('en-US')} / ${data.summary.totalSitemapUrls.toLocaleString('en-US')} URLs)`)
-    console.log(`  7d delta:  ${formatDelta(data.summary.change7d)}`)
-    console.log(`  28d delta: ${formatDelta(data.summary.change28d)}`)
-    console.log(`  Invisible: ${data.invisibleCount.toLocaleString('en-US')}  Orphans: ${data.orphanCount.toLocaleString('en-US')}`)
+    if (measured) {
+      console.log(`  Sitemap Search Visibility: ${data.summary.currentPercent.toFixed(1)}% (${data.summary.visibleUrls.toLocaleString('en-US')} / ${data.summary.totalSitemapUrls.toLocaleString('en-US')} URLs)`)
+      console.log(`  7d delta:  ${formatDelta(data.summary.change7d)}`)
+      console.log(`  28d delta: ${formatDelta(data.summary.change28d)}`)
+      console.log(`  Invisible: ${data.invisibleCount.toLocaleString('en-US')}  Orphans: ${data.orphanCount.toLocaleString('en-US')}`)
+    }
+    else {
+      console.log('  Sitemap Search Visibility: not measured')
+      if (hostReason)
+        console.log(`  ${hostReason}`)
+      // "No impressions" is also what gscdump.com says for a Site without a synced day.
+      if (recordReason && (!hostReason || visibilityState === 'no_page_data') && !hostReason?.includes(recordReason))
+        console.log(`  ${recordReason}`)
+    }
     if (data.sitemaps.length > 0) {
       console.log()
       for (const line of renderTable(
