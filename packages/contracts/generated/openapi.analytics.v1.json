@@ -2065,6 +2065,118 @@
                     "meta": {
                       "additionalProperties": false,
                       "properties": {
+                        "dataState": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "covers": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "from": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "type": "object"
+                            },
+                            "fix": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                "who": {
+                                  "enum": [
+                                    "site_owner",
+                                    "site_manager"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "who",
+                                "action"
+                              ],
+                              "type": "object"
+                            },
+                            "id": {
+                              "enum": [
+                                "searchConsole",
+                                "indexing",
+                                "sitemaps",
+                                "bing",
+                                "indexNow",
+                                "generativeAi",
+                                "socialProfiles"
+                              ],
+                              "type": "string"
+                            },
+                            "lastRowDate": {
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                              "type": "string"
+                            },
+                            "message": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "notices": {
+                              "items": {
+                                "enum": [
+                                  "broken",
+                                  "disconnected",
+                                  "paused",
+                                  "ended",
+                                  "refresh_failed",
+                                  "stale",
+                                  "partial",
+                                  "quiet",
+                                  "refreshing"
+                                ],
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "reason": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "view": {
+                              "enum": [
+                                "unknown",
+                                "not_applicable",
+                                "unconnected",
+                                "sync_failed",
+                                "paused",
+                                "pending",
+                                "no_data",
+                                "ready"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "view",
+                            "message"
+                          ],
+                          "type": "object"
+                        },
                         "requestId": {
                           "pattern": "^req_[\\w-]+$",
                           "type": "string"
@@ -2556,6 +2668,118 @@
                     "meta": {
                       "additionalProperties": false,
                       "properties": {
+                        "dataState": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "covers": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "from": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "type": "object"
+                            },
+                            "fix": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                "who": {
+                                  "enum": [
+                                    "site_owner",
+                                    "site_manager"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "who",
+                                "action"
+                              ],
+                              "type": "object"
+                            },
+                            "id": {
+                              "enum": [
+                                "searchConsole",
+                                "indexing",
+                                "sitemaps",
+                                "bing",
+                                "indexNow",
+                                "generativeAi",
+                                "socialProfiles"
+                              ],
+                              "type": "string"
+                            },
+                            "lastRowDate": {
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                              "type": "string"
+                            },
+                            "message": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "notices": {
+                              "items": {
+                                "enum": [
+                                  "broken",
+                                  "disconnected",
+                                  "paused",
+                                  "ended",
+                                  "refresh_failed",
+                                  "stale",
+                                  "partial",
+                                  "quiet",
+                                  "refreshing"
+                                ],
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "reason": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "view": {
+                              "enum": [
+                                "unknown",
+                                "not_applicable",
+                                "unconnected",
+                                "sync_failed",
+                                "paused",
+                                "pending",
+                                "no_data",
+                                "ready"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "view",
+                            "message"
+                          ],
+                          "type": "object"
+                        },
                         "legacyHistory": {
                           "additionalProperties": false,
                           "properties": {
@@ -3121,6 +3345,118 @@
                     "meta": {
                       "additionalProperties": false,
                       "properties": {
+                        "dataState": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "covers": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "from": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "type": "object"
+                            },
+                            "fix": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                "who": {
+                                  "enum": [
+                                    "site_owner",
+                                    "site_manager"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "who",
+                                "action"
+                              ],
+                              "type": "object"
+                            },
+                            "id": {
+                              "enum": [
+                                "searchConsole",
+                                "indexing",
+                                "sitemaps",
+                                "bing",
+                                "indexNow",
+                                "generativeAi",
+                                "socialProfiles"
+                              ],
+                              "type": "string"
+                            },
+                            "lastRowDate": {
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                              "type": "string"
+                            },
+                            "message": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "notices": {
+                              "items": {
+                                "enum": [
+                                  "broken",
+                                  "disconnected",
+                                  "paused",
+                                  "ended",
+                                  "refresh_failed",
+                                  "stale",
+                                  "partial",
+                                  "quiet",
+                                  "refreshing"
+                                ],
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "reason": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "view": {
+                              "enum": [
+                                "unknown",
+                                "not_applicable",
+                                "unconnected",
+                                "sync_failed",
+                                "paused",
+                                "pending",
+                                "no_data",
+                                "ready"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "view",
+                            "message"
+                          ],
+                          "type": "object"
+                        },
                         "legacyHistory": {
                           "additionalProperties": false,
                           "properties": {
@@ -3806,6 +4142,118 @@
                     "meta": {
                       "additionalProperties": false,
                       "properties": {
+                        "dataState": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "covers": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "from": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "type": "object"
+                            },
+                            "fix": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                "who": {
+                                  "enum": [
+                                    "site_owner",
+                                    "site_manager"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "who",
+                                "action"
+                              ],
+                              "type": "object"
+                            },
+                            "id": {
+                              "enum": [
+                                "searchConsole",
+                                "indexing",
+                                "sitemaps",
+                                "bing",
+                                "indexNow",
+                                "generativeAi",
+                                "socialProfiles"
+                              ],
+                              "type": "string"
+                            },
+                            "lastRowDate": {
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                              "type": "string"
+                            },
+                            "message": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "notices": {
+                              "items": {
+                                "enum": [
+                                  "broken",
+                                  "disconnected",
+                                  "paused",
+                                  "ended",
+                                  "refresh_failed",
+                                  "stale",
+                                  "partial",
+                                  "quiet",
+                                  "refreshing"
+                                ],
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "reason": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "view": {
+                              "enum": [
+                                "unknown",
+                                "not_applicable",
+                                "unconnected",
+                                "sync_failed",
+                                "paused",
+                                "pending",
+                                "no_data",
+                                "ready"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "view",
+                            "message"
+                          ],
+                          "type": "object"
+                        },
                         "requestId": {
                           "pattern": "^req_[\\w-]+$",
                           "type": "string"
@@ -4144,6 +4592,118 @@
                     "meta": {
                       "additionalProperties": false,
                       "properties": {
+                        "dataState": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "covers": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "from": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "type": "object"
+                            },
+                            "fix": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                "who": {
+                                  "enum": [
+                                    "site_owner",
+                                    "site_manager"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "who",
+                                "action"
+                              ],
+                              "type": "object"
+                            },
+                            "id": {
+                              "enum": [
+                                "searchConsole",
+                                "indexing",
+                                "sitemaps",
+                                "bing",
+                                "indexNow",
+                                "generativeAi",
+                                "socialProfiles"
+                              ],
+                              "type": "string"
+                            },
+                            "lastRowDate": {
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                              "type": "string"
+                            },
+                            "message": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "notices": {
+                              "items": {
+                                "enum": [
+                                  "broken",
+                                  "disconnected",
+                                  "paused",
+                                  "ended",
+                                  "refresh_failed",
+                                  "stale",
+                                  "partial",
+                                  "quiet",
+                                  "refreshing"
+                                ],
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "reason": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "view": {
+                              "enum": [
+                                "unknown",
+                                "not_applicable",
+                                "unconnected",
+                                "sync_failed",
+                                "paused",
+                                "pending",
+                                "no_data",
+                                "ready"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "view",
+                            "message"
+                          ],
+                          "type": "object"
+                        },
                         "legacyHistory": {
                           "additionalProperties": false,
                           "properties": {
@@ -4560,6 +5120,118 @@
                     "meta": {
                       "additionalProperties": false,
                       "properties": {
+                        "dataState": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "covers": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "from": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "type": "object"
+                            },
+                            "fix": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                "who": {
+                                  "enum": [
+                                    "site_owner",
+                                    "site_manager"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "who",
+                                "action"
+                              ],
+                              "type": "object"
+                            },
+                            "id": {
+                              "enum": [
+                                "searchConsole",
+                                "indexing",
+                                "sitemaps",
+                                "bing",
+                                "indexNow",
+                                "generativeAi",
+                                "socialProfiles"
+                              ],
+                              "type": "string"
+                            },
+                            "lastRowDate": {
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                              "type": "string"
+                            },
+                            "message": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "notices": {
+                              "items": {
+                                "enum": [
+                                  "broken",
+                                  "disconnected",
+                                  "paused",
+                                  "ended",
+                                  "refresh_failed",
+                                  "stale",
+                                  "partial",
+                                  "quiet",
+                                  "refreshing"
+                                ],
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "reason": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "view": {
+                              "enum": [
+                                "unknown",
+                                "not_applicable",
+                                "unconnected",
+                                "sync_failed",
+                                "paused",
+                                "pending",
+                                "no_data",
+                                "ready"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "view",
+                            "message"
+                          ],
+                          "type": "object"
+                        },
                         "requestId": {
                           "pattern": "^req_[\\w-]+$",
                           "type": "string"
@@ -4932,6 +5604,118 @@
                     "meta": {
                       "additionalProperties": false,
                       "properties": {
+                        "dataState": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "covers": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "from": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "type": "object"
+                            },
+                            "fix": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                "who": {
+                                  "enum": [
+                                    "site_owner",
+                                    "site_manager"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "who",
+                                "action"
+                              ],
+                              "type": "object"
+                            },
+                            "id": {
+                              "enum": [
+                                "searchConsole",
+                                "indexing",
+                                "sitemaps",
+                                "bing",
+                                "indexNow",
+                                "generativeAi",
+                                "socialProfiles"
+                              ],
+                              "type": "string"
+                            },
+                            "lastRowDate": {
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                              "type": "string"
+                            },
+                            "message": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "notices": {
+                              "items": {
+                                "enum": [
+                                  "broken",
+                                  "disconnected",
+                                  "paused",
+                                  "ended",
+                                  "refresh_failed",
+                                  "stale",
+                                  "partial",
+                                  "quiet",
+                                  "refreshing"
+                                ],
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "reason": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "view": {
+                              "enum": [
+                                "unknown",
+                                "not_applicable",
+                                "unconnected",
+                                "sync_failed",
+                                "paused",
+                                "pending",
+                                "no_data",
+                                "ready"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "view",
+                            "message"
+                          ],
+                          "type": "object"
+                        },
                         "requestId": {
                           "pattern": "^req_[\\w-]+$",
                           "type": "string"

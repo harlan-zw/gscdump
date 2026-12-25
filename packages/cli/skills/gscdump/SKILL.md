@@ -162,6 +162,7 @@ mixes Store rows and live rows.
 - JSON output carries `meta.source`: `local`, `live`, or `hosted`.
 - A Hosted `query` or `analyze` without rows has `meta.noRows`. `why` is `none_in_period` (the days are synced and hold no row), `none_match` (the filters match nothing, or the analysis found nothing), `not_covered` (some days are missing), or `no_answer` (no day holds a row yet). `message` gives the reason and who must act. Report zero only for `none_in_period`. Without `meta.noRows`, check `sites coverage` first.
 - A Hosted `sql` zero can mean that the Site has no record. `COUNT(*)` and `SUM(clicks)` over an empty table answer 0 and null, exactly like a Site without traffic. Read every entry of `meta.warnings` before you report zero, and pass `--start` and `--end` so that missing days are named.
+- A Hosted JSON answer can carry `meta.dataState`: why its numbers are old, partial or not measured, for the data set in `id`. Report `message`, and `fix` if it is there. A zero outside `covers` is not measured. Without the key, gscdump says nothing about the data; it does not say that the data is complete.
 - When `sites coverage --json` says that a window is not complete, `searchConsole.message` and `searchConsole.nextStep` say why and who must act. Report them. Do not stop at "coverage is incomplete".
 - A failure with JSON output prints `{ "error" }` on stdout and exits 1. See [Stops](#stops).
   Partial coverage and a running sync are normal progress. Run `nextCommand`, or tell the user to.

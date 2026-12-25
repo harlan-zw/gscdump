@@ -106,6 +106,7 @@ import { fleetSummaryV1DataSchemas, fleetSummaryV1RequestSchema } from './fleet'
 import { generativeAiCoverageDataV1Schema, generativeAiCoverageQueryV1Schema, generativeAiReportDataV1Schema, generativeAiReportQueryV1Schema } from './generative-ai'
 import { googleSubmissionReceiptV1Schemas, googleSubmitV1Schema, indexingApiGrantUpdateV1Schema, indexingApiGrantV1Schemas, siteIndexingApiGrantV1Schemas } from './google-indexing'
 import {
+  defineAnswerMeta,
   defineHttpOperation,
   defineHttpSurface,
   defineResponseObject,
@@ -201,12 +202,12 @@ export function createGscdumpV1Protocol() {
   // (create returning `publicId`, handlers resolving it, partners backfilled).
   // The two shapes are disjoint, so accepting both is unambiguous.
   const partnerTeamPathId = z.union([realtimeSchemas.publicTeamId, z.uuid()])
-  const responseMeta = defineResponseObject({
+  const responseMeta = defineAnswerMeta({
     requestId: realtimeSchemas.publicRequestId,
     surface: surfaceSchema,
     version: z.literal(GSCDUMP_HTTP_V1_VERSION),
   })
-  const partnerResponseMeta = defineResponseObject({
+  const partnerResponseMeta = defineAnswerMeta({
     requestId: realtimeSchemas.publicRequestId,
     surface: z.literal('partner'),
     version: z.literal(GSCDUMP_HTTP_V1_VERSION),

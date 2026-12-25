@@ -222,3 +222,69 @@ export type SiteDataStateClient = z.infer<typeof siteDataStateV1Schemas.client>
 export type SiteDataStates = z.infer<typeof siteDataStatesV1Schemas.producer>
 /** What a client reads as `dataStates` on a lifecycle Site. */
 export type SiteDataStatesClient = z.infer<typeof siteDataStatesV1Schemas.client>
+
+/** The one view of a data set, as `viewOf` in `@gscdump/sdk/lifecycle` names it. */
+export const SITE_DATA_VIEWS = ['unknown', 'not_applicable', 'unconnected', 'sync_failed', 'paused', 'pending', 'no_data', 'ready'] as const
+/** What to say beside an answer, most important first. */
+export const SITE_DATA_NOTICES = ['broken', 'disconnected', 'paused', 'ended', 'refresh_failed', 'stale', 'partial', 'quiet', 'refreshing'] as const
+
+/**
+ * `meta.dataState` on a successful answer about one Site: why its numbers are
+ * old, partial or not measured. It names the one data set that explains the
+ * answer. gscdump sends it only when the state says something, so a missing key
+ * never means that the data is complete.
+ *
+ * gscdump sends it to a person: a user key, a CLI login or OAuth. A partner
+ * reads the facts from `dataStates` on the lifecycle Site, and decides itself.
+ */
+interface AnswerDataStateShape<TSet, TView, TNotice, TActor> {
+  id: TSet
+  view: TView
+  /** The gap, fault, pause or failure behind the view. */
+  reason?: string
+  /** Most important first. */
+  notices?: TNotice[]
+  /** The days that gscdump holds, ends included. A zero outside them is not measured. */
+  covers?: { from: string, to: string }
+  /** The newest day that holds a row. A covered day can hold none. */
+  lastRowDate?: string
+  /** One fact, for a reader who can be anybody. */
+  message: string
+  /** Who ends this state, and how. `url` is absent when gscdump.com is not the place to do it. */
+  fix?: { who: TActor, action: string, url?: string }
+}
+
+const ANSWER_FIX_ACTORS = ['site_owner', 'site_manager'] as const
+
+/** What a host sends as `meta.dataState`. */
+export type AnswerDataState = AnswerDataStateShape<SiteDataSet, typeof SITE_DATA_VIEWS[number], typeof SITE_DATA_NOTICES[number], typeof ANSWER_FIX_ACTORS[number]>
+/** What a client reads as `meta.dataState`. Every value is an open string, so a newer host never fails the answer that carries it. */
+export type AnswerDataStateClient = AnswerDataStateShape<string, string, string, string>
+
+// Named types: this key is on every envelope, and the compiler cannot write the
+// inferred type of the whole protocol with it.
+export const answerDataStateV1Schemas: {
+  producer: z.ZodType<AnswerDataState, AnswerDataState>
+  client: z.ZodType<AnswerDataStateClient, AnswerDataStateClient>
+} = {
+  producer: z.strictObject({
+    id: z.enum(SITE_DATA_SETS),
+    view: z.enum(SITE_DATA_VIEWS),
+    reason: z.string().min(1).optional(),
+    notices: z.array(z.enum(SITE_DATA_NOTICES)).min(1).optional(),
+    covers: z.strictObject(coversShape).optional(),
+    lastRowDate: z.iso.date().optional(),
+    message: z.string().min(1),
+    fix: z.strictObject({ who: z.enum(ANSWER_FIX_ACTORS), action: z.string().min(1), url: z.url().optional() }).optional(),
+  }),
+  client: z.looseObject({
+    id: z.string(),
+    view: z.string(),
+    reason: z.string().optional(),
+    notices: z.array(z.string()).optional(),
+    covers: z.looseObject({ from: z.string(), to: z.string() }).optional(),
+    lastRowDate: z.string().optional(),
+    message: z.string(),
+    fix: z.looseObject({ who: z.string(), action: z.string(), url: z.string().optional() }).optional(),
+  }),
+}

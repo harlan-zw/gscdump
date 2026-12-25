@@ -178,6 +178,7 @@ describe('gscdump sql command', () => {
           warnings: [],
         },
       },
+      meta: { requestId: 'req_sql', surface: 'partner', version: '1.0', dataState: { id: 'searchConsole', view: 'ready', notices: ['stale'], message: 'The newest day is 2026-11-22.' } },
     })
     state.hostedSchema.mockResolvedValue({
       data: {
@@ -188,7 +189,7 @@ describe('gscdump sql command', () => {
     })
 
     const hostedResult = JSON.parse(await run('SELECT date, clicks FROM dates', '--site', 'example.com', '--limit', '10'))
-    expect(hostedResult.meta.source).toBe('hosted')
+    expect(hostedResult.meta).toMatchObject({ source: 'hosted', dataState: { id: 'searchConsole', notices: ['stale'] } })
     expect(hostedResult.data).toEqual([{ date: '2026-11-22', clicks: 99 }])
     expect(state.hostedQuery).toHaveBeenCalledWith({
       params: { siteId: 's_01' },

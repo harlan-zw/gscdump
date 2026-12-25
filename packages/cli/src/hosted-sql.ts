@@ -1,5 +1,6 @@
 import type { AnalyticsSqlSchemaDataV1 } from '@gscdump/contracts/v1/http'
 import type { SearchType } from 'gscdump/query'
+import { withDataState } from './hosted-inspections'
 import { resolveHostedSite } from './hosted-site'
 import { columnsFor } from './render/analysis'
 import { renderTable } from './render/layout'
@@ -90,14 +91,14 @@ export async function runHostedSql(opts: HostedSqlOptions): Promise<void> {
     ? renderTable(rows, columnsFor(rows), terminalOutputOptions(Boolean(opts.output && opts.output !== '-'))).join('\n')
     : opts.format === 'csv'
       ? toCSV(serializeCsvRows(rows), columnNames)
-      : JSON.stringify({
+      : JSON.stringify(withDataState({
           siteUrl: site.siteUrl,
           siteId: site.siteId,
           columns,
           total: rows.length,
           data: rows,
           meta: { source: 'hosted', ...meta, warnings },
-        }, null, 2)
+        }, response.meta), null, 2)
 
   await writeSqlOutput(payload, opts.output, opts.quiet)
 }

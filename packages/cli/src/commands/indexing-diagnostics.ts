@@ -1,5 +1,5 @@
 import { defineCommand } from 'citty'
-import { explainEmptyInspections, withNoRows } from '../hosted-inspections'
+import { explainEmptyInspections, withDataState, withNoRows } from '../hosted-inspections'
 import { HOSTED_ARGS, resolveHostedSiteWithTarget } from '../hosted-site'
 import { renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
@@ -35,7 +35,7 @@ export const indexingDiagnosticsCommand = defineCommand({
       args.target ? String(args.target) : undefined,
     )
     const { client, site } = hosted
-    const { data } = await client.getSiteIndexingDiagnostics({
+    const { data, meta } = await client.getSiteIndexingDiagnostics({
       params: { siteId: site.siteId },
       query: {
         ...(sampleIssues && sampleIssues.length > 0 ? { sampleIssues } : {}),
@@ -52,7 +52,7 @@ export const indexingDiagnosticsCommand = defineCommand({
       }
 
     if (json) {
-      console.log(JSON.stringify(withNoRows(data, noRows), null, 2))
+      console.log(JSON.stringify(withDataState(withNoRows(data, noRows), meta), null, 2))
       return
     }
     if (noRows) {

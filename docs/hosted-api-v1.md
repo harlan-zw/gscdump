@@ -149,7 +149,8 @@ Errors use one object shape:
 ```
 
 Successful JSON uses `{ "data": ..., "meta": ... }`; `meta` contains at
-least `requestId`, the surface name, and wire version `1.0`. `code` is stable
+least `requestId`, the surface name, and wire version `1.0`. An answer about
+one Site can add [`meta.dataState`](#the-state-of-an-answer). `code` is stable
 and closed for each operation. `message` is not a parsing contract. `details`
 is a required object (empty when unused) and is additive. Authentication
 failures do not reveal whether a principal or resource exists.
@@ -278,6 +279,49 @@ Rules for a client:
 - The client schema defines a fallback from its first version. A new `_tag`, `step`, or `cause` reads as `{ "_tag": "unknown" }`. A new `reason`, `gap`, `fault`, or `by` stays as sent. New data sets and keys are accepted.
 - Read `unknown` as "a newer host". Never read it as linked, or as no data.
 - A host that predates this field sends no `dataStates`. `resolveSiteDataStates` in `@gscdump/sdk/lifecycle` reads the older lifecycle fields for each absent entry. Those fields cannot tell a Site with rows from one without, so a covered range reads as `held` with `lastRowAt: null`.
+
+### The state of an answer
+
+A successful answer about one Site can carry `meta.dataState`. It says why the
+numbers of this answer are old, partial, or not measured. It is a view, already
+decided, for the one data set that explains the answer.
+
+```json
+{
+  "id": "searchConsole",
+  "view": "ready",
+  "reason": "reauth_required",
+  "notices": ["broken", "stale"],
+  "covers": { "from": "2025-08-25", "to": "2026-12-04" },
+  "lastRowDate": "2026-12-03",
+  "message": "Google access expired for this Site.",
+  "fix": { "who": "site_owner", "action": "Reconnect Google." }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The data set, with the same names as `dataStates` |
+| `view` | One of `SITE_DATA_VIEWS`: the `_tag` that `viewOf` gives |
+| `reason` | The gap, fault, pause, or failure behind the view |
+| `notices` | What to say beside the data, most important first, from `SITE_DATA_NOTICES` |
+| `covers` | The days that gscdump holds, ends included |
+| `lastRowDate` | The newest day that holds a row |
+| `message` | One fact, for any reader |
+| `fix` | Who can end the state (`site_owner` or `site_manager`), the action, and a `url` when gscdump.com is the place to do it |
+
+Rules for the host:
+
+- Send the key only when the state says something. For a Site without trouble, send nothing.
+- Send it to a person's credential: a user key, a CLI login, or OAuth. A `partner_key` reads the facts from `dataStates` on the lifecycle Site, and decides its own view.
+- Never put the address of a person in it.
+
+Rules for a client:
+
+- `id`, `view`, and `message` are always there. All other keys are optional.
+- An absent `meta.dataState` never means that the data is complete.
+- A zero for a day outside `covers` is not measured. Never read it as no traffic.
+- Every value is an open string in the client schema. Show `message` when you do not know the `view`.
 
 ## Record read refusals
 

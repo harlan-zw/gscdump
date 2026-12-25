@@ -1,6 +1,6 @@
 import { GSCDUMP_INDEXING_TRANSITION_FIELDS } from '@gscdump/contracts'
 import { defineCommand } from 'citty'
-import { explainEmptyInspections, withNoRows } from '../hosted-inspections'
+import { explainEmptyInspections, withDataState, withNoRows } from '../hosted-inspections'
 import { HOSTED_ARGS, resolveHostedSiteWithTarget } from '../hosted-site'
 import { renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
@@ -48,7 +48,7 @@ export const indexingTransitionsCommand = defineCommand({
       args.target ? String(args.target) : undefined,
     )
     const { client, site } = hosted
-    const { data } = await client.listSiteIndexingTransitions({
+    const { data, meta } = await client.listSiteIndexingTransitions({
       params: { siteId: site.siteId },
       query: {
         ...(startDate && endDate ? { startDate, endDate } : {}),
@@ -62,7 +62,7 @@ export const indexingTransitionsCommand = defineCommand({
 
     const noRows = data.pagination.total === 0 ? await explainEmptyInspections(hosted) : null
     if (json) {
-      console.log(JSON.stringify(withNoRows(data, noRows), null, 2))
+      console.log(JSON.stringify(withDataState(withNoRows(data, noRows), meta), null, 2))
       return
     }
     if (noRows) {

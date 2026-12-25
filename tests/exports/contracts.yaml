@@ -13,6 +13,7 @@
   analyticsNextActions: object
   analyticsRoutes: object
   analyticsStatuses: object
+  answerDataStateV1Schemas: object
   arbitrarySql: function
   ARCHETYPE_EXECUTION_CLASS: object
   backfillRangeSchema: object
@@ -194,8 +195,10 @@
   SITE_DATA_FAILURES: object
   SITE_DATA_LINK_GAPS: object
   SITE_DATA_NOT_APPLICABLE_REASONS: object
+  SITE_DATA_NOTICES: object
   SITE_DATA_PAUSES: object
   SITE_DATA_SETS: object
+  SITE_DATA_VIEWS: object
   SITE_DATA_WORK_STEPS: object
   SITE_HOLD_REASONS: object
   siteDailyTimeseries: function
@@ -383,6 +386,7 @@
   createLinearRegexBudget: function
   createRealtimeV1Schemas: function
   createSiteAnnotationV1Schema: object
+  defineAnswerMeta: function
   defineHttpOperation: function
   defineHttpSurface: function
   defineResponseObject: function
@@ -575,6 +579,7 @@
   createHttpV1Registry: function
   createLinearRegexBudget: function
   createSiteAnnotationV1Schema: object
+  defineAnswerMeta: function
   defineHttpOperation: function
   defineHttpSurface: function
   defineResponseObject: function

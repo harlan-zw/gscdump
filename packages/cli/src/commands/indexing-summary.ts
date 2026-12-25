@@ -1,7 +1,7 @@
 import type { GscdumpV1OperationResponse } from '@gscdump/sdk/v1'
 import { COVERAGE_LADDER } from '@gscdump/contracts'
 import { defineCommand } from 'citty'
-import { noInspections, withNoRows } from '../hosted-inspections'
+import { noInspections, withDataState, withNoRows } from '../hosted-inspections'
 import { HOSTED_ARGS, resolveHostedSite } from '../hosted-site'
 import { renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
@@ -68,12 +68,12 @@ export const indexingSummaryCommand = defineCommand({
       localAlternative: 'run `gscdump inspect --site <site>` and read the saved results with `gscdump entities`',
     })
     const { client, site } = hosted
-    const { data } = await client.getSiteIndexing({ params: { siteId: site.siteId }, query: { days } })
+    const { data, meta } = await client.getSiteIndexing({ params: { siteId: site.siteId }, query: { days } })
 
     const noRows = noInspections(data, hosted)
 
     if (json) {
-      console.log(JSON.stringify(withNoRows(data, noRows), null, 2))
+      console.log(JSON.stringify(withDataState(withNoRows(data, noRows), meta), null, 2))
       return
     }
     if (noRows) {
