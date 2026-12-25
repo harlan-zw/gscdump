@@ -5,6 +5,7 @@ import type {
 } from './route-catalog'
 import type { HttpV1RouteSurfaceName } from './route-surfaces'
 import { z } from 'zod'
+import { answerDataStateV1Schemas } from '../site-data-state'
 import {
   isUnknownHttpV1OperationError,
   unknownHttpV1OperationError,
@@ -455,6 +456,20 @@ export function defineResponseObject<
   return {
     producer: z.strictObject(producerShape),
     client: z.looseObject(clientShape ?? producerShape as unknown as TClientShape),
+  }
+}
+
+/** The `meta` of an answer that can carry `dataState`. */
+type AnswerMetaShape<TShape extends ZodRawShape, TDataState extends ZodTypeAny> = TShape & { dataState: z.ZodOptional<TDataState> }
+// Interfaces, because the compiler writes their name. This `meta` is on each
+// operation, and the inferred type of the whole protocol has a length limit.
+export interface AnswerMetaProducer<TShape extends ZodRawShape> extends z.ZodObject<AnswerMetaShape<TShape, typeof answerDataStateV1Schemas.producer>> {}
+export interface AnswerMetaClient<TShape extends ZodRawShape> extends z.ZodObject<AnswerMetaShape<TShape, typeof answerDataStateV1Schemas.client>> {}
+
+export function defineAnswerMeta<const TShape extends ZodRawShape>(shape: TShape): CompatibleResponseSchema<AnswerMetaProducer<TShape>, AnswerMetaClient<TShape>> {
+  return {
+    producer: z.strictObject({ ...shape, dataState: answerDataStateV1Schemas.producer.optional() }),
+    client: z.looseObject({ ...shape, dataState: answerDataStateV1Schemas.client.optional() }),
   }
 }
 

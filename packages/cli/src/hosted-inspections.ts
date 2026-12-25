@@ -1,3 +1,4 @@
+import type { AnswerDataStateClient } from '@gscdump/contracts'
 import type { GscdumpV1Client, GscdumpV1OperationResponse } from '@gscdump/sdk/v1'
 import type { SiteManager } from './auth-state'
 import type { SiteNote } from './hosted-query'
@@ -52,4 +53,9 @@ export async function explainEmptyInspections(target: InspectedSite): Promise<No
 /** Put the reason for an empty answer in the JSON output, at `meta.noRows`. */
 export function withNoRows<T extends { meta: object }>(data: T, noRows: NoRows | null): T {
   return noRows ? { ...data, meta: { ...data.meta, noRows } } : data
+}
+
+/** Keep the state that gscdump.com sent with a hosted answer, at `meta.dataState` of the JSON output. */
+export function withDataState<T extends { meta: object }>(data: T, { dataState }: { dataState?: AnswerDataStateClient }): T {
+  return dataState ? { ...data, meta: { ...data.meta, dataState } } : data
 }

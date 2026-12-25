@@ -1,5 +1,6 @@
 import type { RunReportV1Data, RunReportV1Request } from '@gscdump/contracts/v1'
 import { runReportV1RequestSchema } from '@gscdump/contracts/v1'
+import { withDataState } from './hosted-inspections'
 import { resolveHostedSite } from './hosted-site'
 import { cleanText } from './render/layout'
 
@@ -32,7 +33,7 @@ export async function runHostedReport(reportId: string, args: Record<string, unk
   const body = hostedReportRequest(reportId, args)
   const { client, site } = await resolveHostedSite(args, { name: `report ${reportId}`, localAlternative: 'run the report against your Store' })
   const response = await client.runReport({ params: { siteId: site.siteId }, body })
-  return { ...response.data, meta: { ...response.data.meta, requestId: response.meta.requestId, source: 'hosted' } }
+  return withDataState({ ...response.data, meta: { ...response.data.meta, requestId: response.meta.requestId, source: 'hosted' as const } }, response.meta)
 }
 
 /**

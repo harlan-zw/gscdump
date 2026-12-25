@@ -1,3 +1,4 @@
+import type { AnswerDataStateClient } from '@gscdump/contracts'
 import type { AnalysisParams, AnalysisResult } from '@gscdump/engine/analysis-types'
 import type { GscdumpV1Client } from '@gscdump/sdk/v1'
 import type { CommandDef } from 'citty'
@@ -48,6 +49,11 @@ function isHostedAnalysisTool(tool: string): tool is HostedAnalysisTool {
   return HOSTED_ANALYSIS_TOOLS.has(tool)
 }
 
+/** What the JSON output keeps from the envelope of a hosted answer. */
+function hostedMeta({ requestId, dataState }: { requestId: string, dataState?: AnswerDataStateClient }): { source: 'hosted', requestId: string, dataState?: AnswerDataStateClient } {
+  return { source: 'hosted', requestId, ...(dataState ? { dataState } : {}) }
+}
+
 async function runHostedAnalysis(
   client: GscdumpV1Client,
   siteId: string,
@@ -62,14 +68,14 @@ async function runHostedAnalysis(
       const { data, meta } = await client.getDeviceGap({ params: { siteId }, query: { startDate, endDate } })
       return {
         results: data.daily as unknown as Record<string, unknown>[],
-        meta: { summary: data.summary, startDate, endDate, source: 'hosted', requestId: meta.requestId },
+        meta: { summary: data.summary, startDate, endDate, ...hostedMeta(meta) },
       }
     }
     case 'position-distribution': {
       const { data, meta } = await client.getPositionDistribution({ params: { siteId }, query: { startDate, endDate } })
       return {
         results: data.distribution as unknown as Record<string, unknown>[],
-        meta: { total: data.distribution.length, startDate, endDate, source: 'hosted', requestId: meta.requestId },
+        meta: { total: data.distribution.length, startDate, endDate, ...hostedMeta(meta) },
       }
     }
     case 'ctr-curve': {
@@ -81,8 +87,7 @@ async function runHostedAnalysis(
           underperforming: data.underperforming,
           startDate,
           endDate,
-          source: 'hosted',
-          requestId: meta.requestId,
+          ...hostedMeta(meta),
         },
       }
     }
@@ -90,7 +95,7 @@ async function runHostedAnalysis(
       const { data, meta } = await client.getDarkTraffic({ params: { siteId }, query: { startDate, endDate } })
       return {
         results: data.pages as unknown as Record<string, unknown>[],
-        meta: { summary: data.summary, startDate, endDate, source: 'hosted', requestId: meta.requestId },
+        meta: { summary: data.summary, startDate, endDate, ...hostedMeta(meta) },
       }
     }
     case 'content-velocity': {
@@ -99,7 +104,7 @@ async function runHostedAnalysis(
       const { data, meta } = await client.getContentVelocity({ params: { siteId }, query: { days } })
       return {
         results: data.weekly as unknown as Record<string, unknown>[],
-        meta: { summary: data.summary, days, startDate, endDate, source: 'hosted', requestId: meta.requestId },
+        meta: { summary: data.summary, days, startDate, endDate, ...hostedMeta(meta) },
       }
     }
     case 'keyword-breadth': {
@@ -112,8 +117,7 @@ async function runHostedAnalysis(
           summary: data.summary,
           startDate,
           endDate,
-          source: 'hosted',
-          requestId: meta.requestId,
+          ...hostedMeta(meta),
         },
       }
     }
