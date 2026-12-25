@@ -547,6 +547,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@duckdb/node-api':
+        specifier: 'catalog:'
+        version: 2.0.1-r.1
       typescript:
         specifier: catalog:dev-build
         version: '@typescript/typescript6@6.0.2'

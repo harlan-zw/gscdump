@@ -55,7 +55,7 @@ describe('@gscdump/contracts/sql', () => {
       ['dollar inside identifier does not open dollar-quoted string', 'SELECT foo$bar$, read_parquet(\'x.parquet\') -- $bar$', 'disallowed function: read_parquet()'],
       ['dollar inside identifier does not hide DROP', 'SELECT foo$bar$; DROP TABLE pages -- $bar$', 'single statement'],
       ['TABLE string replacement scan', 'SELECT * FROM (TABLE \'/etc/passwd\')', 'disallowed string literal table source'],
-      ['PIVOT string replacement scan', 'SELECT * FROM (PIVOT \'/etc/passwd\')', 'disallowed string literal table source'],
+      ['PIVOT string replacement scan', 'SELECT * FROM (PIVOT \'/etc/passwd\')', 'disallowed keyword: pivot'],
       ['UNPIVOT clause', 'SELECT * FROM (UNPIVOT pages ON clicks)', 'disallowed keyword: unpivot'],
       ['DESCRIBE clause', 'SELECT * FROM (DESCRIBE pages)', 'disallowed keyword: describe'],
       ['SUMMARIZE clause', 'SELECT * FROM (SUMMARIZE pages)', 'disallowed keyword: summarize'],
@@ -130,6 +130,12 @@ describe('@gscdump/contracts/sql', () => {
       ['deeply parenthesized string literal FROM scan', 'SELECT * FROM (((\'/etc/passwd\')))', 'disallowed string literal table source'],
       ['parenthesized string literal comma after JOIN ON', 'SELECT * FROM pages JOIN queries ON pages.date = queries.date, (\'/etc/passwd\')', 'disallowed string literal table source'],
       ['string literal comma after JOIN ON', 'SELECT * FROM {{TABLE_dates}} d JOIN {{TABLE_queries}} q ON d.date = q.date, \'other.parquet\'', 'disallowed string literal table source'],
+      ['dollar quotes in names with backticks', 'SELECT 1 AS `$$`, (SELECT content FROM read_text(\'a\')) AS `$$`', 'disallowed function: read_text()'],
+      ['a string quote in names with backticks', 'SELECT 1 AS `\'`, (SELECT content FROM read_text(\'a\')) AS `\'`', 'disallowed function: read_text()'],
+      ['a zero-width space before the call', 'SELECT * FROM query\u200B(\'SELECT 1\')', 'disallowed space character'],
+      ['a file behind a prefix alias', 'SELECT * FROM x: \'a.csv\'', 'disallowed string literal table source'],
+      ['a write in a CTE', 'WITH x AS (COPY pages TO \'a\') SELECT * FROM x', 'disallowed keyword: copy'],
+      ['an unknown table in a table function', 'SELECT * FROM histogram(other_table, clicks)', 'disallowed table relation: other_table'],
       ['unknown placeholder', 'SELECT * FROM {{pages}}', 'unknown placeholder'],
       ['unknown TABLE placeholder', 'SELECT * FROM {{TABLE_secrets}}', 'unknown placeholder'],
     ])('rejects %s', (_label, sql, expected) => {
@@ -155,6 +161,22 @@ describe('@gscdump/contracts/sql', () => {
         )
         SELECT query, SUM(clicks) AS clicks, gsc_position(sum_position, impressions) AS pos FROM recent GROUP BY query;
       `
+      expect(assertSafeSql(sql)).toEqual({ ok: true })
+    })
+
+    it.each([
+      'WITH RECURSIVE days(d) AS (SELECT DATE \'2026-01-01\' UNION ALL SELECT d + 1 FROM days WHERE d < DATE \'2026-01-09\') SELECT * FROM days LEFT JOIN dates ON d = date',
+      'WITH delta_pages(url, d) AS (SELECT url, clicks FROM pages) SELECT * FROM delta_pages',
+      'SELECT clicks AS analyze, 1 AS `from`, 2 AS load FROM pages',
+      'SELECT * FROM histogram(pages, clicks)',
+      'SELECT * FROM memory.main.pages',
+    ])('allows %s', (sql) => {
+      expect(assertSafeSql(sql)).toEqual({ ok: true })
+    })
+
+    it('takes text from a web page after normalizeEngineDialect', () => {
+      const sql = normalizeEngineDialect('SELECT\u00A0url FROM\u200B pages WHERE query = \'a\u00A0b\'')
+      expect(sql).toBe('SELECT url FROM  pages WHERE query = \'a\u00A0b\'')
       expect(assertSafeSql(sql)).toEqual({ ok: true })
     })
 

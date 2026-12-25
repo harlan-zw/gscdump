@@ -2,6 +2,13 @@
 // engine-error sanitizer, and canonical GSC/Bing SQL catalog metadata.
 // Zero runtime dependencies and zero import-time side effects.
 
+import { checkReadOnlySql } from './sql-guard'
+import { replaceUnicodeSpaces, scanSql } from './sql-scanner'
+
+export { checkReadOnlySql, inspectSql, plainStringValue } from './sql-guard'
+export type { SqlCheck, SqlCheckOptions, SqlInspection } from './sql-guard'
+export { mapSqlCode, replaceUnicodeSpaces, scanSql, trimStatementEnd } from './sql-scanner'
+
 export type SqlGuardResult = { ok: true } | { ok: false, reason: string }
 
 export interface AssertSafeSqlOptions {
@@ -379,133 +386,6 @@ export const ALL_SQL_TABLE_NAMES: readonly string[] = [
 // Safety guard
 // ---------------------------------------------------------------------------
 
-// Table/file-reading, serialized-SQL execution, logging, profiling, variable,
-// and introspection FUNCTION calls (matched as `name(`), so a column or CTE
-// named `query` or `glob` stays allowed.
-const BANNED_EXACT_FUNCTIONS: Readonly<Record<string, true>> = {
-  check_peg_parser: true,
-  checkpoint: true,
-  current_catalog: true,
-  current_database: true,
-  current_query: true,
-  current_schema: true,
-  current_schemas: true,
-  current_setting: true,
-  disable_logging: true,
-  disable_profiling: true,
-  enable_logging: true,
-  enable_profiling: true,
-  force_checkpoint: true,
-  getenv: true,
-  getvariable: true,
-  glob: true,
-  http_get: true,
-  http_post: true,
-  inet_client_addr: true,
-  json_deserialize_sql: true,
-  json_execute_serialized_sql: true,
-  json_serialize_plan: true,
-  json_serialize_sql: true,
-  load_aws_credentials: true,
-  pg_get_viewdef: true,
-  pg_sleep: true,
-  pg_table_is_visible: true,
-  platform: true,
-  query: true,
-  query_table: true,
-  setvariable: true,
-  show_all_tables: true,
-  show_databases: true,
-  show_tables: true,
-  show_tables_expanded: true,
-  sleep: true,
-  sleep_ms: true,
-  sniff_csv: true,
-  sql_auto_complete: true,
-  temp_directory: true,
-  test_all_types: true,
-  test_vector_types: true,
-  truncate_duckdb_logs: true,
-  txid_current: true,
-  version: true,
-  which_secret: true,
-  write_log: true,
-}
-
-const BANNED_FUNCTION_PATTERN = /^(?:read_|parquet_|duckdb_|pragma_|show_|enable_|disable_|sqlite_|postgres_|mysql_|iceberg_|delta_|s3_|http_|aws_|azure_|gcs_)|_scan$/
-
-function findDisallowedFunction(tokens: readonly SqlToken[]): string | null {
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i]!
-    if (tok.kind !== 'word' && tok.kind !== 'quoted_ident')
-      continue
-    const next = tokens[i + 1]
-    if (!next || next.kind !== 'punct' || next.value !== '(')
-      continue
-    if (Object.hasOwn(BANNED_EXACT_FUNCTIONS, tok.value) || BANNED_FUNCTION_PATTERN.test(tok.value))
-      return tok.value
-  }
-  return null
-}
-
-// System catalog schemas and paren-free DuckDB/PostgreSQL metadata views that
-// expose secrets, databases, files, or internal schemas even without `(...)`.
-const BANNED_SYSTEM_RELATIONS: Readonly<Record<string, true>> = {
-  information_schema: true,
-  pg_catalog: true,
-  sqlite_master: true,
-  sqlite_schema: true,
-  sqlite_temp_master: true,
-  sqlite_temp_schema: true,
-}
-
-const SYSTEM_METADATA_PREFIX_RE = /^(?:duckdb|pragma)_[\w$]+$/
-const PG_SYSTEM_RELATION_RE = /^pg_[\w$]+$/
-
-function findDisallowedSystemRelation(tokens: readonly SqlToken[]): string | null {
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i]!
-    if (tok.kind !== 'word' && tok.kind !== 'quoted_ident')
-      continue
-    if (Object.hasOwn(BANNED_SYSTEM_RELATIONS, tok.value) || SYSTEM_METADATA_PREFIX_RE.test(tok.value))
-      return tok.value
-    if (PG_SYSTEM_RELATION_RE.test(tok.value) && tableTokenInfo(tokens, i).isTable)
-      return tok.value
-  }
-  return null
-}
-
-// Statement-level DDL/DML/session/replacement-scan keywords that must never appear.
-const BANNED_KEYWORDS: Readonly<Record<string, true>> = {
-  alter: true,
-  analyze: true,
-  attach: true,
-  call: true,
-  checkpoint: true,
-  copy: true,
-  create: true,
-  delete: true,
-  describe: true,
-  detach: true,
-  drop: true,
-  export: true,
-  import: true,
-  insert: true,
-  install: true,
-  load: true,
-  pivot: true,
-  pivot_longer: true,
-  pivot_wider: true,
-  pragma: true,
-  reset: true,
-  set: true,
-  show: true,
-  summarize: true,
-  unpivot: true,
-  update: true,
-  vacuum: true,
-}
-
 const ICU_DATE_NOTE = 'note CAST(now() AS DATE) does NOT work either (TIMESTAMP WITH TIME ZONE -> DATE is unimplemented); the cast must go via ::TIMESTAMP'
 
 const ICU_ONLY_FUNCTIONS: Readonly<Record<string, string>> = {
@@ -555,12 +435,6 @@ const TZ_SOURCE_CAST_FN = /\bcast\s*\(\s*(?:now\s*\(\s*\)|get_current_timestamp\
 const TZ_INTERVAL_ARITHMETIC = /\b(?:now\s*\(\s*\)|get_current_timestamp\s*\(\s*\)|current_timestamp|to_timestamp\s*\([^()]*\))\s*[-+]\s*interval\b/
 const AT_TIME_ZONE = /\bat\s+time\s+zone\b/
 
-// PostgreSQL/DuckDB dollar-quote tag: empty `$$` or `$tag$` where tag starts
-// with a letter, underscore, or non-ASCII character (never a digit like `$1$`).
-const DOLLAR_TAG_RE = /^\$(?:[A-Z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/i
-const SQL_IDENT_START_RE = /[A-Z_\u0080-\uFFFF]/i
-const SQL_IDENT_CHAR_RE = /[\w$\u0080-\uFFFF]/
-
 type SqlLexSpanKind = 'line-comment' | 'block-comment' | 'string' | 'identifier'
 
 type SqlLexVisitor = (
@@ -571,135 +445,20 @@ type SqlLexVisitor = (
   contentEnd: number,
 ) => void
 
-/**
- * Single DuckDB/PostgreSQL lexer core shared by `stripSql` and `maskSqlLiterals`:
- * handles `--` line comments (terminated by `\n` or `\r`), nested `/* ... *\/`
- * block comments, standalone `E'...'`/`e'...'` backslash-escape strings,
- * full unquoted identifiers (including `$` inside identifiers so `foo$bar$`
- * never opens a dollar-quoted string), `'...'` strings with `''` escapes,
- * `"..."` identifiers with `""` escapes, and PostgreSQL `$tag$...$tag$` strings.
- */
+/** Visits the parts of a statement that are not code, with the bounds of their content. */
 function scanSqlSpans(sql: string, visit: SqlLexVisitor): void {
-  let i = 0
-  const n = sql.length
-  while (i < n) {
-    const c = sql[i]!
-    const next = sql[i + 1]
-    if (c === '-' && next === '-') {
-      const start = i
-      i += 2
-      while (i < n && sql[i] !== '\n' && sql[i] !== '\r')
-        i++
-      visit('line-comment', start, i, start, i)
-      continue
+  for (const { kind, start, end, closed } of scanSql(sql)) {
+    if (kind === 'comment') {
+      visit(sql.startsWith('--', start) ? 'line-comment' : 'block-comment', start, end, start, end)
     }
-    if (c === '/' && next === '*') {
-      const start = i
-      i += 2
-      let depth = 1
-      while (i < n && depth > 0) {
-        if (sql[i] === '/' && sql[i + 1] === '*') {
-          depth++
-          i += 2
-          continue
-        }
-        if (sql[i] === '*' && sql[i + 1] === '/') {
-          depth--
-          i += 2
-          continue
-        }
-        i++
-      }
-      visit('block-comment', start, i, start, i)
-      continue
+    else if (kind === 'name') {
+      visit('identifier', start, end, start + 1, closed ? end - 1 : end)
     }
-    if (SQL_IDENT_START_RE.test(c)) {
-      if ((c === 'E' || c === 'e') && next === '\'') {
-        const start = i
-        const contentStart = i + 2
-        i = contentStart
-        let closed = false
-        while (i < n) {
-          if (sql[i] === '\\') {
-            i = Math.min(i + 2, n)
-            continue
-          }
-          if (sql[i] === '\'' && sql[i + 1] === '\'') {
-            i += 2
-            continue
-          }
-          if (sql[i] === '\'') {
-            closed = true
-            i++
-            break
-          }
-          i++
-        }
-        visit('string', start, i, contentStart, closed ? i - 1 : n)
-        continue
-      }
-      // Consume the entire unquoted identifier (including any `$` chars) so
-      // `foo$bar$` cannot open a dollar-quoted string and `date='...'` cannot
-      // trigger an `E'...'` escape string.
-      i++
-      while (i < n && SQL_IDENT_CHAR_RE.test(sql[i]!))
-        i++
-      continue
+    else if (kind === 'string') {
+      // `'…'`, a prefixed `E'…'`, or `$tag$…$tag$`.
+      const open = sql[start] === '$' ? sql.indexOf('$', start + 1) + 1 - start : sql.indexOf('\'', start) + 1 - start
+      visit('string', start, end, start + open, closed ? end - (sql[start] === '$' ? open : 1) : end)
     }
-    if (c === '\'') {
-      const start = i
-      const contentStart = i + 1
-      i = contentStart
-      let closed = false
-      while (i < n) {
-        if (sql[i] === '\'' && sql[i + 1] === '\'') {
-          i += 2
-          continue
-        }
-        if (sql[i] === '\'') {
-          closed = true
-          i++
-          break
-        }
-        i++
-      }
-      visit('string', start, i, contentStart, closed ? i - 1 : n)
-      continue
-    }
-    if (c === '"') {
-      const start = i
-      const contentStart = i + 1
-      i = contentStart
-      let closed = false
-      while (i < n) {
-        if (sql[i] === '"' && sql[i + 1] === '"') {
-          i += 2
-          continue
-        }
-        if (sql[i] === '"') {
-          closed = true
-          i++
-          break
-        }
-        i++
-      }
-      visit('identifier', start, i, contentStart, closed ? i - 1 : n)
-      continue
-    }
-    if (c === '$') {
-      const m = DOLLAR_TAG_RE.exec(sql.slice(i))
-      if (m) {
-        const tag = m[0]
-        const start = i
-        const contentStart = i + tag.length
-        const close = sql.indexOf(tag, contentStart)
-        const contentEnd = close === -1 ? n : close
-        i = close === -1 ? n : close + tag.length
-        visit('string', start, i, contentStart, contentEnd)
-        continue
-      }
-    }
-    i++
   }
 }
 
@@ -715,72 +474,39 @@ interface SqlToken {
   end: number
 }
 
-const SQL_NUMBER_RE = /^(?:0x[0-9a-f_]+|0b[01_]+|\d[\d_]*(?:\.[\d_]*)?(?:e[+-]?\d[\d_]*)?|\.\d[\d_]*(?:e[+-]?\d[\d_]*)?)/i
-
-function tokenizeGap(sql: string, from: number, to: number, out: SqlToken[]): void {
-  let i = from
-  while (i < to) {
-    const c = sql[i]!
-    if (/\s/.test(c)) {
-      i++
-      continue
-    }
-    if (c === '{' && i + 1 < to && sql[i + 1] === '{') {
-      let j = i + 2
-      while (j < to && sql[j] !== '{' && sql[j] !== '}')
-        j++
-      if (j + 1 < to && sql[j] === '}' && sql[j + 1] === '}') {
-        const inner = sql.slice(i + 2, j)
-        out.push({ kind: 'placeholder', value: inner, raw: inner, start: i, end: j + 2 })
-        i = j + 2
-        continue
-      }
-    }
-    if (SQL_IDENT_START_RE.test(c)) {
-      let j = i + 1
-      while (j < to && SQL_IDENT_CHAR_RE.test(sql[j]!))
-        j++
-      const raw = sql.slice(i, j)
-      out.push({ kind: 'word', value: raw.toLowerCase(), raw, start: i, end: j })
-      i = j
-      continue
-    }
-    if ((c >= '0' && c <= '9') || (c === '.' && i + 1 < to && sql[i + 1]! >= '0' && sql[i + 1]! <= '9')) {
-      const m = SQL_NUMBER_RE.exec(sql.slice(i, to))
-      if (m) {
-        const raw = m[0]
-        out.push({ kind: 'number', value: raw, raw, start: i, end: i + raw.length })
-        i += raw.length
-        continue
-      }
-    }
-    out.push({ kind: 'punct', value: c, raw: c, start: i, end: i + 1 })
-    i++
-  }
-}
+const PLACEHOLDER_AT = /\{\{([^{}]*)\}\}/y
 
 /**
- * Tokenize SQL on top of `scanSqlSpans`, keeping comments omitted, string
- * literals opaque, and double-quoted identifiers as dedicated `quoted_ident`
- * tokens so their contents never leak into keyword, clause, or CTE scans.
+ * The tokens of `scanSql` in the shape that the table rewriter needs: no
+ * comments, opaque strings, and `{{…}}` placeholders as one token.
  */
 function tokenizeSql(sql: string): SqlToken[] {
   const tokens: SqlToken[] = []
-  let last = 0
-  scanSqlSpans(sql, (kind, start, end, contentStart, contentEnd) => {
-    if (start > last)
-      tokenizeGap(sql, last, start, tokens)
+  let placeholderEnd = 0
+  for (const { kind, value, start, end, closed } of scanSql(sql)) {
+    if (start < placeholderEnd || kind === 'comment' || kind === 'unicode-space')
+      continue
+    if (kind === 'operator' && value === '{') {
+      PLACEHOLDER_AT.lastIndex = start
+      const placeholder = PLACEHOLDER_AT.exec(sql)
+      if (placeholder) {
+        placeholderEnd = start + placeholder[0].length
+        tokens.push({ kind: 'placeholder', value: placeholder[1]!, raw: placeholder[1]!, start, end: placeholderEnd })
+        continue
+      }
+    }
     if (kind === 'string') {
       tokens.push({ kind: 'string', value: '', raw: '', start, end })
     }
-    else if (kind === 'identifier') {
-      const raw = sql.slice(contentStart, contentEnd).replace(/""/g, '"')
-      tokens.push({ kind: 'quoted_ident', value: raw.toLowerCase(), raw, start, end })
+    else if (kind === 'name') {
+      const quote = sql[start]!
+      const raw = sql.slice(start + 1, closed ? end - 1 : end).replaceAll(quote + quote, quote)
+      tokens.push({ kind: 'quoted_ident', value, raw, start, end })
     }
-    last = end
-  })
-  if (last < sql.length)
-    tokenizeGap(sql, last, sql.length, tokens)
+    else {
+      tokens.push({ kind: kind === 'operator' ? 'punct' : kind, value, raw: sql.slice(start, end), start, end })
+    }
+  }
   return tokens
 }
 
@@ -1150,18 +876,6 @@ function tableTokenInfo(
   }
 }
 
-const REPLACEMENT_SCAN_IDENT_RE = /[\\/*?[\]]|:\/\/|\.(?:parquet|csv|tsv|json|ndjson|jsonl|arrow|ipc|xlsx|avro|duckdb|db|sqlite3?|txt|gz|zst|orc|iceberg)$/i
-
-function isAllowedTableQualifiers(qualifiers: readonly string[]): boolean {
-  if (qualifiers.length === 0)
-    return true
-  if (qualifiers.length === 1)
-    return qualifiers[0] === 'main'
-  if (qualifiers.length === 2)
-    return qualifiers[0] === 'memory' && qualifiers[1] === 'main'
-  return false
-}
-
 type StripMode = 'drop-identifiers' | 'keep-identifiers'
 
 function stripSql(sql: string, mode: StripMode): string {
@@ -1280,38 +994,11 @@ export function assertSafeSql(sql: string, options: AssertSafeSqlOptions = {}): 
   if (typeof sql !== 'string' || !sql.trim())
     return { ok: false, reason: 'empty query' }
 
+  const check = checkReadOnlySql(sql)
+  if (!check.ok)
+    return check
+
   const tokens = tokenizeSql(sql)
-  if (tokens.length === 0)
-    return { ok: false, reason: 'empty query' }
-
-  for (let i = 0; i < tokens.length - 1; i++) {
-    const tok = tokens[i]!
-    if (tok.kind === 'punct' && tok.value === ';')
-      return { ok: false, reason: 'only a single statement is allowed' }
-  }
-
-  const first = tokens[0]!
-  if (first.kind !== 'word' || (first.value !== 'select' && first.value !== 'with'))
-    return { ok: false, reason: 'only SELECT / WITH queries are allowed' }
-
-  const disallowedFn = findDisallowedFunction(tokens)
-  if (disallowedFn)
-    return { ok: false, reason: `disallowed function: ${disallowedFn}()` }
-
-  for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i]!.kind === 'string' && tableTokenInfo(tokens, i, true).isTable)
-      return { ok: false, reason: 'disallowed string literal table source' }
-  }
-
-  const disallowedSystem = findDisallowedSystemRelation(tokens)
-  if (disallowedSystem)
-    return { ok: false, reason: `disallowed system relation: ${disallowedSystem}` }
-
-  for (const tok of tokens) {
-    if (tok.kind === 'word' && Object.hasOwn(BANNED_KEYWORDS, tok.value))
-      return { ok: false, reason: `disallowed keyword: ${tok.value}` }
-  }
-
   const factTables = options.factTables ?? ALL_SQL_TABLE_NAMES
 
   for (const tok of tokens) {
@@ -1333,50 +1020,19 @@ export function assertSafeSql(sql: string, options: AssertSafeSqlOptions = {}): 
   const allowedTables = options.boundTables !== undefined
     ? new Set(options.boundTables.map(name => name.toLowerCase()))
     : factSet
-  const ctes = findCteScopes(tokens)
 
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i]!
-    if (tok.kind !== 'word' && tok.kind !== 'quoted_ident')
+  for (const table of check.relations) {
+    if (allowedTables.has(table))
       continue
-    const pos = tableTokenInfo(tokens, i)
-    if (!pos.isTable)
-      continue
-
-    const relationParts: string[] = []
-    for (let j = pos.firstTokenIdx; j <= i; j += 2)
-      relationParts.push(tokens[j]!.raw)
-    const relationText = relationParts.join('.')
-
-    if (REPLACEMENT_SCAN_IDENT_RE.test(relationText)) {
+    if (options.boundTables !== undefined && factSet.has(table)) {
       return {
         ok: false,
-        reason: `disallowed table relation: ${relationText}`,
+        reason: `bare table name '${table}' is not bound on this endpoint: reference fact tables via {{TABLE_${table}}} placeholders`,
       }
     }
-
-    if (!pos.qualified && isShadowedByCte(ctes, tok.value, i))
-      continue
-
-    const qualifiers = relationParts.slice(0, -1).map(part => part.toLowerCase())
-    if (!isAllowedTableQualifiers(qualifiers)) {
-      return {
-        ok: false,
-        reason: `disallowed table relation: ${relationText}`,
-      }
-    }
-
-    if (!allowedTables.has(tok.value)) {
-      if (options.boundTables !== undefined && factSet.has(tok.value)) {
-        return {
-          ok: false,
-          reason: `bare table name '${tok.value}' is not bound on this endpoint: reference fact tables via {{TABLE_${tok.value}}} placeholders`,
-        }
-      }
-      return {
-        ok: false,
-        reason: `disallowed table relation: ${relationText}`,
-      }
+    return {
+      ok: false,
+      reason: `disallowed table relation: ${table}`,
     }
   }
 
@@ -1787,10 +1443,12 @@ function portableSpelling(m: RegExpExecArray): string {
 
 /**
  * Rewrite DuckDB date/time idioms that fail on icu-less or WASM builds into
- * the portable `now()::TIMESTAMP::DATE` / `now()::TIMESTAMP` forms.
+ * the portable `now()::TIMESTAMP::DATE` / `now()::TIMESTAMP` forms, and turn the
+ * Unicode spaces of copied text into spaces, which `assertSafeSql` asks for.
  * Literal-safe, comment-safe, alias/qualifier-safe, and idempotent.
  */
-export function normalizeEngineDialect(sql: string): string {
+export function normalizeEngineDialect(text: string): string {
+  const sql = replaceUnicodeSpaces(text)
   const masked = maskSqlLiterals(sql)
   return rewriteOutsideSqlLiterals(sql, ICU_DIALECT_RE, (m) => {
     if (!m[0].includes('(')) {

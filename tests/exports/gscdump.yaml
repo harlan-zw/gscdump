@@ -321,19 +321,26 @@
   BING_SQL_TABLES: object
   buildTableRe: function
   capSql: function
+  checkReadOnlySql: function
   findTableRefs: function
   GSC_POSITION_MACRO_SQL: string
   GSC_SQL_MACROS: object
   GSC_SQL_TABLES: object
+  inspectSql: function
   isCorruptEngineError: function
+  mapSqlCode: function
   maskSqlLiterals: function
   namedSqlRelations: function
   normalizeEngineDialect: function
+  plainStringValue: function
+  replaceUnicodeSpaces: function
   rewriteOutsideSqlLiterals: function
   rewriteTableRefs: function
   sanitizeEngineErrorMessage: function
+  scanSql: function
   stripLiteralsAndComments: function
   tokenScanSql: function
+  trimStatementEnd: function
 ./tenant:
   decodeSiteId: function
   encodeSiteId: function
