@@ -341,7 +341,7 @@ function makeToolCommand(tool: AnalysisTool): CommandDef<any> {
         const explicitWindow = Boolean(args.period || args.start || args.end)
         result = await runHostedAnalysis(client, site.siteId, tool, params, explicitWindow)
         if (result.results.length === 0 && searchConsole) {
-          const noRows = noRowsNote(searchConsole, { start: params.startDate!, end: params.endDate! }, false, siteManager)
+          const noRows = noRowsNote(searchConsole, { start: params.startDate!, end: params.endDate! }, 'analysis', siteManager)
           result = { ...result, meta: { ...result.meta, noRows } }
           logger.warn(noRows.message)
         }

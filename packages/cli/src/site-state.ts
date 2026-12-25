@@ -132,14 +132,22 @@ export interface NoRows {
   message: string
 }
 
-/** Why a hosted read has no rows. An empty result looks the same for each of these. */
-export function noRowsNote(view: SiteDataView, period: { start: string, end: string }, filtered: boolean, manager: SiteManager): NoRows {
-  const why = answerOf(view, 0, { from: Date.parse(period.start), to: Date.parse(period.end) }, filtered)
+const LEFT_OUT = {
+  filters: 'These days are synced, and no row matches the filters.',
+  analysis: 'These days are synced, and this analysis found nothing in them.',
+}
+
+/**
+ * Why a hosted read has no rows. An empty result looks the same for each of these.
+ * `leftOut` is what can drop a row that the days hold. Null when nothing can.
+ */
+export function noRowsNote(view: SiteDataView, period: { start: string, end: string }, leftOut: keyof typeof LEFT_OUT | null, manager: SiteManager): NoRows {
+  const why = answerOf(view, 0, { from: Date.parse(period.start), to: Date.parse(period.end) }, leftOut !== null)
   const note = siteNote(view, manager)
   const reason = note && siteNoteLine(note)
   switch (why) {
     case 'none_match':
-      return { why, message: 'These days are synced, and no row matches the filters.' }
+      return { why, message: LEFT_OUT[leftOut!] }
     case 'not_covered':
       return { why, message: [DAYS_MISSING, reason, NOT_ZERO].filter(Boolean).join(' ') }
     case 'none_in_period':

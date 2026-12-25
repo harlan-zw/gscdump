@@ -210,6 +210,17 @@ describe('hosted commands say why', () => {
       expect(json().meta.noRows.message).toContain(ACCESS_EXPIRED)
       expect(json().meta.noRows.message).toContain('Do not report zero clicks.')
     })
+
+    it('does not call a Site without results a Site without rows', async () => {
+      routes['dark-traffic'] = () => partner({
+        summary: { totalClicks: 40, attributedClicks: 40, darkClicks: 0, darkPercent: 0, totalImpressions: 900, attributedImpressions: 900 },
+        pages: [],
+        meta: { siteUrl: 'example.com', syncStatus: 'synced' },
+      })
+      send(HEALTHY)
+      await analyze('--start', '2026-11-01', '--end', '2026-11-28')
+      expect(json().meta.noRows).toEqual({ why: 'none_match', message: 'These days are synced, and this analysis found nothing in them.' })
+    })
   })
 
   describe('any refused hosted read', () => {
