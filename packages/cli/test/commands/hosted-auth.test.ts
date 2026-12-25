@@ -109,13 +109,46 @@ it('reports a failed Hosted status instead of rejecting when the hosted API fail
   const jsonRun = runWithCliRuntime(runtime, () => run('status', { json: true }))
   await expect(jsonRun.then(() => 'resolved' as const)).resolves.toBe('resolved')
   const result = JSON.parse(vi.mocked(console.log).mock.calls.at(-1)![0])
-  expect(result).toMatchObject({ authenticated: false, mode: 'hosted', apiRoot: hosted.apiRoot })
+  // A failing host says nothing about the credentials.
+  expect(result).toMatchObject({ authenticated: null, mode: 'hosted', apiRoot: hosted.apiRoot })
   expect(result.error).toContain('500')
   expect(JSON.stringify(result)).not.toContain(hosted.apiKey)
 
   const humanRun = runWithCliRuntime(runtime, () => run('status', {}))
   await expect(humanRun.then(() => 'resolved' as const)).resolves.toBe('resolved')
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('500'))
+})
+
+it.each<[string, () => Promise<Response>, string]>([
+  ['the network is down', async () => { throw Object.assign(new TypeError('fetch failed'), { cause: new Error('getaddrinfo ENOTFOUND gscdump.com') }) }, 'ENOTFOUND'],
+  ['gscdump.com does not answer in time', async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError') }, 'timeout'],
+])('does not call the saved credentials wrong when %s', async (_case, answer, reason) => {
+  await runWithCliRuntime(runtime, () => saveAuthentication(hosted))
+  vi.mocked(fetch).mockImplementation(answer)
+  await runWithCliRuntime(runtime, () => run('status', { json: true }))
+  const result = JSON.parse(vi.mocked(console.log).mock.calls.at(-1)![0])
+  expect(result).toMatchObject({ authenticated: null, mode: 'hosted', apiRoot: hosted.apiRoot })
+  expect(result.error).toContain(reason)
+
+  const info = vi.spyOn(runtime.logger, 'info')
+  await runWithCliRuntime(runtime, () => run('status', {}))
+  expect(info).toHaveBeenCalledWith('gscdump.com did not check your credentials. Check your connection, then run `gscdump auth status` again.')
+  expect(info).not.toHaveBeenCalledWith(expect.stringContaining('auth login'))
+})
+
+it.each([401, 403])('reports refused Hosted credentials as not authenticated after HTTP %i', async (status) => {
+  await runWithCliRuntime(runtime, () => saveAuthentication(hosted))
+  vi.mocked(fetch).mockResolvedValue(Response.json({ error: { code: 'unauthorized' } }, { status }))
+  await runWithCliRuntime(runtime, () => run('status', { json: true }))
+  expect(JSON.parse(vi.mocked(console.log).mock.calls.at(-1)![0])).toMatchObject({ authenticated: false, mode: 'hosted' })
+})
+
+it('claims nothing about local Bing credentials when Bing does not answer', async () => {
+  runtime.environment.BING_API_KEY = 'bing-unchecked-secret'
+  vi.mocked(fetch).mockRejectedValue(new TypeError('fetch failed'))
+  await run('status', { json: true })
+  const result = JSON.parse(vi.mocked(console.log).mock.calls.at(-1)![0])
+  expect(result).toMatchObject({ authenticated: null, googleAuthenticated: false, bing: { configured: true, authenticated: null } })
 })
 
 it('clears shared authentication on logout', async () => {

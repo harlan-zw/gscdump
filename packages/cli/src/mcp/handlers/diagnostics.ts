@@ -26,7 +26,7 @@ export async function diagnostics(
   const checks: DiagnosticsCheck[] = []
 
   const current = await resolveAccessToken(ctx.auth)
-  if (current.kind === 'failed') {
+  if (current.kind !== 'token') {
     checks.push({ name: 'auth', status: 'fail', detail: `no usable access token: ${current.detail}` })
     return { ok: false, checks }
   }
@@ -39,7 +39,7 @@ export async function diagnostics(
     ctx.client.sites().catch((e: Error) => e),
   ])
 
-  if (tokenInfo.kind === 'invalid') {
+  if (tokenInfo.kind !== 'valid') {
     checks.push({ name: 'auth', status: 'fail', detail: `tokeninfo failed: ${tokenInfo.detail}` })
   }
   else {

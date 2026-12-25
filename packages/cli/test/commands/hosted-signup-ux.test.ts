@@ -91,7 +91,7 @@ describe('hosted CLI signup & Site setup UX', () => {
 
   it('surfaces CLI session re-login guidance, account warnings, and Site holds in `auth status` and `doctor`', async () => {
     await writeHostedSession()
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message: 'Upstream failed' }, { status: 503 })))
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message: 'Session revoked' }, { status: 401 })))
 
     await expect(run(['auth', 'status'])).resolves.toBe(0)
     expect(stderr).toContain('gscdump auth login --mode hosted')
