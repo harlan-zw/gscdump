@@ -19,9 +19,10 @@ For a latest-week summary across one Site or a Fleet, invoke `gscdump:weekly-sit
 1. Use `list-sites` when you need to resolve `siteId` (`s_...`), `siteUrl`, `syncStatus`, `oldestDateSynced`, and `newestDateSynced`.
 2. If two Sites share `siteUrl` (`sameSiteUrlAs` non-empty), pass `siteId` as `siteUrl` in later calls, and count that `siteUrl` once in cross-Site totals from the Site whose synced dates cover the question.
 3. If `holdReason` and `holdMessage` appear, report the hold and skip sync-dependent assumptions for that Site.
-4. If `storageStatus` is `provisioning` or `failed`, tell the user storage is not ready.
-5. If `list-sites` returns no Sites, call `list-properties` (shows each GSC Property, `hostScope`, `Estimate`), ask the user which GSC Property and exact host to connect, then call `connect-site`.
-6. Keep `Site` (one exact registered host in gscdump) distinct from `GSC Property` (the Search Console property it syncs from).
+4. Read `dataStates.searchConsole` before you explain missing or zero data. `no_data` means that Google has nothing for the Site. When `message` or `fix` appears, report it, and name who must act. When a read has no rows, `meta.noRows` says why. Report zero only when its `why` is `none_in_period`.
+5. If `storageStatus` is `provisioning` or `failed`, tell the user storage is not ready.
+6. If `list-sites` returns no Sites, call `list-properties` (shows each GSC Property, `hostScope`, `Estimate`), ask the user which GSC Property and exact host to connect, then call `connect-site`.
+7. Keep `Site` (one exact registered host in gscdump) distinct from `GSC Property` (the Search Console property it syncs from).
 
 ## 2. Triage a traffic drop or anomaly
 
@@ -146,19 +147,19 @@ Before expanding, verify the shared code, improvement in the chosen metric and n
 ## 4. Triage Indexing Evidence and sitemaps
 
 Read saved `Indexing Evidence` first; saved reads spend no URL Inspection allowance or Google daily quota.
+Zeros or an empty list can mean that no URL was inspected. Before you call a Site healthy, call `list-sites` with `forUrl` and read `dataStates.indexing`. With several Sites, `dataStates` holds `searchConsole` only.
 
 1. `get-indexing` (`days`: 1 to 90): `Coverage ladder` (`unknown_to_google`, `discovered_not_indexed`, `crawled_not_indexed`, `indexed`) and `capture` freshness.
 2. `get-indexing-urls` (`status`: `"indexed"`, `"not_indexed"`, or `"pending"`; optional `search`): affected URLs.
-3. `list-watched-urls`: scheduled checkpoint history for Watched URLs.
-4. `get-url-inspection` (`url`): saved Google verdict and `lastCheckedAt` for one exact URL on the Site host.
-5. Use a saved verdict under 7 days old. If the verdict is older or missing, show any saved verdict and its date. Explain that a live check spends the Site's URL Inspection allowance and shared Google daily quota. Call `inspect-url` only after the user explicitly asks for or approves a live check.
-6. Audit sitemaps and canonicals separately:
+3. `get-url-inspection` (`url`): saved Google verdict and `lastCheckedAt` for one exact URL on the Site host.
+4. Use a saved verdict under 7 days old. If the verdict is older or missing, show any saved verdict and its date. Explain that a live check spends the Site's URL Inspection allowance and shared Google daily quota. Call `inspect-url` only after the user explicitly asks for or approves a live check.
+5. Audit sitemaps and canonicals separately:
    - `get-sitemap-visibility`: `Sitemap search visibility` (sitemap URLs with search impressions), invisible sitemap URLs, orphan ranking URLs; keep distinct from Google indexing.
    - `list-sitemaps`: sitemap URL counts, errors, warnings, `lastDownloaded`.
    - `get-canonical-mismatches`: inspected URLs where Google chose a canonical different from declared.
    - `get-sitemap-submission`: candidate sitemap gscdump would submit and what blocks submission.
    - `inspect-sitemap` (`searchEngine: "google"` or `"bing"`, `url`): exact sitemap evidence without submitting a sitemap.
-7. Delivery checks (IndexNow or Google Indexing API): `get-submissions` (`view: "summary"`, `"receipts"`, or `"outcomes"`). A `Submission Receipt` proves delivery only; a `Submission outcome` shows time order only, never proof of crawling or indexing.
+6. Delivery checks (IndexNow or Google Indexing API): `get-submissions` (`view: "summary"`, `"receipts"`, or `"outcomes"`). A `Submission Receipt` proves delivery only; a `Submission outcome` shows time order only, never proof of crawling or indexing.
 
 ## 5. Run custom SQL queries
 
@@ -166,12 +167,13 @@ Use `run-sql` when standard tools do not express the join, cohort, or cross-engi
 
 1. Call `run-sql` with `schemaOnly: true` first to inspect available tables, columns, date ranges, grains, and macros for the Site.
 2. Write a single read-only `SELECT` or `WITH` DuckDB SQL statement.
-   - GSC tables: `dates` (authoritative daily Site totals + device pivot), `pages`, `queries`, `countries`, `page_queries`, `search_appearance*`.
-   - Generative AI tables: `generative_ai_dates`, `generative_ai_pages`, `generative_ai_queries`, `generative_ai_countries`, `generative_ai_devices`. Overall GSC traffic already includes generative AI rows.
+   - GSC tables: `dates` (authoritative daily Site totals + device pivot), `pages`, `queries`, `countries`, `page_queries`.
+   - Generative AI tables: `generative_ai_dates`, `generative_ai_pages`, `generative_ai_countries`, `generative_ai_devices`. Overall GSC traffic already includes generative AI rows.
    - Bing tables (when Bing is linked): `bing_traffic` (authoritative daily Bing totals), `bing_pages`, `bing_keywords`, `bing_crawl`.
    - `bing_pages` and `bing_keywords` use weekly ranked grain. Never sum them into Site totals; use `bing_traffic` for Bing Site totals.
 3. Use `gsc_position(sum_position, impressions)` for impression-weighted Google average position with `GROUP BY`. Never average `sum_position` directly.
-4. For portable date math across DuckDB builds, prefer `now()::TIMESTAMP::DATE` and `INTERVAL N DAY` over `CURRENT_DATE - N`.
+4. A zero from SQL can mean that the Site has no record. `COUNT(*)` and `SUM(clicks)` over an empty table answer 0 and null, exactly like a Site without traffic. Pass `startDate` and `endDate`, read every entry of `meta.warnings`, and read `dataStates.searchConsole` before you report zero.
+5. For portable date math across DuckDB builds, prefer `now()::TIMESTAMP::DATE` and `INTERVAL N DAY` over `CURRENT_DATE - N`.
 
 ## 6. Compare a Fleet and open visual views
 

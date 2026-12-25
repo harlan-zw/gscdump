@@ -47,6 +47,7 @@ gscdump has 2 access modes. Check `gscdump auth status --json` before queries. R
 | `hosted` | A browser-approved gscdump.com CLI session, or a gscdump user API key (`GSCDUMP_API_KEY`) | Reads the hosted record on gscdump.com. Explicit `indexing inspect --yes` requests spend URL Inspections |
 
 In Local mode, `googleAuthenticated: true` means Google accepted the credentials. When it is false, `googleError` says why.
+`authenticated: null` means that nobody checked the credentials, because the network or the server failed. `error` or `googleError` says why. Check the connection and run the command again. Do not tell the user to sign in again.
 In Hosted mode, `hostedSync` lists each hosted Site with `syncStatus` and `syncProgress`, and `commands` lists what Hosted mode can run.
 `gscdump sites` shows the same Sites and progress.
 In Hosted mode, `sites --json` and `auth status --json` have `hostedSync.searchConsole` for each Site. Its `view` is `ready`, `no_data`, `pending`, `paused`, `sync_failed` or `unconnected`.
@@ -159,7 +160,9 @@ mixes Store rows and live rows.
 - `query --sql` reads the Store only. It stops when no table it names has data.
 - `sql` runs read-only DuckDB SQL against the hosted record in Hosted mode, or against the Store in Local mode (or with `--local`). Pass `--schema` to list available tables, columns, date ranges, and macros.
 - JSON output carries `meta.source`: `local`, `live`, or `hosted`.
-- A Hosted `query` without rows has `meta.noRows`. `why` is `none_in_period` (the days are synced and hold no row), `none_match` (the filters match nothing), `not_covered` (some days are missing), or `no_answer` (no day holds a row yet). Report zero only for `none_in_period`. Without `meta.noRows`, check `sites coverage` first.
+- A Hosted `query` or `analyze` without rows has `meta.noRows`. `why` is `none_in_period` (the days are synced and hold no row), `none_match` (the filters match nothing), `not_covered` (some days are missing), or `no_answer` (no day holds a row yet). `message` gives the reason and who must act. Report zero only for `none_in_period`. Without `meta.noRows`, check `sites coverage` first.
+- A Hosted `sql` zero can mean that the Site has no record. `COUNT(*)` and `SUM(clicks)` over an empty table answer 0 and null, exactly like a Site without traffic. Read every entry of `meta.warnings` before you report zero, and pass `--start` and `--end` so that missing days are named.
+- When `sites coverage --json` says that a window is not complete, `searchConsole.message` and `searchConsole.nextStep` say why and who must act. Report them. Do not stop at "coverage is incomplete".
 - A failure with JSON output prints `{ "error" }` on stdout and exits 1. See [Stops](#stops).
   Partial coverage and a running sync are normal progress. Run `nextCommand`, or tell the user to.
 - A sync is running only while its heartbeat is recent. A killed sync does not block reads.
@@ -283,7 +286,7 @@ A routing stop also has `siteUrl`. `STORE_RANGE_NOT_COVERED` adds `missingDates`
 | `SITE_REQUIRED` | The hosted record has more than one Site. Pass `--site` |
 | `BING_NOT_CONNECTED` | The Site has no working hosted Bing connection. The message says whether Bing was never connected, its access expired, or a verification waits |
 | `RECORD_NOT_READY` | The Site's record cannot be read. The message names the cause when gscdump.com knows it, such as ended Google access. Retry only when it says to try again |
-| `RANGE_NOT_SYNCED` | The hosted record does not hold the requested dates |
+| `RANGE_NOT_SYNCED` | The hosted record does not hold the requested dates. The message names the cause and the days you can read |
 | `QUOTA_USED_UP` | A Google API quota is used up. The message says when it resets |
 
 ## Commands
@@ -666,7 +669,8 @@ If submission fails, mention it and continue. Never retry an uncertain submissio
   spend a daily pool. Use `--dry-run` and `--explain` to plan first.
 - **Report the result as the CLI gave it.** Zero clicks with impressions means rows exist with no clicks.
   An empty row array means no rows matched. Missing coverage means the Store cannot answer that date range.
-  Check `sync --status --json` before interpreting empty rows. None of these results proves a clean Site.
+  In Local mode, check `sync --status --json` before you interpret empty rows. That command reads the local Store, so it says nothing about a hosted Site.
+  In Hosted mode, read `meta.noRows`, `meta.warnings`, and `hostedSync.searchConsole` in `sites --json`. None of these results proves a clean Site.
 - **Do not widen the Site.** A Local `sc-domain:` Store can include multiple hosts.
   Its `--page` filter matches stored paths and cannot isolate a host.
 
