@@ -181,7 +181,7 @@ const CLAUSE_END_KEYWORDS = new Set([
 // `main.pages` and `memory.main.pages` are a table of the session. Any other qualified name can only be a file.
 const SESSION_SCHEMAS = new Set(['main', 'memory', 'temp'])
 const CLOSING_BRACKETS: Record<string, string> = { '(': ')', '[': ']', '{': '}' }
-/** The time that DuckDB needs to plan nested lists and joins grows fast with their depth. Our deepest query has 15 levels. */
+/** The time that DuckDB needs to plan nested lists and joins grows fast with their depth. Real queries stay far below this. */
 const MAX_BRACKET_DEPTH = 100
 /** DuckDB plans the body of a lambda twice, so each level inside another doubles the work. */
 const MAX_LAMBDA_DEPTH = 8

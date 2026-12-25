@@ -1,5 +1,5 @@
 /**
- * The one SQL scanner of the packages and the hosted service. It imports nothing.
+ * The one SQL scanner of the packages. It imports nothing.
  *
  * It follows the tokenizer of DuckDB 2.0.1 state by state
  * (`src/parser/peg/tokenizer/base_tokenizer.cpp`), because a check that sees
