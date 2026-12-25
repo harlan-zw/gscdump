@@ -141,7 +141,7 @@ const summary = computed(() => {
         <UIcon name="i-lucide-file-search" class="size-8 mx-auto text-dimmed mb-3" />
         <p class="text-sm text-muted">
           No URL inspections yet. Run
-          <UKbd>gscdump entities inspect --site {{ siteId }} --file urls.txt</UKbd>
+          <UKbd>gscdump inspect --site {{ siteId }} --file urls.txt</UKbd>
           to populate.
         </p>
       </div>
