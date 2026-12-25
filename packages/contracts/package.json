@@ -97,6 +97,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@duckdb/node-api": "catalog:",
     "typescript": "catalog:dev-build",
     "vitest": "catalog:dev-test"
   }
