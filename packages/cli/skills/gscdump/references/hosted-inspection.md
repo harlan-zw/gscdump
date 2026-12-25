@@ -32,6 +32,8 @@ gscdump indexing urls --site example.com --status not_indexed --all --format csv
 - `--status` takes `indexed`, `not_indexed`, or `pending`. `--search` keeps URLs that contain the text.
 - Each row lists the sitemaps that contain the URL.
 - Pages hold 100 rows by default and 500 at most. Use `--offset` for the next page, or `--all` for every page.
+- If the answer has `meta.noRows`, no URL was inspected, or gscdump could not tell. An empty list then does not mean that every URL is healthy. Report its `message`, which also names the next step.
+  `indexing summary`, `diagnostics`, `canonical-mismatches`, and `transitions` send the same key.
 - With local authentication, the command fails. Pipe `gscdump sitemaps urls <sitemap-url>` into `gscdump inspect --site <site>` instead.
 
 ## Inspect one Sitemap (hosted)
@@ -80,7 +82,7 @@ Rules for every answer:
 
 - `capture.source` is `stored` for counts gscdump saved on its daily run, and `live` for counts made during the request from saved inspections. Neither value means Google was inspected again.
 - Quote `capturedAt` with every count. Also quote `capture.oldestVerdictAt` and the `capture.freshness` percents: `olderThan7dPercent` and `olderThan30dPercent`.
-- If `capture._tag` is `empty`, gscdump holds no verdicts for the Site. Report no ladder.
+- If `capture._tag` is `empty`, gscdump holds no verdicts for the Site. Report no ladder, and never "0% indexed". `meta.noRows.message` says what to do next.
 - The counts are stored URL Inspection verdicts. They are not Google's live index.
   They are also not the Search Console Page indexing report. The two can differ a lot, and the Page indexing report can list many more URLs.
 - `olderThan7d` and `olderThan30d` count verdicts inspected more than 7 times 24 hours and 30 times 24 hours before `capturedAt`. They are not calendar days.

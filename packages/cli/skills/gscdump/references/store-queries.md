@@ -32,7 +32,8 @@ gscdump sql --local "SELECT search_type, SUM(clicks) AS clicks, gsc_position(sum
 ```
 
 - `gscdump sql` runs a single read-only `SELECT` or `WITH` DuckDB SQL query.
-- In Hosted mode, `gscdump sql` queries the Site's hosted record through the v1 SQL API, covering GSC tables (`dates`, `pages`, `queries`, `countries`, `page_queries`, `search_appearance*`), generative AI tables (`generative_ai_*`), and Bing tables (`bing_traffic`, `bing_pages`, `bing_keywords`, `bing_crawl`). Pass `--local` to read the local Store instead.
+- In Hosted mode, `gscdump sql` queries the Site's hosted record through the v1 SQL API, covering GSC tables (`dates`, `pages`, `queries`, `countries`, `page_queries`), generative AI tables (`generative_ai_dates`, `generative_ai_pages`, `generative_ai_countries`, `generative_ai_devices`), and Bing tables (`bing_traffic`, `bing_pages`, `bing_keywords`, `bing_crawl`). It refuses `search_appearance*`: only the local Store holds those tables. Pass `--local` to read the local Store instead.
+- In Hosted mode, a zero can mean that the Site has no record. `COUNT(*)` answers 0 and `SUM(clicks)` answers null over an empty table, exactly like a Site without traffic. Read `meta.warnings` before you report zero. A warning that ends with `Do not report zero clicks.` means that nobody knows the number.
 - `bing_pages` and `bing_keywords` use weekly ranked grain. Never sum them into Site totals; use `bing_traffic` for Bing Site totals.
 - Pass SQL as a positional statement, `--sql`, `--file <path>`, or `--stdin`. Pass `--schema` to list available tables, columns, grains, date ranges, and macros.
 - `--start` and `--end` (paired `YYYY-MM-DD`), `--type`, and `--limit` (1 to 10000) narrow the query.

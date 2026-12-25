@@ -14,10 +14,11 @@ import { clearBingCredentials, getBingClient, inspectBingCredentials } from '../
 import { authCommandMeta } from '../command-meta'
 import { loadConfig, saveConfig } from '../config'
 import { resolveCliEnvironment } from '../environment'
+import { describeCliError } from '../error-handler'
 import { loginWithHostedSession } from '../hosted-auth'
 import { useCliRuntime } from '../runtime'
 import { hostedSiteLine, hostedSiteStateJson } from '../site-state'
-import { currentAccessToken, fetchTokenInfo, redactTokens } from '../token-info'
+import { accessTokenFailure, currentAccessToken, fetchTokenInfo, gotNoAnswer } from '../token-info'
 import { applyOutputMode, logger, OUTPUT_ARGS, VERSION } from '../utils'
 import { runSmokeTest } from './init'
 import { adoptCurrentConfigAsProfile, profileNameFromEmail, resolveActiveProfile } from './profile'
@@ -191,7 +192,9 @@ async function resolveLiveAuthState(): Promise<{
   liveToken: string | null
   /** Set only when Google confirmed the token. */
   tokenInfo: TokenInfo | null
-  /** Why the credentials failed verification, or null. */
+  /** False when Google refused the credentials, or when none exist. Null when Google did not answer. */
+  authenticated: boolean | null
+  /** Why the credentials are not confirmed, or null. */
   failure: string | null
   scopes: string[]
   missing: string[]
@@ -206,18 +209,35 @@ async function resolveLiveAuthState(): Promise<{
   const current = source === null
     ? null
     : source instanceof Error
-      ? { kind: 'failed' as const, detail: redactTokens(source.message) }
+      ? accessTokenFailure(source)
       : await currentAccessToken(source)
   const liveToken = current?.kind === 'token' ? current.token : null
-  const verified = liveToken ? await fetchTokenInfo(liveToken) : null
-  const tokenInfo = verified?.kind === 'valid' ? verified.info : null
-  const failure = current?.kind === 'failed' ? current.detail : verified?.kind === 'invalid' ? verified.detail : null
+  const checked = current?.kind === 'token' ? await fetchTokenInfo(current.token) : current
+  const tokenInfo = checked?.kind === 'valid' ? checked.info : null
+  const authenticated = checked?.kind === 'unreachable' ? null : tokenInfo !== null
+  const failure = checked && checked.kind !== 'valid' ? checked.detail : null
   const scopes = tokenInfo?.scope ? tokenInfo.scope.split(/\s+/).filter(Boolean) : []
   const missing = missingRequiredScopes(scopes)
   // A refresh above may have saved new tokens; report those.
   const savedTokens = tokens && !byok ? await loadTokens() : tokens
 
-  return { serviceAccount, byok, tokens: savedTokens, liveToken, tokenInfo, failure, scopes, missing }
+  return { serviceAccount, byok, tokens: savedTokens, liveToken, tokenInfo, authenticated, failure, scopes, missing }
+}
+
+/** gscdump.com answered, and it refuses the credentials. Any other failure says nothing about them. */
+function refusesHostedCredentials(error: unknown): boolean {
+  const { statusCode } = error as { statusCode?: unknown }
+  return statusCode === 401 || statusCode === 403
+}
+
+/** Is the local Bing client signed in? Null when Bing did not answer. */
+async function checkBing(): Promise<boolean | null> {
+  return getBingClient()
+    .then(client => client.getUserSites({ signal: AbortSignal.timeout(10_000) }))
+    .then(
+      result => result.ok || (result.error._tag === 'ProviderUnavailable' || result.error._tag === 'Throttled' ? null : false),
+      (error: unknown) => gotNoAnswer(error) ? null : false,
+    )
 }
 
 async function runStatus(args: Record<string, unknown>): Promise<void> {
@@ -229,18 +249,21 @@ async function runStatus(args: Record<string, unknown>): Promise<void> {
     // like the local branch reports a failed provider verification.
     const account = await getHostedAccount(authentication).then(
       value => ({ _tag: 'Ok' as const, value }),
-      (error: unknown) => ({ _tag: 'Err' as const, detail: error instanceof Error ? error.message : 'Hosted credentials failed.' }),
+      (error: unknown) => ({ _tag: 'Err' as const, refused: refusesHostedCredentials(error), detail: describeCliError(error).message }),
     )
     if (account._tag === 'Err') {
       if (json) {
-        console.log(JSON.stringify({ authenticated: false, mode: 'hosted', apiRoot: authentication.apiRoot, error: account.detail }, null, 2))
+        // Null means that nobody checked the credentials. Signing in again then changes nothing.
+        console.log(JSON.stringify({ authenticated: account.refused ? false : null, mode: 'hosted', apiRoot: authentication.apiRoot, error: account.detail }, null, 2))
       }
       else {
         logger.warn(`Hosted status check failed: ${account.detail}`)
         logger.info(`API: ${authentication.apiRoot}`)
-        logger.info('sessionId' in authentication
-          ? 'Fix connectivity or run `gscdump auth login --mode hosted` again.'
-          : 'Fix connectivity or the API key, then run `gscdump auth status` again.')
+        logger.info(!account.refused
+          ? 'gscdump.com did not check your credentials. Check your connection, then run `gscdump auth status` again.'
+          : 'sessionId' in authentication
+            ? 'Run `gscdump auth login --mode hosted` again.'
+            : 'Fix the API key, then run `gscdump auth status` again.')
       }
       return
     }
@@ -288,25 +311,24 @@ async function runStatus(args: Record<string, unknown>): Promise<void> {
     }
     return
   }
-  const { serviceAccount, byok, tokens, tokenInfo, failure, scopes, missing } = await resolveLiveAuthState()
-  const googleAuthenticated = tokenInfo !== null
+  const { serviceAccount, byok, tokens, tokenInfo, authenticated: googleAuthenticated, failure, scopes, missing } = await resolveLiveAuthState()
   const bingCredentials = await inspectBingCredentials()
   // A failed Bing token refresh or verification is a status result, not a
-  // command crash: it surfaces as bing.authenticated false plus the
-  // 'Bing credentials failed verification' warning below.
-  const bingResult = bingCredentials._tag === 'Missing'
-    ? null
-    : await getBingClient()
-        .then(client => client.getUserSites({ signal: AbortSignal.timeout(10_000) }))
-        .catch(() => null)
-  const bing = { configured: bingCredentials._tag !== 'Missing', authenticated: bingResult?.ok === true, source: bingCredentials._tag === 'Missing' ? null : bingCredentials._tag }
+  // command crash: it surfaces as bing.authenticated plus a warning below.
+  const bingConfigured = bingCredentials._tag !== 'Missing'
+  const bing = {
+    configured: bingConfigured,
+    authenticated: bingConfigured ? await checkBing() : false,
+    source: bingCredentials._tag === 'Missing' ? null : bingCredentials._tag,
+  }
   const byokKind = byok
     ? typeof byok === 'string' ? 'access-token' : 'refresh-token'
     : null
 
   if (json) {
     console.log(JSON.stringify({
-      authenticated: googleAuthenticated || bing.authenticated,
+      // Null only when a provider did not answer and no other one confirmed its credentials.
+      authenticated: googleAuthenticated || bing.authenticated || (googleAuthenticated === null || bing.authenticated === null ? null : false),
       mode: 'local',
       googleAuthenticated,
       googleError: failure,
@@ -329,6 +351,8 @@ async function runStatus(args: Record<string, unknown>): Promise<void> {
 
   if (bing.authenticated)
     logger.success(`Bing authenticated locally (${bing.source})`)
+  else if (bing.authenticated === null)
+    logger.warn('Bing did not answer, so its credentials are not checked. Try again later.')
   else if (bing.configured)
     logger.warn('Bing credentials failed verification. Run `gscdump bing login` again.')
 
@@ -346,9 +370,15 @@ async function runStatus(args: Record<string, unknown>): Promise<void> {
     }
   }
 
+  const unchecked = googleAuthenticated === null
+    ? `Google did not check your credentials: ${failure}. Check your connection, then run \`gscdump auth status\` again.`
+    : null
+
   if (serviceAccount) {
     if (googleAuthenticated)
       logger.success('Authenticated (service account)')
+    else if (unchecked)
+      logger.warn(unchecked)
     else
       logger.warn(`Service-account credentials failed verification: ${failure}`)
     if (tokenInfo?.email)
@@ -360,6 +390,8 @@ async function runStatus(args: Record<string, unknown>): Promise<void> {
   if (byok) {
     if (googleAuthenticated)
       logger.success(`Authenticated with environment credentials (${byokKind})`)
+    else if (unchecked)
+      logger.warn(unchecked)
     else
       logger.warn(`Environment credentials (${byokKind}) failed verification: ${failure}`)
     if (tokenInfo?.email)
@@ -384,6 +416,8 @@ async function runStatus(args: Record<string, unknown>): Promise<void> {
 
   if (googleAuthenticated)
     logger.success('Authenticated (saved tokens)')
+  else if (unchecked)
+    logger.warn(unchecked)
   else
     logger.warn(`Saved credentials failed verification: ${failure}. Run \`gscdump auth login\` to sign in again.`)
   console.log()

@@ -11,8 +11,9 @@ import { connectHostedSite, connectSiteStep, formatHostedSync, getHostedAccount,
 import { sitesCommandMeta } from '../command-meta'
 import { createCommandContext, formatSiteResolution } from '../context'
 import { resolveCliEnvironment } from '../environment'
+import { coversLine } from '../hosted-query'
 import { HOSTED_ARGS, resolveHostedSiteWithTarget } from '../hosted-site'
-import { hostedSiteLine, hostedSiteStateJson } from '../site-state'
+import { hostedSiteLine, hostedSiteStateJson, siteStateJson } from '../site-state'
 import { commandLineError, stopError } from '../stop'
 import { ALL_SEARCH_TYPES, applyOutputMode, logger, OUTPUT_ARGS, parseSearchType, plural } from '../utils'
 import { COMPARISON_FLAGS, DEFAULT_WINDOW, parseWindowFlags, PERIOD_FLAGS, windowFlagErrorToException } from '../window'
@@ -518,7 +519,7 @@ const coverageCommand = defineCommand({
       prevEnd: args['prev-end'] ? String(args['prev-end']) : undefined,
     }, DEFAULT_WINDOW, getLatestGscDate()), windowFlagErrorToException)
 
-    const { client, site } = await resolveHostedSiteWithTarget(
+    const { client, site, siteManager, searchConsole, recordReason, synced } = await resolveHostedSiteWithTarget(
       args as Record<string, unknown>,
       { name: 'sites coverage', localAlternative: 'run `gscdump store stats --site <site>`' },
       args.target ? String(args.target) : undefined,
@@ -534,13 +535,24 @@ const coverageCommand = defineCommand({
     })
 
     if (json) {
-      console.log(JSON.stringify({ siteId: site.siteId, siteUrl: site.siteUrl, ...data }, null, 2))
+      console.log(JSON.stringify({
+        siteId: site.siteId,
+        siteUrl: site.siteUrl,
+        ...data,
+        ...(searchConsole ? { searchConsole: siteStateJson(searchConsole, siteManager) } : {}),
+      }, null, 2))
       return
     }
     console.log(`${site.siteUrl} (${data.searchType})`)
     console.log(`  Current:    ${data.current.startDate} to ${data.current.endDate} (${data.current.complete ? 'complete' : 'incomplete'})`)
     if (data.comparison)
       console.log(`  Comparison: ${data.comparison.startDate} to ${data.comparison.endDate} (${data.comparison.complete ? 'complete' : 'incomplete'})`)
+    if (data.current.complete && data.comparison?.complete !== false)
+      return
+    if (synced)
+      console.log(`  ${coversLine(synced)}`)
+    if (recordReason)
+      console.log(`  ${recordReason}`)
   },
 })
 

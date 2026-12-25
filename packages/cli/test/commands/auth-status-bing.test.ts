@@ -56,12 +56,12 @@ describe('auth status when the Bing token refresh fails', () => {
     const report = JSON.parse(output.at(-1)!)
     expect(report).toMatchObject({
       googleAuthenticated: false,
-      bing: { configured: true, authenticated: false },
+      bing: { configured: true, authenticated: null },
     })
 
     output = []
     await runWithCliRuntime(runtime, () => runCommand(authCommand.subCommands!.status, { rawArgs: [] }))
-    expect(warn).toHaveBeenCalledWith('Bing credentials failed verification. Run `gscdump bing login` again.')
+    expect(warn).toHaveBeenCalledWith('Bing did not answer, so its credentials are not checked. Try again later.')
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('Google credentials are missing'))
   })
 })

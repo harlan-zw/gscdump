@@ -17,6 +17,8 @@ export interface TokenInfo {
 export type TokenInfoResult
   = | { kind: 'valid', info: TokenInfo }
     | { kind: 'invalid', detail: string }
+    /** Nobody checked the token, so it is not known to be wrong. */
+    | { kind: 'unreachable', detail: string }
 
 type TokenInfoFetch = (url: string, init: { method: 'POST', body: URLSearchParams, timeout: number }) => Promise<TokenInfo>
 
@@ -45,6 +47,25 @@ function describeFailure(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+const NO_ANSWER_CODE = /^(?:EAI_AGAIN|ECONN\w+|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EPIPE|ETIMEDOUT|UND_ERR_\w+)$/
+
+/**
+ * The request failed before the server checked the credentials: no network, a
+ * timeout, a rate limit, or a failure of the server. Only a refusal proves that
+ * credentials are wrong.
+ */
+export function gotNoAnswer(error: unknown): boolean {
+  for (let link = error, depth = 0; link instanceof Error && depth < 5; link = link.cause, depth++) {
+    const { status, statusCode, response, code } = link as { status?: unknown, statusCode?: unknown, response?: { status?: unknown }, code?: unknown }
+    const answered = [status, statusCode, response?.status].find(value => typeof value === 'number')
+    if (answered !== undefined)
+      return answered >= 500 || answered === 408 || answered === 429
+    if (link.name === 'TimeoutError' || link.name === 'AbortError' || link.message === 'fetch failed' || (typeof code === 'string' && NO_ANSWER_CODE.test(code)))
+      return true
+  }
+  return false
+}
+
 /** Ask Google who owns `accessToken` and which scopes it carries. */
 export async function fetchTokenInfo(
   accessToken: string,
@@ -56,7 +77,7 @@ export async function fetchTokenInfo(
     timeout: TIMEOUT_MS,
   }).then(
     info => ({ kind: 'valid' as const, info }),
-    (error: unknown) => ({ kind: 'invalid' as const, detail: redactTokens(describeFailure(error), [accessToken]) }),
+    (error: unknown) => ({ kind: gotNoAnswer(error) ? 'unreachable' as const : 'invalid' as const, detail: redactTokens(describeFailure(error), [accessToken]) }),
   )
 }
 
@@ -68,6 +89,13 @@ interface RefreshingAuth {
 export type AccessTokenResult
   = | { kind: 'token', token: string }
     | { kind: 'failed', detail: string }
+    /** Google did not answer the refresh, so the credentials are not known to be wrong. */
+    | { kind: 'unreachable', detail: string }
+
+/** Why a source produced no token. */
+export function accessTokenFailure(error: unknown): Exclude<AccessTokenResult, { kind: 'token' }> {
+  return { kind: gotNoAnswer(error) ? 'unreachable' : 'failed', detail: redactTokens(describeFailure(error)) }
+}
 
 /**
  * Get a current access token. A refreshing source mints a new one first, so
@@ -82,6 +110,6 @@ export async function currentAccessToken(auth: string | RefreshingAuth | object)
     (result): AccessTokenResult => result.token
       ? { kind: 'token', token: result.token }
       : { kind: 'failed', detail: 'Google returned no access token.' },
-    (error: unknown): AccessTokenResult => ({ kind: 'failed', detail: redactTokens(describeFailure(error)) }),
+    accessTokenFailure,
   )
 }

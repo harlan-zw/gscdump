@@ -81,7 +81,7 @@ async function requestToken(client: OAuthClient, grant: Record<string, string>):
     signal: AbortSignal.timeout(30_000),
   })
   if (!response.ok)
-    throw new Error(`Bing token request failed (${response.status}). Run \`gscdump bing login --oauth\` again.`)
+    throw Object.assign(new Error(`Bing token request failed (${response.status}). Run \`gscdump bing login --oauth\` again.`), { status: response.status })
   const payload = await response.json().catch((error: unknown) => {
     if (error instanceof SyntaxError)
       throw new Error('Bing returned an invalid OAuth token.')

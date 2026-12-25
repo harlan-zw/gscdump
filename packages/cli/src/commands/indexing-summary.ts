@@ -1,6 +1,7 @@
 import type { GscdumpV1OperationResponse } from '@gscdump/sdk/v1'
 import { COVERAGE_LADDER } from '@gscdump/contracts'
 import { defineCommand } from 'citty'
+import { noInspections, withNoRows } from '../hosted-inspections'
 import { HOSTED_ARGS, resolveHostedSite } from '../hosted-site'
 import { renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
@@ -62,14 +63,21 @@ export const indexingSummaryCommand = defineCommand({
       throw new Error(`--days must be between 1 and ${MAX_DAYS}.`)
     const { json } = applyOutputMode(args)
 
-    const { client, site } = await resolveHostedSite(args, {
+    const hosted = await resolveHostedSite(args, {
       name: 'indexing summary',
       localAlternative: 'run `gscdump inspect --site <site>` and read the saved results with `gscdump entities`',
     })
+    const { client, site } = hosted
     const { data } = await client.getSiteIndexing({ params: { siteId: site.siteId }, query: { days } })
 
+    const noRows = noInspections(data, hosted)
+
     if (json) {
-      console.log(JSON.stringify(data, null, 2))
+      console.log(JSON.stringify(withNoRows(data, noRows), null, 2))
+      return
+    }
+    if (noRows) {
+      console.log(noRows.message)
       return
     }
 

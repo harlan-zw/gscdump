@@ -4,6 +4,8 @@ import { resolveHostedSite } from './hosted-site'
 import { columnsFor } from './render/analysis'
 import { renderTable } from './render/layout'
 import { terminalOutputOptions } from './render/terminal'
+import { useCliRuntime } from './runtime'
+import { recordLine, sqlStateWarning } from './site-state'
 import { serializeCsvRows, writeSqlOutput } from './sql-runner'
 import { logger, toCSV } from './utils'
 
@@ -56,10 +58,13 @@ function renderHostedSchema(data: AnalyticsSqlSchemaDataV1): string {
 }
 
 export async function runHostedSql(opts: HostedSqlOptions): Promise<void> {
-  const { client, site } = await resolveHostedSite({ ...opts.args, _: [] }, {
+  const { client, site, siteManager, searchConsole, note } = await resolveHostedSite({ ...opts.args, _: [] }, {
     name: 'sql',
     localAlternative: 'pass --local to query the local Store',
   })
+  // The synced days count Search Console rows. A refusal about generative AI days must not offer them.
+  if (/\bgenerative_ai_/i.test(opts.sql))
+    useCliRuntime().hostedSite = { note, synced: null }
   if (!opts.quiet)
     logger.debug(`Running SQL on ${site.siteUrl} through gscdump...`)
 
@@ -75,7 +80,9 @@ export async function runHostedSql(opts: HostedSqlOptions): Promise<void> {
   })
 
   const { columns, rows, meta } = response.data
-  for (const warning of meta.warnings)
+  const stateWarning = searchConsole && sqlStateWarning(searchConsole, siteManager, { rows, tables: meta.tables, period: meta.requestedRange, warnings: meta.warnings })
+  const warnings = stateWarning ? [...meta.warnings, stateWarning] : meta.warnings
+  for (const warning of warnings)
     logger.warn(warning)
 
   const columnNames = columns.map(column => column.name)
@@ -89,14 +96,14 @@ export async function runHostedSql(opts: HostedSqlOptions): Promise<void> {
           columns,
           total: rows.length,
           data: rows,
-          meta: { source: 'hosted', ...meta },
+          meta: { source: 'hosted', ...meta, warnings },
         }, null, 2)
 
   await writeSqlOutput(payload, opts.output, opts.quiet)
 }
 
 export async function runHostedSqlSchema(opts: HostedSqlSchemaOptions): Promise<void> {
-  const { client, site } = await resolveHostedSite({ ...opts.args, _: [] }, {
+  const { client, site, siteManager, searchConsole } = await resolveHostedSite({ ...opts.args, _: [] }, {
     name: 'sql',
     localAlternative: 'pass --local to inspect local Store views',
   })
@@ -110,7 +117,9 @@ export async function runHostedSqlSchema(opts: HostedSqlSchemaOptions): Promise<
     },
   })
 
-  const data = response.data
+  // An unavailable table says nothing about its cause, so the state of the Site does.
+  const stateNote = searchConsole && recordLine(searchConsole, siteManager)
+  const data = stateNote ? { ...response.data, notes: [...response.data.notes, stateNote] } : response.data
   const csvRows = data.tables.map(table => ({
     table: table.name,
     source: table.source,

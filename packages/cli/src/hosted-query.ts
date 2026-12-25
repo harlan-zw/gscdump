@@ -15,6 +15,14 @@ interface WireFilter {
 export interface SiteNote {
   message: string
   nextStep: string | null
+  /** Days can still arrive without a person, so trying again later can help. */
+  mayArrive?: true
+}
+
+/** The days that Sync covers for a hosted Site, both ends included. The record can lag them. */
+export interface SyncedDays {
+  oldest: string
+  newest: string
 }
 
 /** The note as one line. */
@@ -60,12 +68,41 @@ export async function queryHostedRows(client: GscdumpV1Client, siteId: string, s
 }
 
 /**
- * The CLI line for a hosted read the Site's record cannot serve, and the next
- * step. `note` is what gscdump.com knows about the Site, when it said so. Pure.
+ * The sentences gscdump.com sends for a refused read when it names no cause.
+ * It explains every other refusal itself. Its own words then stand alone, so an
+ * older CLI never adds a second, different reason to those of a newer host.
  */
-export function describeRecordReadRefusal(refusal: RecordReadRefusal, note?: SiteNote): { message: string, hint: string } {
+const NAMES_NO_CAUSE = [
+  /^This Site has no synced data yet(?: for the requested window)?\.(?: Try again when Sync finishes\.| First synced days usually land within 10 minutes of adding a Site\.)?$/,
+  /^The record for this Site is not readable yet\. Try again in a few minutes\.$/,
+  /^The record for this Site does not hold [\d-]+(?: to [\d-]+)?\.$/,
+  /^Your record does not hold Search Console data for these dates yet\. Try again after the next sync\.$/,
+]
+
+function namesCause(hostMessage: string): boolean {
+  return !NAMES_NO_CAUSE.some(sentence => sentence.test(hostMessage))
+}
+
+/** What the CLI knows about a refused read besides the refusal. */
+export interface RefusalContext {
+  /** The sentence gscdump.com sent with the refusal. */
+  hostMessage: string
+  /** What gscdump.com said about the Site with the account. */
+  note: SiteNote | null
+}
+
+const PICK_DATES = 'dates in that range with --start and --end.'
+
+/**
+ * The CLI line for a hosted read the Site's record cannot serve, and the next
+ * step. Pure.
+ */
+export function describeRecordReadRefusal(refusal: RecordReadRefusal, { hostMessage, note }: RefusalContext): { message: string, hint: string } {
   const running = refusal.syncStatus === 'syncing' || refusal.syncStatus === 'pending'
+  const explained = namesCause(hostMessage)
   if (refusal.reason === 'record_not_ready') {
+    if (explained)
+      return { message: hostMessage, hint: '' }
     const hint = note
       ? siteNoteLine(note)
       : refusal.syncStatus === 'synced' && refusal.lastSyncAt !== undefined
@@ -75,28 +112,48 @@ export function describeRecordReadRefusal(refusal: RecordReadRefusal, note?: Sit
           : 'Try again in a few minutes. Run `gscdump sites` to see the Sync state.'
     return { message: 'The Site\'s record is not readable yet.', hint }
   }
+  const { oldestDateSynced: oldest, newestDateSynced: newest } = refusal
+  const synced = oldest !== undefined && newest !== undefined ? { oldest, newest } : null
+  // What Sync reports can be ahead of the record, so the hint never says the record holds these days.
+  const lagging = synced !== null && refusal.missingStart >= synced.oldest && refusal.missingEnd <= synced.newest
+  if (explained)
+    return { message: hostMessage, hint: synced && !lagging ? `${coversLine(synced)} Pick ${PICK_DATES}` : '' }
   const days = refusal.missingStart === refusal.missingEnd ? refusal.missingStart : `${refusal.missingStart} to ${refusal.missingEnd}`
-  return { message: `The Site's record does not hold ${days}.`, hint: rangeHint(refusal, running, note) }
+  return {
+    message: `The Site's record does not hold ${days}.`,
+    hint: lagging
+      ? 'Sync covers these days, but the record does not hold them yet. Pick an earlier end date with --end, or try again later.'
+      : missingDaysHint(synced, note) ?? (running
+        ? `${synced ? `${coversLine(synced)} ` : ''}Sync is still running. Try again when it finishes.`
+        : synced ? `${coversLine(synced)} Pick ${PICK_DATES}` : 'Run `gscdump sites` to see the Sync state.'),
+  }
 }
 
 /**
- * `oldestDateSynced` and `newestDateSynced` are what Sync reports, and the
- * record can lag them. Days inside that range are not yet in the record, so
- * the hint never says the record holds them.
+ * The CLI line for any other hosted error: the sentence of gscdump.com. One of
+ * them names no cause: the reads behind `gscdump analyze` refuse dates and say to
+ * wait for the next Sync, also when none will come and for days before the
+ * record starts. Lost access explains that one, and no other conflict.
  */
-function rangeHint(refusal: Extract<RecordReadRefusal, { reason: 'range_not_synced' }>, running: boolean, note?: SiteNote): string {
-  const { oldestDateSynced: oldest, newestDateSynced: newest } = refusal
-  const synced = oldest !== undefined && newest !== undefined
-  if (synced && refusal.missingStart >= oldest && refusal.missingEnd <= newest)
-    return 'Sync covers these days, but the record does not hold them yet. Pick an earlier end date with --end, or try again later.'
-  const covers = synced ? `Sync covers ${oldest} to ${newest}. ` : ''
-  if (running)
-    return `${covers}Sync is still running. Try again when it finishes.`
-  if (synced && note)
-    return `${covers}${siteNoteLine(note)} ${note.nextStep ? 'Until then, pick' : 'Try again later, or pick'} dates in that range with --start and --end.`
-  return synced
-    ? `${covers}Pick dates in that range with --start and --end.`
-    : 'Run `gscdump sites` to see the Sync state.'
+export function describeHostedError({ hostMessage, note }: RefusalContext, synced: SyncedDays | null): { message: string, hint: string } {
+  if (namesCause(hostMessage))
+    return { message: hostMessage, hint: '' }
+  const hint = missingDaysHint(synced, note)
+    ?? (synced && `${coversLine(synced)} Pick ${PICK_DATES} If your dates are already in that range, try again later.`)
+  return hint ? { message: 'The hosted record does not hold all of these dates.', hint } : { message: hostMessage, hint: '' }
+}
+
+/** `note` comes before a Sync status: the status can still read `syncing` after Google access ended. */
+function missingDaysHint(synced: SyncedDays | null, note: SiteNote | null): string | null {
+  if (!note)
+    return null
+  if (!synced)
+    return siteNoteLine(note)
+  return `${coversLine(synced)} ${siteNoteLine(note)} ${note.nextStep ? 'Until then, pick' : note.mayArrive ? 'Try again later, or pick' : 'Pick'} ${PICK_DATES}`
+}
+
+export function coversLine({ oldest, newest }: SyncedDays): string {
+  return `Sync covers ${oldest} to ${newest}.`
 }
 
 function utcMinute(unixSeconds: number): string {

@@ -64,8 +64,11 @@ describe('the state of a hosted Site', () => {
       if (url.pathname === '/api/cli/me')
         return Response.json({ user: { publicId: 'u_me', email: 'user@example.com' }, issuer, sites: [site] })
       if (url.pathname === '/api/analytics/v1/sites/s_site/rows') {
+        const message = refusal?.reason === 'range_not_synced'
+          ? `The record for this Site does not hold ${refusal.missingStart} to ${refusal.missingEnd}.`
+          : 'This Site has no synced data yet. Try again when Sync finishes.'
         return refusal
-          ? Response.json({ error: { code: 'invalid_request', message: 'Not readable.', requestId: 'req_1', retryable: false, details: refusal } }, { status: 409 })
+          ? Response.json({ error: { code: 'invalid_request', message, requestId: 'req_1', retryable: false, details: refusal } }, { status: 409 })
           : Response.json({ data: { rows }, meta: { requestId: 'req_1', surface: 'analytics', version: '1.0', sourceName: 'record', sourceKind: 'row', queryMs: 1 } })
       }
       throw new Error(`Unexpected request: ${url.pathname}`)
@@ -189,6 +192,27 @@ describe('the state of a hosted Site', () => {
       const failed = await message(FAILED, { reason: 'record_not_ready', syncStatus: 'error' })
       expect(failed.message).toContain('The first Sync stopped. No synced day is readable.')
       expect(failed.message).not.toContain('few minutes')
+    })
+
+    // The Sync status stays `syncing` when the grant ends during the first Sync.
+    it.each<[string, SiteDataState, Record<string, unknown>]>([
+      ['without a synced day', EXPIRED_WITHOUT_DAYS, {}],
+      ['with synced days', EXPIRED, { oldestDateSynced: covers.from, newestDateSynced: covers.to }],
+    ])('names ended access before a running Sync, %s', async (_case, state, days) => {
+      const refused = await message(state, { reason: 'range_not_synced', missingStart: '2026-12-21', missingEnd: '2026-12-23', syncStatus: 'syncing', ...days })
+      expect(refused.code).toBe('RANGE_NOT_SYNCED')
+      expect(refused.message).toContain('The Site\'s record does not hold 2026-12-21 to 2026-12-23.')
+      expect(refused.message).toContain('Google access expired for this Site.')
+      expect(refused.message).toContain('The Site owner must reconnect Google at https://gscdump.com/')
+      expect(refused.message).not.toContain('Sync is still running')
+      expect(refused.message).not.toContain('gscdump sites')
+    })
+
+    it('does not promise a later day while syncing is paused', async () => {
+      const paused: SiteDataState = { access: linked, data: held, work: { _tag: 'paused', by: 'billing' } }
+      const refused = await message(paused, { reason: 'range_not_synced', missingStart: '2026-12-21', missingEnd: '2026-12-23', syncStatus: 'synced', oldestDateSynced: covers.from, newestDateSynced: covers.to })
+      expect(refused.message).toContain('Syncing is paused. The synced days stay readable. Pick dates in that range with --start and --end.')
+      expect(refused.message).not.toContain('later')
     })
 
     it('says that earlier days are on their way while Backfill runs, although Sync reads synced', async () => {

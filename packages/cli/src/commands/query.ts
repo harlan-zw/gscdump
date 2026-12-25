@@ -303,7 +303,7 @@ export const queryCommand = defineCommand({
       const rows = await queryHostedRows(client, site.siteId, state, usesBrand ? 'live' : undefined)
       // A live read asks Google, so the record does not explain it.
       const noRows = rows.length === 0 && searchConsole && !usesBrand
-        ? noRowsNote(searchConsole, { start: startDate, end: endDate }, filterDims.length > 0, siteManager)
+        ? noRowsNote(searchConsole, { start: startDate, end: endDate }, filterDims.length > 0 ? 'filters' : null, siteManager)
         : null
       await writeOutput({
         output: {

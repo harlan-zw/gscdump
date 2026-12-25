@@ -80,14 +80,14 @@ async function checkAuth(): Promise<{ checks: Check[], liveToken: string | null 
   const current = source instanceof Error
     ? { kind: 'failed' as const, detail: redactTokens(source.message) }
     : await currentAccessToken(source)
-  if (current.kind === 'failed') {
+  if (current.kind !== 'token') {
     checks.push({ name: 'auth', status: 'fail', detail: `${describeAuthSource(byok)}: refresh failed: ${current.detail}. Run \`gscdump auth login --force\` and update the source above.` })
     return { checks, liveToken: null }
   }
   const liveToken = current.token
 
   const tokenInfo = await fetchTokenInfo(liveToken)
-  if (tokenInfo.kind === 'invalid') {
+  if (tokenInfo.kind !== 'valid') {
     checks.push({ name: 'auth', status: 'fail', detail: `tokeninfo failed: ${tokenInfo.detail}` })
     return { checks, liveToken: null }
   }

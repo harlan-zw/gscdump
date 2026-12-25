@@ -1,6 +1,7 @@
 import type { GscdumpV1Client, GscdumpV1OperationResponse } from '@gscdump/sdk/v1'
 import type { HostedSite } from '../hosted-site'
 import { defineCommand } from 'citty'
+import { explainEmptyInspections, withNoRows } from '../hosted-inspections'
 import { HOSTED_ARGS, resolveHostedSite } from '../hosted-site'
 import { renderTable } from '../render/layout'
 import { terminalOutputOptions } from '../render/terminal'
@@ -74,20 +75,29 @@ export const indexingUrlsCommand = defineCommand({
     applyOutputMode({ json: format === 'json', quiet: Boolean(args.quiet) || format === 'csv' })
     const filters = { ...(status ? { status } : {}), ...(search ? { search } : {}) }
 
-    const { client, site } = await resolveHostedSite(args, {
+    const hosted = await resolveHostedSite(args, {
       name: 'indexing urls',
       localAlternative: 'pipe `gscdump sitemaps urls <sitemap-url>` into `gscdump inspect --site <site>`',
     })
+    const { client, site } = hosted
     const page = args.all
       ? await fetchAllPages(client, site, filters)
       : (await client.listSiteIndexingUrls({ params: { siteId: site.siteId }, query: { ...filters, limit, offset } })).data
 
+    const noRows = page.pagination.total === 0 ? await explainEmptyInspections(hosted) : null
+
     if (format === 'json') {
-      console.log(JSON.stringify(page, null, 2))
+      console.log(JSON.stringify(withNoRows(page, noRows), null, 2))
       return
     }
     if (format === 'csv') {
       console.log(toCSV(page.urls.map(csvRow), [...CSV_COLUMNS]))
+      if (noRows)
+        logger.warn(noRows.message)
+      return
+    }
+    if (noRows) {
+      console.log(noRows.message)
       return
     }
 

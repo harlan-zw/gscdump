@@ -140,6 +140,33 @@ describe('auth command', () => {
       }
     })
 
+    it.each<[string, Error]>([
+      ['the network is down', Object.assign(new Error('[POST] "https://oauth2.googleapis.com/tokeninfo": <no response> fetch failed'), { cause: Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo ENOTFOUND oauth2.googleapis.com'), { code: 'ENOTFOUND' }) }) })],
+      ['Google fails', Object.assign(new Error('503 Service Unavailable'), { status: 503 })],
+    ])('does not call a token wrong when %s', async (_case, failure) => {
+      mocks.resolveBYOK.mockReturnValue('good-token' as never)
+      mocks.ofetch.mockRejectedValue(failure)
+      try {
+        await runCommand(authCommand.subCommands!.status, { rawArgs: ['--json'] })
+        expect(JSON.parse(consoleOutput.at(-1)!)).toMatchObject({ authenticated: null, googleAuthenticated: null, googleError: failure.message, source: 'env' })
+
+        await runCommand(authCommand.subCommands!.status, { rawArgs: [] })
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Google did not check your credentials'))
+        expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('failed verification'))
+      }
+      finally {
+        mocks.resolveBYOK.mockReturnValue(null)
+      }
+    })
+
+    it('does not call saved tokens wrong when their refresh gets no answer', async () => {
+      mocks.loadTokens.mockResolvedValue(mockExpiredCredentials)
+      const refused = Object.assign(new Error('request to https://oauth2.googleapis.com/token failed'), { code: 'ECONNREFUSED' })
+      mocks.getAuth.mockResolvedValueOnce({ getAccessToken: () => Promise.reject(refused) } as never)
+      await runCommand(authCommand.subCommands!.status, { rawArgs: ['--json'] })
+      expect(JSON.parse(consoleOutput.at(-1)!)).toMatchObject({ authenticated: null, googleAuthenticated: null, source: 'saved-tokens' })
+    })
+
     it('verifies saved tokens with a refreshed access token', async () => {
       mocks.loadTokens.mockResolvedValue(mockExpiredCredentials)
       await runCommand(authCommand.subCommands!.status, { rawArgs: ['--json'] })
