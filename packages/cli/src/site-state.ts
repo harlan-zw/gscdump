@@ -168,6 +168,11 @@ function isBlank(rows: readonly Record<string, unknown>[]): boolean {
   return rows.every(row => Object.values(row).every(value => value === null || (value !== '' && Number(value) === 0)))
 }
 
+/** gscdump.com already gives a reason, or the fact in `line`. A second reason beside it can only confuse. */
+export function explainsItself(texts: readonly string[], line: string | null): boolean {
+  return texts.some(text => text.includes(NOT_ZERO) || (line !== null && text.includes(line)))
+}
+
 /** The parts of a hosted SQL answer that decide whether it explains itself. */
 export interface SqlAnswer {
   rows: readonly Record<string, unknown>[]
@@ -189,7 +194,7 @@ export function sqlStateWarning(view: SiteDataView, manager: SiteManager, { rows
   if (!tables.some(table => !table.startsWith('bing_') && !table.startsWith('generative_ai_')))
     return null
   const line = recordLine(view, manager)
-  if (warnings.some(warning => warning.includes(NOT_ZERO) || (line !== null && warning.includes(line))))
+  if (explainsItself(warnings, line))
     return null
   if (view._tag === 'no_data')
     return line
