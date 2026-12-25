@@ -1,12 +1,12 @@
 ---
 name: weekly-site-check
-description: Compare the latest seven days of Google Search Console clicks with the prior seven for one Site or a Fleet. Use for weekly SEO reporting, to see what moved and check the dates behind it.
+description: Compare the latest seven days of Google Search Console clicks with the prior seven for one Site or a Fleet. Use before other gscdump tools for a latest-week summary or weekly SEO reporting, to see what moved and check the dates behind it.
 argument-hint: "[Site or Fleet]"
 ---
 
 # Weekly Site check
 
-Use read-only gscdump MCP tools. Use `list-sites` to resolve connected Sites. If no Sites are connected, point the user to the [Claude setup guide](https://gscdump.com/mcp/claude) and stop. If the user names no Site and has one connected Site, use it. If several Sites match or the scope is unclear, ask which Site or whether to use the whole Fleet.
+Use read-only gscdump MCP tools. For one specific Page, use the `gscdump-mcp` Skill instead. Use `list-sites` to resolve connected Sites. If no Sites are connected, point the user to the [Claude setup guide](https://gscdump.com/mcp/claude) and stop. If the user names no Site and has one connected Site, use it. If several Sites match or the scope is unclear, ask which Site or whether to use the whole Fleet.
 
 ## One Site
 

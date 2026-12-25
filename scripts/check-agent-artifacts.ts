@@ -6,6 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { checkMcpSkillCopy } from './sync-mcp-skill.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const execute = promisify(execFile)
@@ -90,6 +91,7 @@ async function run(...args: string[]): Promise<Record<string, unknown>> {
 
 try {
   await checkCopilotPlugin()
+  await checkMcpSkillCopy(root)
   const installed = await run('skill', 'install', '--agent', 'codex', '--target', target, '--json')
   assert.equal(typeof installed.digest, 'string')
   const status = await run('skill', 'status', '--agent', 'codex', '--target', target, '--json')
@@ -99,7 +101,7 @@ try {
   assert.equal((await run('skill', 'status', '--agent', 'codex', '--target', target, '--json')).state, 'stale')
   await run('skill', 'install', '--agent', 'codex', '--target', target, '--json')
   assert.equal((await run('skill', 'status', '--agent', 'codex', '--target', target, '--json')).state, 'current')
-  console.log('Agent artifact gate passed: Copilot package, install, complete digest, reference drift, and refresh.')
+  console.log('Agent artifact gate passed: Copilot package, MCP Skill copy, install, complete digest, reference drift, and refresh.')
 }
 finally {
   await rm(target, { recursive: true, force: true })
