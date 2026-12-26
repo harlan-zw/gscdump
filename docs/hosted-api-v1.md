@@ -3,7 +3,7 @@
 ## Status and intent
 
 This document defines the public gscdump.com API contract.
-The current package registry contains 58 HTTP operations: 53 partner, three analytics, and two realtime operations.
+The package registry holds every partner, analytics, and realtime operation.
 The API wire version is `1.0`; npm package versions follow a separate release cycle.
 
 The [producer inventory](./hosted-api-inventory.md) matches these operations to the host checkout.
@@ -63,7 +63,7 @@ one method/path descriptor and rely on an untyped body switch. Producer route,
 contract descriptor, SDK method, documentation, and contract test are one
 change.
 
-All 58 v1 descriptors have schemas.
+Every v1 descriptor has schemas.
 The host inventory matches 55 of them to routes.
 The three `partner.users.api_keys.*` operations join the inventory when the host ships their routes.
 New operations need production checks and consumer migration evidence before rollout is complete.
