@@ -93,7 +93,7 @@ function diff(a: InspectionRecord | undefined, b: InspectionRecord | undefined):
       <UIcon name="i-lucide-history" class="size-8 mx-auto text-dimmed mb-3" />
       <p class="text-sm text-muted">
         No inspection history for this URL yet. Run
-        <UKbd>gscdump entities inspect --site {{ siteId }} --file urls.txt</UKbd>
+        <UKbd>gscdump inspect --site {{ siteId }} --file urls.txt</UKbd>
         at least twice to build a timeline.
       </p>
     </div>
