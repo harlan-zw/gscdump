@@ -32,6 +32,11 @@ Read `meta.coverage`, or `meta.evidence` for each window of a comparison or repo
 
 Report a refused read with the dates or step it names, never as a zero.
 
+### Read many items in one call
+
+For more than one Page, search query or saved inspection of a Site, make one call with up to 25: `urls` for `get-page-details` and `get-url-inspection`, `keywords` for `get-keyword-details`.
+Read each `_tag`: `no_rows` and `missing` never mean zero clicks or not indexed.
+
 ## 2. Triage a traffic drop or anomaly
 
 ### Trace lost clicks to one page and its queries
@@ -51,7 +56,7 @@ Use this read-only path for Web content decay or a page losing clicks. For broad
 3. If `page.hasMore` is true and `page.nextOffset` is non-null, page with the same dates, filters, and `searchType`.
 4. Call `get-position-distribution` to separate drops out of positions 1 to 3 from shrinking impressions at steady ranks.
 5. Call `get-device-gap` (Desktop vs Mobile) and `get-countries` (same dates and comparison) for device or region shifts.
-6. Call `get-page-details` (`url`) or `get-keyword-details` (`keyword`) on top movers for daily trends and query-to-page pairs.
+6. Call `get-page-details` (`urls`) or `get-keyword-details` (`keywords`) on top movers for query-to-page pairs. Add `timeSeries: true` for daily trends.
 7. For one composed sweep across analyzers, call `run-report` (`siteId`, `reportId`: `health`, `risks`, `opportunities`, `movers`, `growth`, `triage`, `brand`, or `pre-publish`).
 
 ## 3. Find striking-distance queries and CTR wins
@@ -63,7 +68,7 @@ For a page shortlist, use this read-only workflow instead of paging through all 
 1. Resolve one connected Site. Keep requested Web dates. For this month use the first through `newestDateSynced` within the current month. Otherwise default to 28 days ending on that date.
 2. Call `run-report` with `siteId`, `reportId: "opportunities"`, `period: "custom"`, the same `start` and `end`, and `maxFindings: 10`. Verify the window and read its coverage from `meta.evidence`. Skip unavailable Sections. Disclose limits.
 3. In `opportunity-pages`, read the page from `entity.value` and distinct queries from `metrics.queryCount`. Partial counts are lower bounds. The order can change. Flag ties. A higher count is not a traffic forecast. Reason counts overlap. Never add them or potential clicks. Keep migration separate.
-4. Check up to three pages unless asked otherwise. Call `get-page-details` with each `url`. Check a representative query with `get-keyword-details` and `keyword`. If the page Section is missing, start with up to three distinct query findings and reverse these reads for up to three pages total. In that case show examples only, without a ranking or counts. Keep only verified pairs. Never parse `why` for a URL.
+4. Check up to three pages unless asked otherwise. Call `get-page-details` with their `urls`. Check a representative query with `get-keyword-details` and `keyword`. If the page Section is missing, start with up to three distinct query findings and reverse these reads for up to three pages total. In that case show examples only, without a ranking or counts. Keep only verified pairs. Never parse `why` for a URL.
 5. Use the Site ID as `siteUrl` and set `startDate` and `endDate` on both reads. Check `meta.requestedRange`, registered host, stored path and query. Preserve case and trailing slashes. Exclude mismatches. Keep separate paths for one query. Count identical pairs once. Related queries need not have triggered the Report.
 6. Show dates, observed counts, one verified example and one question per page. Check existing behavior before proposing a test. A shared URL prefix cannot prove a shared component.
 
@@ -157,7 +162,7 @@ When `meta.warnings` says that no URL Inspection backs a zero or an empty list, 
 
 1. `get-indexing` (`days`: 1 to 90): `Coverage ladder` (`unknown_to_google`, `discovered_not_indexed`, `crawled_not_indexed`, `indexed`) and `capture` freshness.
 2. `get-indexing-urls` (`status`: `"indexed"`, `"not_indexed"`, or `"pending"`; optional `search`): affected URLs.
-3. `get-url-inspection` (`url`): saved Google verdict and `lastCheckedAt` for one exact URL on the Site host.
+3. `get-url-inspection` (`urls`): saved Google verdict and `lastCheckedAt` for exact URLs on the Site host.
 4. Use a saved verdict under 7 days old. If the verdict is older or missing, show any saved verdict and its date. Explain that a live check spends the Site's URL Inspection allowance and shared Google daily quota. Call `inspect-url` only after the user explicitly asks for or approves a live check.
    - Pass `urls`, even for one URL. It uses a saved verdict under 7 days old before it asks Google.
    - Pass `fresh: true` only when the user asks for a refresh. Never pass the old `url`: it always asks Google.
