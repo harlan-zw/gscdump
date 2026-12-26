@@ -24,6 +24,7 @@
     "test:live": "node scripts/test-live.mjs",
     "check:release": "pnpm lint && pnpm --filter \"./packages/*\" run build && pnpm typecheck && pnpm check:agent-artifacts && pnpm test",
     "check:agent-artifacts": "node --experimental-strip-types scripts/check-agent-artifacts.ts",
+    "skill:sync-mcp": "node --experimental-strip-types scripts/sync-mcp-skill.ts",
     "eval:cli": "node scripts/evals/run.mjs",
     "eval:skill": "node scripts/evals/run.mjs --agents",
     "test:evals": "vitest run scripts/evals"

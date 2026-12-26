@@ -22,6 +22,7 @@ Verify external migrations in the affected consumer repositories and run their t
 
 Keep CLI authentication docs and [the packaged skill](packages/cli/skills/gscdump/SKILL.md) aligned with command behavior.
 Refresh `~/sites/gscdump.com/skills/gscdump/SKILL.md` when the packaged skill changes.
+Never edit the plugin's `gscdump-mcp` Skill here. Change it in `~/sites/gscdump.com`, then run `pnpm skill:sync-mcp`.
 
 ## Live API Checks
 
