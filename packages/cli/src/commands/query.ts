@@ -19,14 +19,14 @@ import { queryCommandMeta } from '../command-meta'
 import { loadConfig } from '../config'
 import { createCommandContext } from '../context'
 import { FILTER_DIMS, filterDimensions, parseFilterArgs, toLiveFilter, toLocalFilter } from '../filters'
-import { queryHostedRows } from '../hosted-query'
+import { queryHostedRows, siteNoteLine } from '../hosted-query'
 import { resolveHostedSite } from '../hosted-site'
 import { asRecord } from '../render/analysis'
 import { renderQuery } from '../render/query'
 import { terminalOutputOptions } from '../render/terminal'
 import { decideRoute, describeStop, liveNote, readRouteState, readSiteStates, resolveReadSite, stopAtRoute } from '../route'
 import { useCliRuntime } from '../runtime'
-import { noRowsNote } from '../site-state'
+import { noRowsNote, siteNote } from '../site-state'
 import { runLocalSqlMode } from '../sql-runner'
 import { commandLineError } from '../stop'
 import { ALL_SEARCH_TYPES, logger, parseSearchType, setJsonOutput, toCSV } from '../utils'
@@ -300,7 +300,7 @@ export const queryCommand = defineCommand({
       }
       if (!args.quiet)
         logger.debug(`Querying ${site.siteUrl} through gscdump...`)
-      const rows = await queryHostedRows(client, site.siteId, state, usesBrand ? 'live' : undefined)
+      const { rows, dataState: answerState } = await queryHostedRows(client, site.siteId, state, usesBrand ? 'live' : undefined)
       // A live read asks Google, so the record does not explain it.
       const noRows = rows.length === 0 && searchConsole && !usesBrand
         ? noRowsNote(searchConsole, { start: startDate, end: endDate }, filterDims.length > 0 ? 'filters' : null, siteManager)
@@ -312,14 +312,17 @@ export const queryCommand = defineCommand({
           dateRange: { start: startDate, end: endDate },
           total: rows.length,
           data: rows,
-          meta: { source, ...(noRows ? { noRows } : {}) },
+          meta: { source, ...(noRows ? { noRows } : {}), ...(answerState ? { dataState: answerState } : {}) },
         },
         format,
         path: args.output ? String(args.output) : undefined,
         quiet: Boolean(args.quiet),
       })
-      if (noRows && !args.quiet)
-        logger.warn(noRows.message)
+      // Rows can be old or partial, and only the state of the answer says so. The note also names who must act.
+      const note = answerState && searchConsole && siteNote(searchConsole, siteManager)
+      const warning = noRows?.message ?? (note ? siteNoteLine(note) : answerState?.message)
+      if (warning && !args.quiet)
+        logger.warn(warning)
       return
     }
     const resolvable = isDatasetResolvable(dimNames as Dimension[], filterDims)

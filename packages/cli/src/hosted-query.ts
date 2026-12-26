@@ -1,4 +1,4 @@
-import type { RecordReadRefusal } from '@gscdump/contracts'
+import type { AnswerDataStateClient, RecordReadRefusal } from '@gscdump/contracts'
 import type { GscdumpV1Client } from '@gscdump/sdk/v1'
 import type { BuilderState, Filter } from 'gscdump/query'
 
@@ -45,10 +45,12 @@ function toWireFilter(filter: Filter<any>): WireFilter {
  * operation. An explicit live request reads Google. Pages with `startRow` up to `state.rowLimit`.
  * When the record cannot serve the read, the host refuses it with a typed 409
  * that `describeCliError` renders, so a refusal never prints as an empty result.
+ * `dataState` is what the host says about the numbers. Every page says the same.
  */
-export async function queryHostedRows(client: GscdumpV1Client, siteId: string, state: BuilderState, source?: 'live'): Promise<Record<string, unknown>[]> {
+export async function queryHostedRows(client: GscdumpV1Client, siteId: string, state: BuilderState, source?: 'live'): Promise<{ rows: Record<string, unknown>[], dataState?: AnswerDataStateClient }> {
   const limit = state.rowLimit ?? PAGE_SIZE
   const rows: Record<string, unknown>[] = []
+  let dataState: AnswerDataStateClient | undefined
   while (rows.length < limit) {
     const rowLimit = Math.min(PAGE_SIZE, limit - rows.length)
     const body = {
@@ -59,12 +61,13 @@ export async function queryHostedRows(client: GscdumpV1Client, siteId: string, s
       rowLimit,
       ...(rows.length > 0 ? { startRow: (state.startRow ?? 0) + rows.length } : {}),
     }
-    const page = (await client.queryAnalyticsRows({ params: { siteId }, body: body as never })).data.rows
+    const { data: { rows: page }, meta } = await client.queryAnalyticsRows({ params: { siteId }, body: body as never })
     rows.push(...page)
+    dataState ??= meta.dataState
     if (page.length < rowLimit)
       break
   }
-  return rows
+  return { rows, ...(dataState ? { dataState } : {}) }
 }
 
 /**
