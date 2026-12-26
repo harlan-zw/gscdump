@@ -32,6 +32,7 @@ describe('the state of a hosted Site', () => {
   let issuer: Record<string, unknown>
   let refusal: Record<string, unknown> | null
   let rows: Record<string, unknown>[]
+  let answerState: Record<string, unknown> | null
 
   beforeEach(async () => {
     const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gscdump-hosted-state-'))
@@ -40,6 +41,7 @@ describe('the state of a hosted Site', () => {
     stderr = ''
     refusal = null
     rows = []
+    answerState = null
     issuer = { _tag: 'gscdump' }
     site = { siteId: 's_site', siteUrl: 'example.com', syncStatus: 'synced', oldestDateSynced: covers.from, newestDateSynced: covers.to }
     runtime = createCliRuntime({
@@ -69,7 +71,7 @@ describe('the state of a hosted Site', () => {
           : 'This Site has no synced data yet. Try again when Sync finishes.'
         return refusal
           ? Response.json({ error: { code: 'invalid_request', message, requestId: 'req_1', retryable: false, details: refusal } }, { status: 409 })
-          : Response.json({ data: { rows }, meta: { requestId: 'req_1', surface: 'analytics', version: '1.0', sourceName: 'record', sourceKind: 'row', queryMs: 1 } })
+          : Response.json({ data: { rows }, meta: { requestId: 'req_1', surface: 'analytics', version: '1.0', sourceName: 'record', sourceKind: 'row', queryMs: 1, ...(answerState ? { dataState: answerState } : {}) } })
       }
       throw new Error(`Unexpected request: ${url.pathname}`)
     }))
@@ -87,6 +89,37 @@ describe('the state of a hosted Site', () => {
   const send = (searchConsole: unknown) => {
     site.dataStates = { searchConsole }
   }
+
+  describe('gscdump query with rows', () => {
+    const state = { id: 'searchConsole', view: 'ready', reason: 'reauth_required', message: 'Google access expired for this Site.' }
+
+    beforeEach(() => {
+      rows = [{ date: '2026-12-01', clicks: 3, impressions: 40, ctr: 0.075, position: 4 }]
+      send(EXPIRED)
+    })
+
+    it('says that the rows are old, and who must act', async () => {
+      answerState = state
+      await query('--format', 'json')
+      expect(JSON.parse(output())).toMatchObject({ total: 1, meta: { source: 'hosted', dataState: state } })
+      expect(JSON.parse(output()).meta).not.toHaveProperty('noRows')
+      expect(stderr).toContain('Google access expired for this Site.')
+      expect(stderr).toContain('The Site owner must reconnect Google at https://gscdump.com/')
+    })
+
+    it('uses the words of the answer when the account says nothing about the Site', async () => {
+      delete site.dataStates
+      answerState = state
+      await query('--format', 'json')
+      expect(stderr).toContain('Google access expired for this Site.')
+    })
+
+    it('adds nothing when gscdump.com sends no state', async () => {
+      await query('--format', 'json')
+      expect(JSON.parse(output()).meta).toEqual({ source: 'hosted' })
+      expect(stderr).not.toContain('Google access')
+    })
+  })
 
   describe('gscdump sites', () => {
     it('says that Google has nothing for a Site that otherwise reads as healthy', async () => {

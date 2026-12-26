@@ -363,6 +363,7 @@ describe('hosted CLI parity commands', () => {
   })
 
   it.each([
+    'query --site example.com -d page --start 2026-10-01 --end 2026-10-28',
     'analyze ctr-curve --site example.com --start 2026-10-01 --end 2026-10-28',
     'sitemaps visibility example.com',
     'indexing canonical-mismatches example.com',
