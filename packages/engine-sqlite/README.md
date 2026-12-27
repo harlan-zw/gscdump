@@ -85,11 +85,11 @@ Existing rows keep a null value. If overlapping files have ambiguous coverage, s
 
 ## Related
 
-- [`@gscdump/engine`](../engine) : Storage contracts + dialect-neutral resolver.
-- [`@gscdump/analysis`](../analysis) : Analyzer registry + dispatcher.
-- [`@gscdump/engine/node`](../engine) : Node DuckDB counterpart.
-- [`@gscdump/engine-duckdb-wasm`](../engine-duckdb-wasm) : Browser DuckDB-WASM counterpart.
+- [`@gscdump/engine`](https://github.com/harlan-zw/gscdump/tree/main/packages/engine) : Storage contracts + dialect-neutral resolver.
+- [`@gscdump/analysis`](https://github.com/harlan-zw/gscdump/tree/main/packages/analysis) : Analyzer registry + dispatcher.
+- [`@gscdump/engine/node`](https://github.com/harlan-zw/gscdump/tree/main/packages/engine) : Node DuckDB counterpart.
+- [`@gscdump/engine-duckdb-wasm`](https://github.com/harlan-zw/gscdump/tree/main/packages/engine-duckdb-wasm) : Browser DuckDB-WASM counterpart.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/harlan-zw/gscdump/blob/main/LICENSE)

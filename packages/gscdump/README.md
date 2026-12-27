@@ -6,6 +6,8 @@
 
 Direct Google Search Console and Bing Webmaster Tools clients with typed queries and Indexing Evidence. See [gscdump.com/gscdump-sdk](https://gscdump.com/gscdump-sdk?ref=npm-gscdump) for SDK documentation and [gscdump.com/mcp](https://gscdump.com/mcp?ref=npm-gscdump) for the hosted MCP server.
 
+> **Looking for the CLI?** This package is the edge-compatible TypeScript library (`gscdump`). For terminal commands, local DuckDB and Parquet sync, and the Agent Skill, run `npx @gscdump/cli init` or install [`@gscdump/cli`](https://www.npmjs.com/package/@gscdump/cli). See [CLI documentation](https://gscdump.com/gscdump-cli?ref=npm-gscdump).
+
 ## Install
 
 ```bash
@@ -88,7 +90,7 @@ await client.indexing.publish(
 ```
 
 Indexing notifications apply only to eligible job or livestream pages.
-See [URL inspection and indexing](../../docs/gscdump-cli/guides/6.url-indexing.md).
+See [URL inspection and indexing](https://gscdump.com/gscdump-cli/guides/check-visibility/indexing-evidence?ref=npm-gscdump).
 
 The package root also exports batch and projection helpers such as `fetchSitesWithSitemaps`, `batchInspectUrlsFlatSettled`, `inspectUrlFlat`, and `batchRequestIndexing`.
 
@@ -180,8 +182,8 @@ sitemap membership is available through `@gscdump/sdk/v1`.
 - `gscdump/normalize`: URL normalization
 - `gscdump/tenant`: site ID encoding and normalization
 
-Hosted gscdump.com clients live in [`@gscdump/sdk`](../sdk). Storage engines and analyzers live in [`@gscdump/engine`](../engine) and [`@gscdump/analysis`](../analysis).
+Hosted gscdump.com clients live in [`@gscdump/sdk`](https://github.com/harlan-zw/gscdump/tree/main/packages/sdk). Storage engines and analyzers live in [`@gscdump/engine`](https://github.com/harlan-zw/gscdump/tree/main/packages/engine) and [`@gscdump/analysis`](https://github.com/harlan-zw/gscdump/tree/main/packages/analysis).
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/harlan-zw/gscdump/blob/main/LICENSE)

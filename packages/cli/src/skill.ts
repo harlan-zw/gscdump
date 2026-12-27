@@ -6,12 +6,14 @@ import { renameWithRetry } from '@gscdump/engine/filesystem'
 
 export const SKILL_NAME = 'gscdump'
 
-export const SKILL_AGENTS = ['claude', 'codex'] as const
+export const SKILL_AGENTS = ['claude', 'codex', 'cursor', 'agents'] as const
 export type SkillAgent = typeof SKILL_AGENTS[number]
 
 const AGENT_DIRECTORIES: Record<SkillAgent, string> = {
   claude: '.claude',
   codex: '.codex',
+  cursor: '.cursor',
+  agents: '.agents',
 }
 
 export interface SkillInstallation {

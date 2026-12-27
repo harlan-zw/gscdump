@@ -61,8 +61,7 @@ Use `estimateOpfsStorage`, `requestPersistentStorage`, and `clearOpfsSnapshotCac
 ## Analyzers
 
 `createBrowserAnalysisRuntime` runs Analyzers against attached tables.
-See [`@gscdump/analysis`](../analysis/README.md#duckdb-and-browser-use) and
-[ADR-0001](../../docs/adr/0001-browser-engine-uses-attached-tables.md) for the Source contract.
+See [`@gscdump/analysis`](https://github.com/harlan-zw/gscdump/blob/main/packages/analysis/README.md#duckdb-and-browser-use) for the Source contract.
 
 The package includes a vendored Drizzle adapter for typed queries.
 Transactions are unsupported.
@@ -85,4 +84,4 @@ Keep authorization and file selection in your application.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/harlan-zw/gscdump/blob/main/LICENSE)

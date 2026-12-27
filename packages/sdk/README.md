@@ -30,13 +30,13 @@ operations across partner, analytics, and realtime.
 Focused guides:
 
 - [SDK documentation on gscdump.com](https://gscdump.com/gscdump-sdk?ref=npm-sdk) and [Builders overview](https://gscdump.com/builders?ref=npm-sdk)
-- [Quickstart](../../docs/guides/hosted-v1.md#quickstart)
-- [Authentication](../../docs/guides/hosted-v1.md#authentication)
-- [Errors](../../docs/guides/hosted-v1.md#errors)
-- [Rate limits](../../docs/guides/hosted-v1.md#rate-limits)
-- [Idempotency and retries](../../docs/guides/hosted-v1.md#idempotency-and-retries)
-- [Realtime](../../docs/guides/hosted-v1.md#realtime)
-- [Upgrade guide](../../docs/v1-migration.md)
+- [Quickstart](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#quickstart)
+- [Authentication](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#authentication)
+- [Errors](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#errors)
+- [Rate limits](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#rate-limits)
+- [Idempotency and retries](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#idempotency-and-retries)
+- [Realtime](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#realtime)
+- [Upgrade guide](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#upgrade-from-compatibility-clients)
 
 `createPartnerClient` remains at `@gscdump/sdk/partner` only for operations
 still in the compatibility inventory. Do not use it for an operation already
@@ -76,7 +76,7 @@ for (const site of data.sites) {
 
 An absent entry means that gscdump says nothing about the data set.
 `readSiteDataStates` reads a `dataStates` field without a lifecycle Site around it.
-The [Site data state contract](../../docs/hosted-api-v1.md#site-data-states) lists every value.
+The [Site data state contract](https://github.com/harlan-zw/gscdump/blob/main/docs/hosted-api-v1.md#site-data-states) lists every value.
 
 `@gscdump/sdk/indexing` holds the pure indexing dashboard maths: Portfolio
 stacks and issue counts, the Indexing window, the Indexing overview, the Trust
@@ -99,7 +99,7 @@ The browser receives a single-use realtime ticket.
 
 Your `applyEvent` callback must await every cache change before the SDK advances its cursor or sends an ACK.
 Your `resync` callback must clear the affected cache scope and reload authoritative state.
-See the [realtime guide](../../docs/guides/hosted-v1.md#realtime) for the client hooks.
+See the [realtime guide](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#realtime) for the client hooks.
 
 The SDK provides HTTP transport, realtime state, and webhook receiver helpers.
 Your application owns authentication, caching, and UI integration.

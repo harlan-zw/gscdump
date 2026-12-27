@@ -59,7 +59,7 @@ console.log(movers.declining, decay)
 
 Comparison functions take one `{ current, previous }` input object.
 Options are a separate second argument.
-See the [SEO guide](../../docs/gscdump-cli/guides/5.seo-analysis.md) for a complete striking-distance example.
+See the [SEO guide](https://gscdump.com/gscdump-cli/guides/investigate-traffic?ref=npm-analysis) for a complete striking-distance example.
 
 ## Sources
 
@@ -133,7 +133,7 @@ const result = await runReport(report, {
 console.log(result.sections, result.meta.degraded)
 ```
 
-See the [Report list](../../docs/gscdump-cli/api/7.reports.md) for inputs and defaults.
+See the [Report list](https://gscdump.com/gscdump-cli/api/reports?ref=npm-analysis) for inputs and defaults.
 If an optional step fails, `meta.degraded` is `true`.
 A required step failure rejects the Report.
 
@@ -145,11 +145,11 @@ For Node, create an Engine Source with `createEngineQuerySource({ engine, ctx })
 The context supplies `userId` and `siteId`.
 Node attachment helpers live at `@gscdump/engine/node`.
 
-For browsers, use [`@gscdump/engine-duckdb-wasm`](../engine-duckdb-wasm/README.md) to attach Parquet tables.
+For browsers, use [`@gscdump/engine-duckdb-wasm`](https://github.com/harlan-zw/gscdump/blob/main/packages/engine-duckdb-wasm/README.md) to attach Parquet tables.
 `analyzeInBrowser` accepts a runner with `query(sql, params, signal?)`, options, analysis parameters, and an Analyzer registry.
-Browser analysis uses attached tables as described in [ADR-0001](../../docs/adr/0001-browser-engine-uses-attached-tables.md).
+Browser analysis runs against per-partition Parquet files attached as views.
 
-For SQLite and D1, use [`@gscdump/engine-sqlite`](../engine-sqlite/README.md).
+For SQLite and D1, use [`@gscdump/engine-sqlite`](https://github.com/harlan-zw/gscdump/blob/main/packages/engine-sqlite/README.md).
 Analyzer support depends on the Source's SQL dialect and capabilities.
 
 ## Date windows
@@ -184,4 +184,4 @@ Files under `src/` are private and may change without a public migration path.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/harlan-zw/gscdump/blob/main/LICENSE)

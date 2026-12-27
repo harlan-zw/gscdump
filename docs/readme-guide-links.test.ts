@@ -1,9 +1,11 @@
 import { access, readdir, readFile } from 'node:fs/promises'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { JSON_SCHEMA, load } from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 
-const readmes = ['../README.md', '../packages/cli/README.md']
+const rootReadme = '../README.md'
+const cliReadme = '../packages/cli/README.md'
 const guideTrees = ['docs/gscdump-cli/', 'docs/gscdump-sdk/']
 
 // Every file whose content can flip the guard's verdict must trigger the
@@ -20,13 +22,16 @@ interface Workflow {
   jobs?: Record<string, WorkflowJob>
 }
 
+function markdownLinks(markdown: string): string[] {
+  return [...markdown.matchAll(/\[[^\]]+\]\(([^)\s]+)\)/g)].map(match => match[1]!)
+}
+
 function relativeLinks(markdown: string, readmeUrl: URL | string) {
-  const links = [...markdown.matchAll(/\[[^\]]+\]\(([^)\s]+)\)/g)].map(match => match[1])
-  return links
-    .filter(href => href.startsWith('./') || href.startsWith('../'))
+  return markdownLinks(markdown)
+    .filter(href => !href.startsWith('http://') && !href.startsWith('https://') && !href.startsWith('#') && !href.startsWith('mailto:'))
     .map((href) => {
-      const [path] = href.split('#')
-      return { href, target: fileURLToPath(new URL(path, readmeUrl)) }
+      const [filePath] = href.split('#')
+      return { href, target: fileURLToPath(new URL(filePath!, readmeUrl)) }
     })
 }
 
@@ -36,12 +41,32 @@ async function frontmatter(target: string) {
   return match?.[1] ?? ''
 }
 
-function coversPath(pattern: string, path: string) {
-  if (pattern === path)
+function coversPath(pattern: string, filePath: string) {
+  if (pattern === filePath)
     return true
   if (pattern.endsWith('/**'))
-    return path.startsWith(pattern.slice(0, -2))
+    return filePath.startsWith(pattern.slice(0, -2))
   return false
+}
+
+async function collectDocsRouteMap(docsRoot: string): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  async function walk(dir: string, segments: string[]): Promise<void> {
+    const entries = await readdir(dir, { withFileTypes: true })
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        await walk(fullPath, [...segments, entry.name.replace(/^\d+\./, '')])
+      }
+      else if (entry.isFile() && entry.name.endsWith('.md')) {
+        const stem = entry.name.replace(/\.md$/, '').replace(/^\d+\./, '')
+        const routeSegments = stem === 'index' ? segments : [...segments, stem]
+        map.set(`/${routeSegments.join('/')}`, fullPath)
+      }
+    }
+  }
+  await walk(docsRoot, [])
+  return map
 }
 
 describe('rEADME link guard CI wiring', () => {
@@ -74,31 +99,56 @@ describe('rEADME link guard CI wiring', () => {
 })
 
 describe('rEADME guide links', () => {
-  it('resolves every relative markdown link to an existing file', async () => {
-    for (const readme of readmes) {
-      const readmeUrl = new URL(readme, import.meta.url)
-      const markdown = await readFile(readmeUrl, 'utf8')
-      const links = relativeLinks(markdown, readmeUrl)
-      expect(links.length, `no relative links found in ${readme}`).toBeGreaterThan(0)
-      for (const { href, target } of links) {
-        await access(target).catch(() => {
-          throw new Error(`${readme} links ${href} but ${target} does not exist`)
-        })
-      }
+  it('resolves every relative markdown link in root README.md to an existing file', async () => {
+    const readmeUrl = new URL(rootReadme, import.meta.url)
+    const markdown = await readFile(readmeUrl, 'utf8')
+    const links = relativeLinks(markdown, readmeUrl)
+    expect(links.length, `no relative links found in ${rootReadme}`).toBeGreaterThan(0)
+    for (const { href, target } of links) {
+      await access(target).catch(() => {
+        throw new Error(`${rootReadme} links ${href} but ${target} does not exist`)
+      })
     }
   })
 
-  it('does not link navigation:false guide stubs', async () => {
-    for (const readme of readmes) {
-      const readmeUrl = new URL(readme, import.meta.url)
-      const markdown = await readFile(readmeUrl, 'utf8')
-      const links = relativeLinks(markdown, readmeUrl)
-        .filter(({ target }) => guideTrees.some(tree => target.includes(`/${tree}`)))
-      expect(links.length, `no relative ${guideTrees.join(' / ')} links found in ${readme}`).toBeGreaterThan(0)
-      for (const { href, target } of links) {
-        const meta = await frontmatter(target)
-        expect(meta, `${readme} links ${href}, a guide stub that only says the guide moved`).not.toMatch(/navigation:\s*false/)
-      }
+  it('does not link navigation:false guide stubs from root README.md', async () => {
+    const readmeUrl = new URL(rootReadme, import.meta.url)
+    const markdown = await readFile(readmeUrl, 'utf8')
+    const links = relativeLinks(markdown, readmeUrl)
+      .filter(({ target }) => guideTrees.some(tree => target.includes(`/${tree}`)))
+    expect(links.length, `no relative ${guideTrees.join(' / ')} links found in ${rootReadme}`).toBeGreaterThan(0)
+    for (const { href, target } of links) {
+      const meta = await frontmatter(target)
+      expect(meta, `${rootReadme} links ${href}, a guide stub that only says the guide moved`).not.toMatch(/navigation:\s*false/)
+    }
+  })
+
+  it('uses absolute links in all published package READMEs', async () => {
+    const packagesUrl = new URL('../packages/', import.meta.url)
+    const dirs = (await readdir(packagesUrl, { withFileTypes: true })).filter(entry => entry.isDirectory())
+    for (const dir of dirs) {
+      const readmeUrl = new URL(`../packages/${dir.name}/README.md`, import.meta.url)
+      const markdown = await readFile(readmeUrl, 'utf8').catch(() => null)
+      if (!markdown)
+        continue
+      const broken = relativeLinks(markdown, readmeUrl).map(link => link.href)
+      expect(broken, `packages/${dir.name}/README.md has relative links that break on npm`).toEqual([])
+    }
+  })
+
+  it('resolves gscdump.com guide links in packages/cli/README.md to real non-stub docs', async () => {
+    const docsRoot = fileURLToPath(new URL('.', import.meta.url))
+    const routeMap = await collectDocsRouteMap(docsRoot)
+    const markdown = await readFile(new URL(cliReadme, import.meta.url), 'utf8')
+    const docUrls = markdownLinks(markdown)
+      .filter(href => href.startsWith('https://gscdump.com/gscdump-cli') || href.startsWith('https://gscdump.com/gscdump-sdk'))
+    expect(docUrls.length, `no gscdump.com doc links found in ${cliReadme}`).toBeGreaterThan(0)
+    for (const href of docUrls) {
+      const pathname = new URL(href).pathname.replace(/\/+$/, '')
+      const target = routeMap.get(pathname)
+      expect(target, `${cliReadme} links ${href} which does not match a file in docs/`).toBeDefined()
+      const meta = await frontmatter(target!)
+      expect(meta, `${cliReadme} links ${href}, a guide stub that only says the guide moved`).not.toMatch(/navigation:\s*false/)
     }
   })
 })

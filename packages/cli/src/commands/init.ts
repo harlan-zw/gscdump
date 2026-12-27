@@ -1,6 +1,7 @@
 import type { OAuth2Client } from 'google-auth-library'
+import os from 'node:os'
 import process from 'node:process'
-import { isCancel, text } from '@clack/prompts'
+import { isCancel, select, text } from '@clack/prompts'
 import { defineCommand } from 'citty'
 import { googleSearchConsole } from 'gscdump/client'
 import { ACCESS_NOT_SET_UP, getAuth, loadTokens, resolveBYOK, resolveServiceAccount } from '../auth'
@@ -9,8 +10,38 @@ import { initCommandMeta } from '../command-meta'
 import { defaultDataDir, loadConfig, saveConfig } from '../config'
 import { resolveCliEnvironment } from '../environment'
 import { useCliRuntime } from '../runtime'
-import { applyOutputMode, logger, OUTPUT_ARGS } from '../utils'
+import { installSkill, SKILL_NAME } from '../skill'
+import { applyOutputMode, displayPath, logger, OUTPUT_ARGS } from '../utils'
 import { isInteractiveTty, loginHosted, promptAccessMode } from './auth'
+
+/** Offer to install the packaged Agent Skill during interactive setup. */
+export async function promptSkillInstall(
+  args: { json?: boolean, quiet?: boolean },
+  runtime = useCliRuntime(),
+  homeDirectory = os.homedir(),
+): Promise<boolean> {
+  if (args.json || args.quiet || !isInteractiveTty(runtime))
+    return false
+  const choice = await select({
+    message: 'Install the gscdump Agent Skill for your coding agent?',
+    options: [
+      { value: 'claude' as const, label: 'Claude Code', hint: '~/.claude/skills/gscdump' },
+      { value: 'codex' as const, label: 'Codex', hint: '~/.codex/skills/gscdump' },
+      { value: 'cursor' as const, label: 'Cursor', hint: '~/.cursor/skills/gscdump' },
+      { value: 'agents' as const, label: 'Agent Skills (~/.agents)', hint: '~/.agents/skills/gscdump' },
+      { value: 'skip' as const, label: 'Skip for now' },
+    ],
+  })
+  if (isCancel(choice) || choice === 'skip')
+    return false
+  const result = await installSkill({ agent: choice, homeDirectory })
+  if (result._tag === 'Err') {
+    logger.warn(result.message)
+    return false
+  }
+  logger.success(`Installed the ${SKILL_NAME} skill for ${choice} at ${displayPath(result.installation.destination)}`)
+  return true
+}
 
 async function promptDataDir(existing?: string): Promise<string> {
   const fallback = existing ?? defaultDataDir()
@@ -69,8 +100,11 @@ export const initCommand = defineCommand({
 
     if (mode === 'hosted' || (!mode && (args['api-key'] || runtime.environment.GSCDUMP_API_KEY))) {
       const result = await loginHosted(args)
-      if (!args.json && result.siteCount > 0)
-        printHostedNextSteps()
+      if (!args.json) {
+        const skillInstalled = await promptSkillInstall(args, runtime)
+        if (result.siteCount > 0)
+          printHostedNextSteps({ skillInstalled })
+      }
       return
     }
 
@@ -132,7 +166,7 @@ export const initCommand = defineCommand({
 
     console.log()
     console.log('  \x1B[1mWelcome to gscdump\x1B[0m')
-    console.log('  \x1B[90mGoogle Search Console data extraction CLI\x1B[0m')
+    console.log('  \x1B[90mGoogle Search Console and Bing data for agents\x1B[0m')
     console.log()
 
     const existingTokens = await loadTokens()
@@ -140,8 +174,9 @@ export const initCommand = defineCommand({
       const chosen = await promptAccessMode()
       if (chosen === 'hosted') {
         const result = await loginHosted(args)
+        const skillInstalled = await promptSkillInstall(args, runtime)
         if (result.siteCount > 0)
-          printHostedNextSteps()
+          printHostedNextSteps({ skillInstalled })
         return
       }
     }
@@ -162,12 +197,13 @@ export const initCommand = defineCommand({
 
     console.log()
     logger.success('Setup complete.')
-    printNextSteps(sites)
+    const skillInstalled = await promptSkillInstall(args, runtime)
+    printNextSteps(sites, { skillInstalled })
   },
 })
 
 /** Print the exact commands that come after setup. */
-export function printNextSteps(sites: readonly string[] = []): void {
+export function printNextSteps(sites: readonly string[] = [], options: { skillInstalled?: boolean } = {}): void {
   const site = sites.length === 1 ? sites[0] : '<site>'
   console.log()
   console.log('  Next:')
@@ -176,16 +212,20 @@ export function printNextSteps(sites: readonly string[] = []): void {
     line('gscdump sites', 'list your Sites')
   line(`gscdump sync --site ${site}`, 'fetch the last 28 days, then catch up on each run')
   line(`gscdump sync --status --site ${site}`, 'see what the Store holds')
+  if (!options.skillInstalled)
+    line('gscdump skill install', 'install the Agent Skill for Claude, Codex, or Cursor')
   console.log()
 }
 
 /** Print the commands that come after Hosted setup. */
-export function printHostedNextSteps(): void {
+export function printHostedNextSteps(options: { skillInstalled?: boolean } = {}): void {
   console.log()
   console.log('  Next:')
   const line = (command: string, note: string): void => console.log(`    ${command.padEnd(44)} # ${note}`)
   line('gscdump sites', 'list your hosted Sites and their sync state')
   line('gscdump query --site <site> -d query', 'read the hosted record')
+  if (!options.skillInstalled)
+    line('gscdump skill install', 'install the Agent Skill for Claude, Codex, or Cursor')
   console.log()
 }
 

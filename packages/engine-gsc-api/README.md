@@ -31,7 +31,7 @@ const rows = await source.queryRows(state)
 console.log(rows)
 ```
 
-See [`@gscdump/analysis`](../analysis/README.md#sources) for Analyzer dispatch.
+See [`@gscdump/analysis`](https://github.com/harlan-zw/gscdump/blob/main/packages/analysis/README.md#sources) for Analyzer dispatch.
 
 ## Deferred authentication
 
@@ -98,4 +98,4 @@ Google's [Search Analytics limits](https://developers.google.com/webmaster-tools
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/harlan-zw/gscdump/blob/main/LICENSE)

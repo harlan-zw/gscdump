@@ -45,15 +45,22 @@ describe('installSkill', () => {
     await installSkill({ agent: 'codex', homeDirectory: home, sourceDirectory: source })
     await expect(inspectSkillInstallation({ agent: 'codex', homeDirectory: home, sourceDirectory: source })).resolves.toMatchObject({ state: 'current' })
   })
-  it('copies the packaged SKILL.md into the agent home directory', async () => {
+  it.each([
+    ['claude', '.claude'],
+    ['codex', '.codex'],
+    ['cursor', '.cursor'],
+    ['agents', '.agents'],
+  ] as const)('copies the packaged SKILL.md into %s skill directory', async (agent, dotDir) => {
     const home = await tmpDir()
-    const result = await installSkill({ agent: 'claude', homeDirectory: home })
+    const result = await installSkill({ agent, homeDirectory: home })
     expect(result._tag).toBe('Ok')
     if (result._tag !== 'Ok')
       return
-    expect(result.installation.destination).toBe(skillDestination(home, 'claude'))
+    expect(result.installation.destination).toBe(path.join(home, dotDir, 'skills', 'gscdump'))
+    expect(result.installation.destination).toBe(skillDestination(home, agent))
     const skill = await readFile(path.join(result.installation.destination, 'SKILL.md'), 'utf8')
     expect(skill).toMatch(/^---\nname: gscdump\n/)
+    await expect(inspectSkillInstallation({ agent, homeDirectory: home })).resolves.toMatchObject({ state: 'current' })
   })
 
   it('writes under --target when given', async () => {
@@ -98,5 +105,54 @@ describe('gscdump skill install', () => {
     await expect(runCli({ rawArgs: ['skill', 'install', '--agent', 'claude'], runtime })).resolves.toBe(0)
 
     expect(stderr).toContain('Installed the gscdump skill for claude at ~/.claude/skills/gscdump')
+  })
+
+  it.each([
+    ['cursor', '~/.cursor/skills/gscdump'],
+    ['agents', '~/.agents/skills/gscdump'],
+  ] as const)('installs via CLI for --agent %s', async (agent, expectedDisplay) => {
+    const home = await tmpDir()
+    vi.spyOn(os, 'homedir').mockReturnValue(home)
+    vi.spyOn(process, 'cwd').mockReturnValue(home)
+    let stderr = ''
+    const runtime = createCliRuntime({
+      configDir: path.join(home, 'config'),
+      environment: {},
+      stderr: {
+        write: (chunk: string) => {
+          stderr += chunk
+          return true
+        },
+      } as unknown as NodeJS.WriteStream,
+    })
+    runtime.logger.level = 3
+
+    await expect(runCli({ rawArgs: ['skill', 'install', '--agent', agent], runtime })).resolves.toBe(0)
+
+    expect(stderr).toContain(`Installed the gscdump skill for ${agent} at ${expectedDisplay}`)
+  })
+
+  it('rejects an unknown agent and lists all supported targets', async () => {
+    const home = await tmpDir()
+    let stderr = ''
+    const runtime = createCliRuntime({
+      configDir: path.join(home, 'config'),
+      environment: {},
+      stderr: {
+        write: (chunk: string) => {
+          stderr += chunk
+          return true
+        },
+      } as unknown as NodeJS.WriteStream,
+    })
+    runtime.logger.level = 3
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit(${code})`)
+    }) as never)
+
+    await runCli({ rawArgs: ['skill', 'install', '--agent', 'unknown'], runtime })
+
+    expect(exitSpy).toHaveBeenCalledWith(2)
+    expect(stderr).toContain('claude, codex, cursor, or agents')
   })
 })
