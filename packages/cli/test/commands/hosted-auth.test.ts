@@ -218,3 +218,148 @@ it('reports rejected local Bing credentials without claiming authentication', as
   const result = JSON.parse(vi.mocked(console.log).mock.calls.at(-1)![0])
   expect(result).toMatchObject({ authenticated: false, bing: { configured: true, authenticated: false } })
 })
+
+it('reuses a valid saved Hosted session on the same API root without starting browser login', async () => {
+  const sessionId = 'e'.repeat(64)
+  await runWithCliRuntime(runtime, () => saveAuthentication({ _tag: 'Hosted', apiRoot: hosted.apiRoot, sessionId }))
+  const fetchMock = vi.mocked(fetch).mockImplementation(async (input: string | URL) => {
+    const url = new URL(input)
+    if (url.pathname.endsWith('/cli/me')) {
+      return Response.json({
+        user: { publicId: 'u_studio', email: 'owner@studio-example.com' },
+        sites: [{ siteId: 's_1', siteUrl: 'sc-domain:studio-example.com' }],
+      })
+    }
+    throw new Error(`Unexpected request: ${url.pathname}`)
+  })
+
+  await run('login', { 'mode': 'hosted', 'api-root': `${hosted.apiRoot}/`, 'browser': false, 'json': true })
+  const json = JSON.parse(vi.mocked(console.log).mock.calls.at(-1)![0])
+  expect(json).toMatchObject({
+    authenticated: true,
+    reused: true,
+    mode: 'hosted',
+    account: 'owner@studio-example.com',
+    apiRoot: hosted.apiRoot,
+  })
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(fetchMock).toHaveBeenCalledWith('https://gscdump.com/api/cli/me', expect.objectContaining({ headers: expect.objectContaining({ 'x-cli-session': sessionId }) }))
+  expect(await runWithCliRuntime(runtime, resolveAuthentication)).toEqual({ _tag: 'Hosted', apiRoot: hosted.apiRoot, sessionId })
+
+  const success = vi.spyOn(runtime.logger, 'success')
+  const info = vi.spyOn(runtime.logger, 'info')
+  await run('login', { browser: false })
+  expect(success).toHaveBeenCalledWith('Already signed in as owner@studio-example.com (Hosted mode). Pass --force to re-authenticate.')
+  expect(info).toHaveBeenCalledWith(expect.stringContaining('gscdump sites'))
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
+it('suggests --api-key when reusing a saved Hosted API key and sanitizes account email in logs', async () => {
+  const customRoot = 'https://staging.studio-example.com/api'
+  const apiKey = 'gsd_user_staging_key'
+  const taintedEmail = 'owner@studio-example.com\n\x1B[31mInjected\x1B[0m'
+  vi.mocked(fetch).mockImplementation(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input)
+    const headers = init?.headers as Record<string, string> | undefined
+    if (url.href === `${customRoot}/cli/me` && headers?.['x-api-key'] === apiKey)
+      return Response.json({ user: { publicId: 'u_studio', email: taintedEmail }, sites: [] })
+    throw new Error(`Unexpected request: ${url.href}`)
+  })
+
+  const success = vi.spyOn(runtime.logger, 'success')
+  await run('login', { 'mode': 'hosted', 'api-root': customRoot, 'api-key': apiKey })
+  expect(success).toHaveBeenLastCalledWith('Hosted mode saved for owner@studio-example.com Injected')
+
+  await run('login', { 'mode': 'hosted', 'api-root': customRoot })
+  expect(success).toHaveBeenLastCalledWith('Already signed in as owner@studio-example.com Injected (Hosted mode). Pass --api-key to replace it.')
+})
+
+it.each([401, 403])('falls through to fresh browser login when a saved Hosted session is rejected with HTTP %i', async (status) => {
+  const expiredSessionId = '1'.repeat(64)
+  const freshSessionId = '2'.repeat(64)
+  const requestOrder: string[] = []
+  await runWithCliRuntime(runtime, () => saveAuthentication({ _tag: 'Hosted', apiRoot: hosted.apiRoot, sessionId: expiredSessionId }))
+  vi.mocked(fetch).mockImplementation(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input)
+    const headers = init?.headers as Record<string, string> | undefined
+    requestOrder.push(`${url.pathname}:${headers?.['x-cli-session'] ?? 'none'}`)
+    if (url.pathname.endsWith('/cli/me') && headers?.['x-cli-session'] === expiredSessionId)
+      return Response.json({ statusCode: status, data: { details: { reason: 'session_expired' } } }, { status })
+    if (url.pathname.endsWith('/cli/auth/init'))
+      return Response.json({ code: `S-${'B'.repeat(20)}`, expiresIn: 600 })
+    if (url.pathname.endsWith('/cli/auth/poll'))
+      return Response.json({ status: 'complete', sessionId: freshSessionId })
+    if (url.pathname.endsWith('/cli/me') && headers?.['x-cli-session'] === freshSessionId)
+      return Response.json({ user: { publicId: 'u_studio', email: 'owner@studio-example.com' }, sites: [] })
+    throw new Error(`Unexpected request: ${url.pathname}`)
+  })
+
+  await run('login', { mode: 'hosted', browser: false, json: true })
+  const json = JSON.parse(vi.mocked(console.log).mock.calls.at(-1)![0])
+  expect(json).toMatchObject({ authenticated: true, mode: 'hosted', account: 'owner@studio-example.com' })
+  expect(json.reused).toBeUndefined()
+  expect(requestOrder).toEqual([
+    `/api/cli/me:${expiredSessionId}`,
+    '/api/cli/auth/init:none',
+    '/api/cli/auth/poll:none',
+    `/api/cli/me:${freshSessionId}`,
+  ])
+  expect(await runWithCliRuntime(runtime, resolveAuthentication)).toEqual({ _tag: 'Hosted', apiRoot: hosted.apiRoot, sessionId: freshSessionId })
+})
+
+it('does not swallow transient server failures when verifying a saved Hosted session', async () => {
+  const sessionId = '3'.repeat(64)
+  await runWithCliRuntime(runtime, () => saveAuthentication({ _tag: 'Hosted', apiRoot: hosted.apiRoot, sessionId }))
+  const fetchMock = vi.mocked(fetch).mockImplementation(async (input: string | URL) => {
+    const url = new URL(input)
+    if (url.pathname.endsWith('/cli/me'))
+      return Response.json({ error: { message: 'Hosted outage' } }, { status: 500 })
+    throw new Error(`Unexpected request: ${url.pathname}`)
+  })
+
+  await expect(run('login', { mode: 'hosted', browser: false, quiet: true })).rejects.toThrow('500')
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(await runWithCliRuntime(runtime, resolveAuthentication)).toEqual({ _tag: 'Hosted', apiRoot: hosted.apiRoot, sessionId })
+})
+
+it('bypasses a valid saved Hosted session when --force is passed', async () => {
+  const oldSessionId = '4'.repeat(64)
+  const freshSessionId = '5'.repeat(64)
+  await runWithCliRuntime(runtime, () => saveAuthentication({ _tag: 'Hosted', apiRoot: hosted.apiRoot, sessionId: oldSessionId }))
+  vi.mocked(fetch).mockImplementation(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input)
+    const headers = init?.headers as Record<string, string> | undefined
+    if (url.pathname.endsWith('/cli/auth/init'))
+      return Response.json({ code: `S-${'C'.repeat(20)}`, expiresIn: 600 })
+    if (url.pathname.endsWith('/cli/auth/poll'))
+      return Response.json({ status: 'complete', sessionId: freshSessionId })
+    if (url.pathname.endsWith('/cli/me') && headers?.['x-cli-session'] === freshSessionId)
+      return Response.json({ user: { publicId: 'u_studio', email: 'owner@studio-example.com' }, sites: [] })
+    throw new Error(`Unexpected request: ${url.pathname} (session=${headers?.['x-cli-session']})`)
+  })
+
+  await run('login', { mode: 'hosted', force: true, browser: false, quiet: true })
+  expect(await runWithCliRuntime(runtime, resolveAuthentication)).toEqual({ _tag: 'Hosted', apiRoot: hosted.apiRoot, sessionId: freshSessionId })
+})
+
+it('bypasses a saved Hosted session when --api-key or a different --api-root is supplied', async () => {
+  const sessionId = '6'.repeat(64)
+  await runWithCliRuntime(runtime, () => saveAuthentication({ _tag: 'Hosted', apiRoot: hosted.apiRoot, sessionId }))
+
+  // Different --api-root without --api-key must not reuse gscdump.com credentials
+  await expect(run('login', { 'mode': 'hosted', 'api-root': 'https://staging.studio-example.com/api', 'browser': false, 'quiet': true })).rejects.toThrow('Supply --api-key for a custom API root')
+
+  // Explicit --api-key with custom --api-root authenticates fresh against that root
+  const customRoot = 'https://staging.studio-example.com/api'
+  const explicitKey = 'gsd_user_explicit_key'
+  vi.mocked(fetch).mockImplementation(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input)
+    const headers = init?.headers as Record<string, string> | undefined
+    if (url.href === `${customRoot}/cli/me` && headers?.['x-api-key'] === explicitKey)
+      return Response.json({ user: { publicId: 'u_studio', email: 'owner@studio-example.com' }, sites: [] })
+    throw new Error(`Unexpected request: ${url.href}`)
+  })
+
+  await run('login', { 'mode': 'hosted', 'api-root': customRoot, 'api-key': explicitKey, 'quiet': true })
+  expect(await runWithCliRuntime(runtime, resolveAuthentication)).toEqual({ _tag: 'Hosted', apiRoot: customRoot, apiKey: explicitKey })
+})

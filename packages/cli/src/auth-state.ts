@@ -113,6 +113,11 @@ async function readSavedAuthentication(configDir: string): Promise<Authenticatio
   return saved.data
 }
 
+/** Load the saved authentication state from disk, or null when none is saved. */
+export async function loadAuthentication(): Promise<Authentication | null> {
+  return readSavedAuthentication(useCliRuntime().configDir)
+}
+
 /** The credentials of the selected access mode. Hosted without credentials throws {@link HOSTED_NOT_SET_UP}. */
 export async function resolveAuthentication(): Promise<Authentication> {
   const runtime = useCliRuntime()
