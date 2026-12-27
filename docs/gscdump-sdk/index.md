@@ -17,6 +17,8 @@ Choose the package that matches how your application connects to Search Console 
 | `@gscdump/sdk/v1` | Hosted gscdump.com v1 HTTP API and WebSocket realtime | Server-held `gsd_user_` API key or partner key | Your app reads synced history, Reports, saved Indexing Evidence, sitemap generations, or live sync events. |
 | `@gscdump/contracts/v1` | OpenAPI 3.1 and AsyncAPI specifications | None (build-time schema export) | You generate typed clients or models for non-TypeScript services such as [Python](/gscdump-sdk/guides/build-integrations/python) or [n8n](/gscdump-sdk/guides/build-integrations/n8n). |
 
+See the [Builders overview](https://gscdump.com/builders) to compare hosted access options. For your own server app, create a user API key in the [Builders quickstart](https://gscdump.com/app/developers?setup=builders#builders). If you build a commercial integration for linked users, request a partner key in [Partner access](https://gscdump.com/app/developers?setup=partner-access#partner-access).
+
 ## Quick examples
 
 Call Google Search Console directly with `gscdump`:
