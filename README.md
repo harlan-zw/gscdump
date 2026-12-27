@@ -67,7 +67,7 @@ Install the CLI with Node.js 22.13 or later in the 22 release line, or Node.js 2
 ```bash
 npm install -g @gscdump/cli
 gscdump init
-gscdump skill install
+gscdump skill install --agent claude # or codex, cursor, agents
 ```
 
 The CLI has 2 access modes:

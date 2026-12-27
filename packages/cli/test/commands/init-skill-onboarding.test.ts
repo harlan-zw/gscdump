@@ -8,6 +8,7 @@ import { printHostedNextSteps, printNextSteps, promptSkillInstall } from '../../
 import { createCliRuntime } from '../../src/runtime'
 
 const prompts = vi.hoisted(() => ({
+  confirm: vi.fn(),
   select: vi.fn(),
   text: vi.fn(),
 }))
@@ -16,6 +17,7 @@ vi.mock('@clack/prompts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@clack/prompts')>()
   return {
     ...actual,
+    confirm: prompts.confirm,
     select: prompts.select,
     text: prompts.text,
   }
@@ -40,6 +42,7 @@ describe('init skill onboarding', () => {
     await fs.mkdir(configDir, { recursive: true })
     stdout = []
     stderr = ''
+    prompts.confirm.mockReset()
     prompts.select.mockReset()
     prompts.text.mockReset()
     setTty(true, true)
@@ -79,13 +82,13 @@ describe('init skill onboarding', () => {
     return runtime
   }
 
-  it('surfaces `gscdump skill install` in Local and Hosted next steps', () => {
+  it('surfaces `gscdump skill install --agent` in Local and Hosted next steps', () => {
     printNextSteps(['sc-domain:example.com'])
-    expect(stdout.join('\n')).toContain('gscdump skill install')
+    expect(stdout.join('\n')).toContain('gscdump skill install --agent <agent>')
 
     stdout = []
     printHostedNextSteps()
-    expect(stdout.join('\n')).toContain('gscdump skill install')
+    expect(stdout.join('\n')).toContain('gscdump skill install --agent <agent>')
   })
 
   it('installs the selected skill when prompted interactively', async () => {
@@ -148,5 +151,70 @@ describe('init skill onboarding', () => {
     })).resolves.toBe(0)
 
     expect(prompts.select).not.toHaveBeenCalled()
+  })
+
+  it('requires confirmation before overwriting an existing skill directory and defaults to No', async () => {
+    const existingDir = path.join(home, '.cursor', 'skills', 'gscdump')
+    await fs.mkdir(existingDir, { recursive: true })
+    await fs.writeFile(path.join(existingDir, 'SKILL.md'), 'custom local edits')
+    prompts.select.mockResolvedValue('cursor')
+    prompts.confirm.mockResolvedValue(false)
+
+    const declined = await promptSkillInstall({}, makeRuntime(), home)
+
+    expect(declined).toBe(false)
+    expect(prompts.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      initialValue: false,
+      message: expect.stringContaining('overwrites'),
+    }))
+    expect(await fs.readFile(path.join(existingDir, 'SKILL.md'), 'utf8')).toBe('custom local edits')
+
+    prompts.confirm.mockResolvedValue(true)
+    const accepted = await promptSkillInstall({}, makeRuntime(), home)
+
+    expect(accepted).toBe(true)
+    expect(await fs.readFile(path.join(existingDir, 'SKILL.md'), 'utf8')).toMatch(/^---\nname: gscdump\n/)
+  })
+
+  it('offers skill install on Local env-token, service-account, and already-configured shortcuts in a TTY', async () => {
+    // 1. Environment token shortcut (GSC_ACCESS_TOKEN)
+    prompts.select.mockResolvedValue('skip')
+    await expect(runCli({
+      rawArgs: ['init', '--mode', 'local'],
+      runtime: makeRuntime({ GSC_ACCESS_TOKEN: 'ya29.test' }),
+      loadEnv: false,
+    })).resolves.toBe(0)
+    expect(prompts.select).toHaveBeenCalledTimes(1)
+
+    // 2. Service-account shortcut
+    prompts.select.mockReset()
+    prompts.select.mockResolvedValue('skip')
+    const saPath = path.join(home, 'sa.json')
+    await fs.writeFile(saPath, JSON.stringify({
+      type: 'service_account',
+      client_email: 'bot@example.iam.gserviceaccount.com',
+      private_key: '-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----\n',
+    }))
+    await expect(runCli({
+      rawArgs: ['init', '--mode', 'local'],
+      runtime: makeRuntime({ GOOGLE_APPLICATION_CREDENTIALS: saPath }),
+      loadEnv: false,
+    })).resolves.toBe(0)
+    expect(prompts.select).toHaveBeenCalledTimes(1)
+
+    // 3. Saved OAuth client shortcut (already configured)
+    prompts.select.mockReset()
+    prompts.select.mockResolvedValue('cursor')
+    await fs.writeFile(path.join(configDir, 'config.json'), JSON.stringify({
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+    }))
+    await expect(runCli({
+      rawArgs: ['init', '--mode', 'local'],
+      runtime: makeRuntime(),
+      loadEnv: false,
+    })).resolves.toBe(0)
+    expect(prompts.select).toHaveBeenCalledTimes(1)
+    expect(await fs.readFile(path.join(home, '.cursor', 'skills', 'gscdump', 'SKILL.md'), 'utf8')).toMatch(/^---\nname: gscdump\n/)
   })
 })

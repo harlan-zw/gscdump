@@ -77,6 +77,18 @@ describe('installSkill', () => {
     expect(result).toMatchObject({ _tag: 'Err', reason: 'source_missing' })
   })
 
+  it.each([
+    ['cursor', '.cursor'],
+    ['agents', '.agents'],
+  ] as const)('returns unavailable instead of throwing when %s parent path is a regular file', async (agent, dotName) => {
+    const home = await tmpDir()
+    await writeFile(path.join(home, dotName), 'not a directory')
+
+    const state = await inspectSkillInstallation({ agent, homeDirectory: home })
+
+    expect(state).toMatchObject({ state: 'unavailable', agent })
+  })
+
   it('resolves the skill next to the built module', () => {
     expect(skillSourceDirectory('file:///pkg/dist/cli.mjs')).toBe(path.join('/pkg', 'skills', 'gscdump'))
   })
@@ -154,5 +166,34 @@ describe('gscdump skill install', () => {
 
     expect(exitSpy).toHaveBeenCalledWith(2)
     expect(stderr).toContain('claude, codex, cursor, or agents')
+  })
+
+  it('still dispatches unrelated commands when ~/.agents or ~/.cursor is a regular file', async () => {
+    const home = await tmpDir()
+    await writeFile(path.join(home, '.agents'), 'regular file')
+    await writeFile(path.join(home, '.cursor'), 'regular file')
+    vi.spyOn(os, 'homedir').mockReturnValue(home)
+    vi.spyOn(process, 'cwd').mockReturnValue(home)
+    const stdout: string[] = []
+    let stderr = ''
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => stdout.push(args.map(String).join(' ')))
+    const configDir = path.join(home, 'config')
+    const runtime = createCliRuntime({
+      configDir,
+      environment: {},
+      stderr: {
+        write: (chunk: string) => {
+          stderr += chunk
+          return true
+        },
+      } as unknown as NodeJS.WriteStream,
+    })
+    runtime.logger.level = 3
+
+    await expect(runCli({ rawArgs: ['config', 'path'], runtime })).resolves.toBe(0)
+
+    expect(stdout).toEqual([path.join(configDir, 'config.json')])
+    expect(stderr).toContain('Could not check the cursor skill')
+    expect(stderr).toContain('Could not check the agents skill')
   })
 })

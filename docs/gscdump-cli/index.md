@@ -32,7 +32,7 @@ Or install the CLI globally and add the skill for your coding agent (`claude`, `
 
 ```bash
 npm install -g @gscdump/cli
-gscdump skill install --agent claude
+gscdump skill install --agent claude # or codex, cursor, agents
 ```
 
 ## Move between Local and Hosted mode

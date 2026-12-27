@@ -10,7 +10,15 @@ const guideTrees = ['docs/gscdump-cli/', 'docs/gscdump-sdk/']
 
 // Every file whose content can flip the guard's verdict must trigger the
 // workflow that runs the guard, including on markdown-only changes.
-const guardInputs = ['README.md', 'packages/cli/README.md', 'docs/readme-guide-links.test.ts', 'docs/gscdump-cli/**', 'docs/gscdump-sdk/**']
+const guardInputs = [
+  'README.md',
+  'packages/*/README.md',
+  'packages/cli/README.md',
+  'packages/sdk/README.md',
+  'docs/readme-guide-links.test.ts',
+  'docs/gscdump-cli/**',
+  'docs/gscdump-sdk/**',
+]
 
 interface WorkflowJob {
   steps?: { run?: string }[]
@@ -46,6 +54,10 @@ function coversPath(pattern: string, filePath: string) {
     return true
   if (pattern.endsWith('/**'))
     return filePath.startsWith(pattern.slice(0, -2))
+  if (pattern.includes('*')) {
+    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]+')
+    return new RegExp(`^${escaped}$`).test(filePath)
+  }
   return false
 }
 

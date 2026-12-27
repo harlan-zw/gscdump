@@ -1,7 +1,7 @@
 import type { OAuth2Client } from 'google-auth-library'
 import os from 'node:os'
 import process from 'node:process'
-import { isCancel, select, text } from '@clack/prompts'
+import { confirm, isCancel, select, text } from '@clack/prompts'
 import { defineCommand } from 'citty'
 import { googleSearchConsole } from 'gscdump/client'
 import { ACCESS_NOT_SET_UP, getAuth, loadTokens, resolveBYOK, resolveServiceAccount } from '../auth'
@@ -10,7 +10,7 @@ import { initCommandMeta } from '../command-meta'
 import { defaultDataDir, loadConfig, saveConfig } from '../config'
 import { resolveCliEnvironment } from '../environment'
 import { useCliRuntime } from '../runtime'
-import { installSkill, SKILL_NAME } from '../skill'
+import { inspectSkillInstallation, installSkill, SKILL_NAME } from '../skill'
 import { applyOutputMode, displayPath, logger, OUTPUT_ARGS } from '../utils'
 import { isInteractiveTty, loginHosted, promptAccessMode } from './auth'
 
@@ -34,6 +34,15 @@ export async function promptSkillInstall(
   })
   if (isCancel(choice) || choice === 'skip')
     return false
+  const existing = await inspectSkillInstallation({ agent: choice, homeDirectory })
+  if (existing.state !== 'not-installed') {
+    const replace = await confirm({
+      message: `A skill already exists at ${displayPath(existing.destination)}. Replacing it overwrites the whole directory. Continue?`,
+      initialValue: false,
+    })
+    if (isCancel(replace) || !replace)
+      return false
+  }
   const result = await installSkill({ agent: choice, homeDirectory })
   if (result._tag === 'Err') {
     logger.warn(result.message)
@@ -124,7 +133,8 @@ export const initCommand = defineCommand({
       if (mode === 'local')
         await saveAuthentication({ _tag: 'Local' })
       logger.info('Run `gscdump init --force` to reconfigure.')
-      printNextSteps()
+      const skillInstalled = await promptSkillInstall(args, runtime)
+      printNextSteps([], { skillInstalled })
       return
     }
 
@@ -137,7 +147,8 @@ export const initCommand = defineCommand({
       await saveAuthentication({ _tag: 'Local' })
       logger.success(`Google credentials found in the environment (${typeof byok === 'string' ? 'access-token' : 'refresh-token'}). Login skipped.`)
       logger.success('Setup complete.')
-      printNextSteps()
+      const skillInstalled = await promptSkillInstall(args, runtime)
+      printNextSteps([], { skillInstalled })
       return
     }
 
@@ -148,7 +159,8 @@ export const initCommand = defineCommand({
       await saveConfig({ ...config, ...(dataDir ? { dataDir } : {}) })
       await saveAuthentication({ _tag: 'Local' })
       logger.success(`Service account found (${serviceAccount.email ?? 'key file'}). Login skipped.`)
-      printNextSteps()
+      const skillInstalled = await promptSkillInstall(args, runtime)
+      printNextSteps([], { skillInstalled })
       return
     }
 
@@ -213,7 +225,7 @@ export function printNextSteps(sites: readonly string[] = [], options: { skillIn
   line(`gscdump sync --site ${site}`, 'fetch the last 28 days, then catch up on each run')
   line(`gscdump sync --status --site ${site}`, 'see what the Store holds')
   if (!options.skillInstalled)
-    line('gscdump skill install', 'install the Agent Skill for Claude, Codex, or Cursor')
+    line('gscdump skill install --agent <agent>', 'install the Agent Skill (claude, codex, cursor, agents)')
   console.log()
 }
 
@@ -225,7 +237,7 @@ export function printHostedNextSteps(options: { skillInstalled?: boolean } = {})
   line('gscdump sites', 'list your hosted Sites and their sync state')
   line('gscdump query --site <site> -d query', 'read the hosted record')
   if (!options.skillInstalled)
-    line('gscdump skill install', 'install the Agent Skill for Claude, Codex, or Cursor')
+    line('gscdump skill install --agent <agent>', 'install the Agent Skill (claude, codex, cursor, agents)')
   console.log()
 }
 

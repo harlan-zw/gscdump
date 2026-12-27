@@ -7,7 +7,7 @@ Choose [Local or Hosted mode](https://gscdump.com/gscdump-cli/guides/start/choos
 ```bash
 npm install -g @gscdump/cli
 gscdump init
-gscdump skill install
+gscdump skill install --agent claude # or codex, cursor, agents
 ```
 
 Or run setup without a global install:

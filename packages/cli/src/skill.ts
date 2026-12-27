@@ -70,13 +70,19 @@ export type SkillInstallationState
 
 export async function inspectSkillInstallation(options: { agent: SkillAgent, homeDirectory: string, sourceDirectory?: string, target?: string }): Promise<SkillInstallationState> {
   const destination = options.target ? path.join(options.target, SKILL_NAME) : skillDestination(options.homeDirectory, options.agent)
-  const exists = await stat(destination).then(() => true).catch((cause: unknown) => {
-    if (cause !== null && typeof cause === 'object' && 'code' in cause && cause.code === 'ENOENT')
-      return false
-    throw cause
-  })
-  if (!exists)
-    return { state: 'not-installed', agent: options.agent, destination }
+  const statResult = await stat(destination)
+    .then(() => ({ ok: true as const }))
+    .catch((cause: unknown) => ({ ok: false as const, cause }))
+  if (!statResult.ok) {
+    if (statResult.cause !== null && typeof statResult.cause === 'object' && 'code' in statResult.cause && statResult.cause.code === 'ENOENT')
+      return { state: 'not-installed', agent: options.agent, destination }
+    return {
+      state: 'unavailable',
+      agent: options.agent,
+      destination,
+      message: statResult.cause instanceof Error ? statResult.cause.message : String(statResult.cause),
+    }
+  }
   return Promise.all([skillDigest(destination), skillDigest(options.sourceDirectory ?? skillSourceDirectory())])
     .then(([installedDigest, packagedDigest]): SkillInstallationState => ({ state: installedDigest === packagedDigest ? 'current' : 'stale', agent: options.agent, destination, installedDigest, packagedDigest }))
     .catch((cause: unknown): SkillInstallationState => ({ state: 'unavailable', agent: options.agent, destination, message: cause instanceof Error ? cause.message : String(cause) }))
