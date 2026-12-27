@@ -9,14 +9,14 @@ on:
     branches: [main]
     paths:
       - README.md
-      - packages/cli/README.md
+      - 'packages/*/README.md'
       - docs/readme-guide-links.test.ts
       - 'docs/gscdump-cli/**'
       - 'docs/gscdump-sdk/**'
   pull_request:
     paths:
       - README.md
-      - packages/cli/README.md
+      - 'packages/*/README.md'
       - docs/readme-guide-links.test.ts
       - 'docs/gscdump-cli/**'
       - 'docs/gscdump-sdk/**'

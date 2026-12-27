@@ -18,7 +18,7 @@ Example: `gscdump query --site=SITE --start=DATE --end=DATE -d page -f json`.
 
 ## Start each task
 
-Run `gscdump skill status --agent codex --json` for Codex, or use `--agent claude` for Claude.
+Run `gscdump skill status --agent codex --json` for Codex, or pass `--agent claude`, `--agent cursor`, or `--agent agents`.
 If the result is `stale`, reinstall that agent's skill and re-read it before continuing.
 The check compares the complete artifact, including references. A matching version alone does not prove matching instructions.
 
@@ -185,7 +185,7 @@ provides the command.
 ## Install this skill
 
 ```sh
-gscdump skill install --agent claude    # Codex: --agent codex
+gscdump skill install --agent claude    # Also supports: codex, cursor, agents
 ```
 
 After upgrading the CLI, run this command again to update the installed skill.

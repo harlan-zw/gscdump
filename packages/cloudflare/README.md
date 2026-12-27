@@ -40,9 +40,9 @@ Include the authenticated user, Site, query state, and comparison inputs in the 
 The subpath exports the executor factories, transport helpers, SQL compilation, and typed routing errors.
 Your host supplies credentials, transport, authorization, and the DuckDB service binding.
 
-For storage contracts, see [`@gscdump/engine`](../engine/README.md).
-For hosted HTTP integrations, use [`@gscdump/sdk`](../sdk/README.md).
+For storage contracts, see [`@gscdump/engine`](https://github.com/harlan-zw/gscdump/blob/main/packages/engine/README.md).
+For hosted HTTP integrations, use [`@gscdump/sdk`](https://github.com/harlan-zw/gscdump/blob/main/packages/sdk/README.md).
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/harlan-zw/gscdump/blob/main/LICENSE)

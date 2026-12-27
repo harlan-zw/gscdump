@@ -104,7 +104,7 @@ export const doctorCommandMeta = {
 
 export const mcpCommandMeta = {
   name: 'mcp',
-  description: 'Start the MCP server for agents. It reads live Google data. Pass --allow-writes to let it change Sites, Sitemaps, and indexing',
+  description: 'Start the local MCP server (live Google tools plus run-sql over your synced local Store). Pass --allow-writes to change Sites, Sitemaps, and indexing',
 }
 
 export const skillCommandMeta = {

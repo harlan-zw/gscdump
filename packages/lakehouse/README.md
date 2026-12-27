@@ -228,4 +228,4 @@ The default still requests purging. Use explicit table names for a restore drill
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/harlan-zw/gscdump/blob/main/LICENSE)

@@ -53,7 +53,7 @@ Add gscdump from your agent's directory, then connect a Site. Once gscdump syncs
 
 For developers, the CLI runs its own MCP server.
 `gscdump mcp` starts a stdio server in Local mode with your own Google keys.
-It reads live Google data. It does not read your local Store.
+It runs live Google Search Console tools plus `run-sql` over your synced local DuckDB/Parquet Store, and has no Bing tools.
 See [AI integration and MCP](./docs/gscdump-cli/guides/1.start/3.connect-an-agent.md) for setup.
 
 ## Get Started
@@ -66,6 +66,8 @@ Install the CLI with Node.js 22.13 or later in the 22 release line, or Node.js 2
 
 ```bash
 npm install -g @gscdump/cli
+gscdump init
+gscdump skill install --agent claude # or codex, cursor, agents
 ```
 
 The CLI has 2 access modes:
@@ -123,6 +125,8 @@ The `gscdump` npm package contains the library; `@gscdump/cli` provides the comm
 ## Documentation
 
 - [CLI documentation](https://gscdump.com/gscdump-cli?ref=gh) and [SDK documentation](https://gscdump.com/gscdump-sdk?ref=gh) on gscdump.com
+- [Agent Skill](https://gscdump.com/skill?ref=gh) (`gscdump skill install --agent claude|codex|cursor|agents`)
+- [Builders overview](https://gscdump.com/builders?ref=gh) and [Nuxt and Vite DevTools](https://gscdump.com/google-search-console?ref=gh)
 - [Google Search Console MCP server](https://gscdump.com/mcp?ref=gh): [Claude guide](https://gscdump.com/mcp/claude?ref=gh) and [ChatGPT guide](https://gscdump.com/mcp/chatgpt?ref=gh)
 - [Compare Search Console alternatives](https://gscdump.com/compare?ref=gh) (`mcp-gsc`, GSC Wizard, SEO Utils, BigQuery)
 - [Getting started](./docs/gscdump-cli/guides/1.start/1.first-result.md)
@@ -230,7 +234,7 @@ The [generated contracts](./packages/contracts/generated) define operation input
 | --- | --- | --- |
 | CLI | Local and Hosted access modes for Google and Bing, local Store, exports | [Getting started](./docs/gscdump-cli/guides/1.start/1.first-result.md) |
 | Core library | Google and Bing clients, typed queries, fetch runtimes | [Library examples](./packages/gscdump/README.md) |
-| MCP | Live Google queries and supported Reports | [AI integration](./docs/gscdump-cli/guides/1.start/3.connect-an-agent.md) |
+| MCP | Live Google tools, supported Reports, and `run-sql` over the local Store | [AI integration](./docs/gscdump-cli/guides/1.start/3.connect-an-agent.md) |
 | Hosted SDK | gscdump.com API credentials and published v1 operations | [Hosted integration](./docs/gscdump-sdk/guides/1.start/2.hosted-first-result.md) |
 | Runtime adapters | Browser DuckDB, SQLite, and Cloudflare integrations | Package READMEs above |
 

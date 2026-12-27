@@ -112,7 +112,7 @@ The side panel adds two sections that the devtool does not have:
 - **Indexing Evidence:** the page's saved URL Inspection, with Google's verdict, coverage state, and last crawl. It reads saved evidence only and spends no URL Inspection.
 - **Brand split:** when the Site has Brand terms, the panel marks Brand queries and shows their share of the page's query clicks. A query is a Brand query when it contains a Brand term, ignoring case.
 
-`pnpm --filter @gscdump/devframe pack:extension` builds `dist-extension.zip` for the Chrome Web Store. [extension/store/LISTING.md](extension/store/LISTING.md) holds the listing text, the privacy answers, and the store images.
+`pnpm --filter @gscdump/devframe pack:extension` builds `dist-extension.zip` for the Chrome Web Store. [extension/store/LISTING.md](https://github.com/harlan-zw/gscdump/blob/main/packages/devframe/extension/store/LISTING.md) holds the listing text, the privacy answers, and the store images.
 
 ## Coding agents
 

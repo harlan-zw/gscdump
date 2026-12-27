@@ -4,15 +4,15 @@ Shared protocol contracts for gscdump.com integrations.
 
 Use `@gscdump/contracts/v1` for operation definitions, request and response schemas, and protocol constants.
 The registry describes 67 HTTP operations and the realtime protocol.
-For HTTP calls, install [`@gscdump/sdk`](../sdk/README.md).
+For HTTP calls, install [`@gscdump/sdk`](https://github.com/harlan-zw/gscdump/blob/main/packages/sdk/README.md).
 
 ```bash
 npm install @gscdump/contracts
 ```
 
 The root also exports shared types and legacy route metadata.
-Use the [v1 guide](../../docs/guides/hosted-v1.md) for new integrations.
-The [producer inventory](../../docs/hosted-api-inventory.md) records remaining legacy mismatches.
+Use the [v1 guide](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md) for new integrations.
+The [producer inventory](https://github.com/harlan-zw/gscdump/blob/main/docs/hosted-api-inventory.md) records remaining legacy mismatches.
 
 ## Operation contracts
 
@@ -53,20 +53,20 @@ segment. Callers own query string construction and validation.
 
 Generated contract files:
 
-- [Partner OpenAPI](./generated/openapi.partner.v1.json)
-- [Analytics OpenAPI](./generated/openapi.analytics.v1.json)
-- [Realtime HTTP OpenAPI](./generated/openapi.realtime.v1.json)
-- [Realtime AsyncAPI](./generated/asyncapi.realtime.v1.json)
+- [Partner OpenAPI](https://github.com/harlan-zw/gscdump/blob/main/packages/contracts/generated/openapi.partner.v1.json)
+- [Analytics OpenAPI](https://github.com/harlan-zw/gscdump/blob/main/packages/contracts/generated/openapi.analytics.v1.json)
+- [Realtime HTTP OpenAPI](https://github.com/harlan-zw/gscdump/blob/main/packages/contracts/generated/openapi.realtime.v1.json)
+- [Realtime AsyncAPI](https://github.com/harlan-zw/gscdump/blob/main/packages/contracts/generated/asyncapi.realtime.v1.json)
 
 Focused guides:
 
-- [Quickstart](../../docs/guides/hosted-v1.md#quickstart)
-- [Authentication](../../docs/guides/hosted-v1.md#authentication)
-- [Errors](../../docs/guides/hosted-v1.md#errors)
-- [Rate limits](../../docs/guides/hosted-v1.md#rate-limits)
-- [Idempotency and retries](../../docs/guides/hosted-v1.md#idempotency-and-retries)
-- [Realtime](../../docs/guides/hosted-v1.md#realtime)
-- [Upgrade guide](../../docs/v1-migration.md)
+- [Quickstart](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#quickstart)
+- [Authentication](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#authentication)
+- [Errors](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#errors)
+- [Rate limits](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#rate-limits)
+- [Idempotency and retries](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#idempotency-and-retries)
+- [Realtime](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#realtime)
+- [Upgrade guide](https://github.com/harlan-zw/gscdump/blob/main/docs/guides/hosted-v1.md#upgrade-from-compatibility-clients)
 
 Realtime contracts cover credential-inferred streams, tickets, frame bounds,
 replay, cumulative ACKs, and resync. A semantic event owns one cursor and a

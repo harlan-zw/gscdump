@@ -231,14 +231,14 @@ The existing array APIs and their default bytes are unchanged.
 
 ## Related
 
-- [`gscdump`](../gscdump) : REST client and query builder (edge-safe peer dep).
-- [`@gscdump/analysis`](../analysis) : analyzers; consumes storage through `AnalysisQuerySource` adapters.
-- [`@gscdump/engine-duckdb-wasm`](../engine-duckdb-wasm) : DuckDB-WASM browser adapter.
-- [`@gscdump/engine-sqlite`](../engine-sqlite) : SQLite / D1 adapter.
-- [`@gscdump/lakehouse`](../lakehouse) : dataset-agnostic Iceberg catalog and
+- [`gscdump`](https://github.com/harlan-zw/gscdump/tree/main/packages/gscdump) : REST client and query builder (edge-safe peer dep).
+- [`@gscdump/analysis`](https://github.com/harlan-zw/gscdump/tree/main/packages/analysis) : analyzers; consumes storage through `AnalysisQuerySource` adapters.
+- [`@gscdump/engine-duckdb-wasm`](https://github.com/harlan-zw/gscdump/tree/main/packages/engine-duckdb-wasm) : DuckDB-WASM browser adapter.
+- [`@gscdump/engine-sqlite`](https://github.com/harlan-zw/gscdump/tree/main/packages/engine-sqlite) : SQLite / D1 adapter.
+- [`@gscdump/lakehouse`](https://github.com/harlan-zw/gscdump/tree/main/packages/lakehouse) : dataset-agnostic Iceberg catalog and
   dataset registry APIs.
-- [`@gscdump/cli`](../cli) : CLI wrapping engine and analysis.
+- [`@gscdump/cli`](https://github.com/harlan-zw/gscdump/tree/main/packages/cli) : CLI wrapping engine and analysis.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/harlan-zw/gscdump/blob/main/LICENSE)
