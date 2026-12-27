@@ -826,7 +826,7 @@ exports[`analyzer plan snapshots > sql plan: brand 1`] = `
     segmented AS (
       SELECT
         query, page, clicks, impressions, ctr, position,
-        CASE WHEN regexp_matches(LOWER(query), ?) THEN 'brand' ELSE 'non-brand' END AS segment
+        CASE WHEN regexp_matches(translate(strip_accents(lower(query)), 'đħıłŀøŧ', 'dhillot'), ?) THEN 'brand' ELSE 'non-brand' END AS segment
       FROM agg
     )
     SELECT

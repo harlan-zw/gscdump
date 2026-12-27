@@ -30,11 +30,17 @@ const DEFAULT_MAX = 5
 
 function isValidRegex(pattern: string): boolean {
   try {
-    void new RegExp(pattern)
+    void new RegExp(pattern, 'u')
     return true
   }
   catch {
-    return false
+    try {
+      void new RegExp(pattern)
+      return true
+    }
+    catch {
+      return false
+    }
   }
 }
 

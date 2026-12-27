@@ -31,6 +31,7 @@ export default defineBuildConfig({
         './src/sink-node.ts',
         './src/sql-bind.ts',
         './src/sql-fragments.ts',
+        './src/latin-fold.ts',
         './src/entity-keys.ts',
         './src/entities.ts',
         './src/rollups.ts',

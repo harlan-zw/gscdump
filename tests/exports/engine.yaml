@@ -204,6 +204,13 @@
   transformGscRow: function
 ./ingest-accumulator:
   createIngestAccumulator: function
+./latin-fold:
+  foldLatinDiacritics: function
+  foldLatinDiacriticsSql: function
+  isAsciiPattern: function
+  LATIN_DIACRITIC_SQL_FROM: string
+  LATIN_DIACRITIC_SQL_TO: string
+  shouldFoldFacetDiacritics: function
 ./node:
   attachParquetIndex: function
   attachSnapshotIndex: function

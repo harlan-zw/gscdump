@@ -46,6 +46,7 @@
  */
 
 import type { ArchetypeFacet } from '@gscdump/contracts/archetypes'
+import { foldLatinDiacritics, shouldFoldFacetDiacritics } from '../latin-fold'
 
 export type BrandAlternative
   = | { _tag: 'Literal', literal: string }
@@ -63,6 +64,8 @@ export interface PackRegexFilter {
   dimension: 'query' | 'page'
   operator: 'matchesPackRegex' | 'notMatchesPackRegex'
   regex: PackQueryRegex
+  /** Override whether Latin diacritics are folded before matching. Defaults to true for `Alternation`. */
+  foldDiacritics?: boolean
 }
 
 const MAX_PATTERN_LENGTH = 1024
@@ -278,7 +281,14 @@ export function packRegexFilter(facet: ArchetypeFacet): PackRegexFilter | null {
   // A page search sends only the literal.
   if (!regex || (facet.column === 'page' && regex._tag !== 'Literal'))
     return null
-  return { dimension: facet.column, operator: facet.op === 'regex' ? 'matchesPackRegex' : 'notMatchesPackRegex', regex }
+  const foldDiacritics = shouldFoldFacetDiacritics(facet)
+  const defaultFold = regex._tag === 'Alternation'
+  return {
+    dimension: facet.column,
+    operator: facet.op === 'regex' ? 'matchesPackRegex' : 'notMatchesPackRegex',
+    regex,
+    ...(foldDiacritics !== defaultFold ? { foldDiacritics } : {}),
+  }
 }
 
 const DOTTED_CAPITAL_I = 0x130
@@ -306,13 +316,14 @@ function isRustSpace(code: number): boolean {
  */
 export type PreparedPackQueryValue
   = | { _tag: 'Unsupported' }
-    | { _tag: 'Prepared', duckdb: string, r2Sql: string, rustOnlySpace: boolean }
+    | { _tag: 'Prepared', duckdb: string, r2Sql: string, folded: string, rustOnlySpace: boolean }
 
 const UNSUPPORTED: PreparedPackQueryValue = { _tag: 'Unsupported' }
 
 /** Lower a value for `matchPreparedPackQueryRegex` in one pass. */
 export function preparePackQueryValue(value: string): PreparedPackQueryValue {
   let first = -1
+  let hasNonAscii = false
   let dottedCapitalI = false
   let rustOnlySpace = false
   for (let i = 0; i < value.length; i++) {
@@ -325,6 +336,7 @@ export function preparePackQueryValue(value: string): PreparedPackQueryValue {
         rustOnlySpace = true
       continue
     }
+    hasNonAscii = true
     if (code === KELVIN_SIGN)
       return UNSUPPORTED
     if (code === DOTTED_CAPITAL_I) {
@@ -336,8 +348,10 @@ export function preparePackQueryValue(value: string): PreparedPackQueryValue {
       rustOnlySpace = true
     }
   }
-  if (first === -1)
-    return { _tag: 'Prepared', duckdb: value, r2Sql: value, rustOnlySpace }
+  if (first === -1) {
+    const folded = hasNonAscii ? foldLatinDiacritics(value) : value
+    return { _tag: 'Prepared', duckdb: value, r2Sql: value, folded, rustOnlySpace }
+  }
   const duckdb: string[] = [value.slice(0, first)]
   const r2Sql: string[] | undefined = dottedCapitalI ? [value.slice(0, first)] : undefined
   for (let i = first; i < value.length; i++) {
@@ -352,7 +366,8 @@ export function preparePackQueryValue(value: string): PreparedPackQueryValue {
     r2Sql?.push(lowered)
   }
   const duckdbValue = duckdb.join('')
-  return { _tag: 'Prepared', duckdb: duckdbValue, r2Sql: r2Sql ? r2Sql.join('') : duckdbValue, rustOnlySpace }
+  const folded = hasNonAscii ? foldLatinDiacritics(value) : duckdbValue
+  return { _tag: 'Prepared', duckdb: duckdbValue, r2Sql: r2Sql ? r2Sql.join('') : duckdbValue, folded, rustOnlySpace }
 }
 
 /**
@@ -476,22 +491,38 @@ function matchesLowered(lowered: string, regex: PackQueryRegex, isSpace: (code: 
 }
 
 /**
- * Whether `regexp_matches(LOWER(value), pattern)` is true for the parsed pattern.
+ * Whether `regexp_matches(LOWER(value), pattern)` (or the folded Latin
+ * diacritic variant for ASCII brand alternations) is true for the parsed
+ * pattern.
  *
  * Returns `undefined` when DuckDB and R2 SQL could answer differently, so the
  * caller must decline the read.
  */
-export function matchPreparedPackQueryRegex(value: PreparedPackQueryValue, regex: PackQueryRegex): boolean | undefined {
+export function matchPreparedPackQueryRegex(
+  value: PreparedPackQueryValue,
+  regex: PackQueryRegex,
+  foldDiacritics = regex._tag === 'Alternation',
+): boolean | undefined {
   if (value._tag === 'Unsupported')
     return undefined
-  const duckdb = matchesLowered(value.duckdb, regex, isRe2Space)
   const splitsSpace = regex._tag === 'OperatorToken' && value.rustOnlySpace
+  if (foldDiacritics) {
+    const duckdb = matchesLowered(value.folded, regex, isRe2Space)
+    if (!splitsSpace)
+      return duckdb
+    return matchesLowered(value.folded, regex, isRustSpace) === duckdb ? duckdb : undefined
+  }
+  const duckdb = matchesLowered(value.duckdb, regex, isRe2Space)
   if (value.r2Sql === value.duckdb && !splitsSpace)
     return duckdb
   return matchesLowered(value.r2Sql, regex, splitsSpace ? isRustSpace : isRe2Space) === duckdb ? duckdb : undefined
 }
 
 /** `matchPreparedPackQueryRegex` for one value and one pattern. */
-export function matchPackQueryRegex(value: string, regex: PackQueryRegex): boolean | undefined {
-  return matchPreparedPackQueryRegex(preparePackQueryValue(value), regex)
+export function matchPackQueryRegex(
+  value: string,
+  regex: PackQueryRegex,
+  foldDiacritics = regex._tag === 'Alternation',
+): boolean | undefined {
+  return matchPreparedPackQueryRegex(preparePackQueryValue(value), regex, foldDiacritics)
 }

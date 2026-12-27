@@ -151,7 +151,7 @@ describe('brand alternation short term shapes', () => {
 
   it('matches a short term as whole tokens or as the whole query in any spelling', () => {
     const cases: Array<[string, Array<[string, boolean]>]> = [
-      ['ab', [['ab', true], ['AB test', true], ['the ab', true], ['x-ab-y', true], ['abc', false], ['xab', false], ['ab1', false], ['éabé', true], ['a b', true], ['a.b.', true], ['a b test', false], ['xab ab', true]]],
+      ['ab', [['ab', true], ['AB test', true], ['the ab', true], ['x-ab-y', true], ['abc', false], ['xab', false], ['ab1', false], ['éabé', false], ['a b', true], ['a.b.', true], ['a b test', false], ['xab ab', true]]],
       ['H&M', [['h&m jeans', true], ['H & M sale', true], ['hm', true], ['h-m', true], ['buy h m now', true], ['ohm meter', false], ['xh m', false], ['h mx', false], ['hm sale', false]]],
       ['ul', [['ul', true], ['U.L.', true], ['UL listed', true], ['u l', true], ['u l listed', false], ['full stack', false], ['ulx', false]]],
       ['x.ai', [['x.ai pricing', true], ['x ai', true], ['xai', true], ['X', true], ['x', true], ['twitter x', true], ['max ai', false], ['xai grok', false], ['x-ai', true]]],
@@ -163,9 +163,32 @@ describe('brand alternation short term shapes', () => {
     }
   })
 
+  it('folds Latin diacritics on ASCII brand alternations without ReDoS', () => {
+    const cafe = parsePackQueryRegex('(c[^a-z0-9]*a[^a-z0-9]*f[^a-z0-9]*e)')!
+    const lodz = parsePackQueryRegex('(l[^a-z0-9]*o[^a-z0-9]*d[^a-z0-9]*z)')!
+    const par = parsePackQueryRegex('((^|[^a-z0-9])par($|[^a-z0-9])|^[^a-z0-9]*p[^a-z0-9]*a[^a-z0-9]*r[^a-z0-9]*$)')!
+
+    expect(matchPackQueryRegex('café pricing', cafe)).toBe(true)
+    expect(matchPackQueryRegex('CAFÉ menu', cafe)).toBe(true)
+    expect(matchPackQueryRegex('łódź guide', lodz)).toBe(true)
+    expect(matchPackQueryRegex('ŁÓDŹ hotel', lodz)).toBe(true)
+    // Folding 'séparé' to 'separe' keeps 'par' inside a word instead of falsely matching.
+    expect(matchPackQueryRegex('séparé', par)).toBe(false)
+    expect(matchPackQueryRegex('par guide', par)).toBe(true)
+    // Non-ASCII brand pattern stays declined to SQL (no folding).
+    expect(parsePackQueryRegex('((^|[^a-z0-9])crème($|[^a-z0-9]))')).toBeNull()
+
+    const stress = 'é'.repeat(40)
+    const start = performance.now()
+    expect(matchPackQueryRegex(stress, par)).toBe(false)
+    expect(performance.now() - start).toBeLessThan(10)
+  })
+
   it('declines a value that DuckDB and R2 SQL lower differently', () => {
-    // U+0307 is not alphanumeric, so it bounds `ab` in R2 SQL lowering only.
-    expect(matchPackQueryRegex('İab', parsePackQueryRegex(BRAND.ab!)!)).toBeUndefined()
+    // Non-folded literal still declines when DuckDB ('i') and R2 SQL ('i\u0307') split.
+    expect(matchPackQueryRegex('İab', parsePackQueryRegex('iab')!)).toBeUndefined()
+    // Folded brand alternation strips the dot above İ so 'İab' folds to 'iab' and does not match bounded 'ab'.
+    expect(matchPackQueryRegex('İab', parsePackQueryRegex(BRAND.ab!)!)).toBe(false)
     // DuckDB lowers `İ` to `i`, R2 SQL to `i` plus U+0307. Both fold to `ix`.
     expect(matchPackQueryRegex('İ.X', parsePackQueryRegex('(^[^a-z0-9]*i[^a-z0-9]*x[^a-z0-9]*$)')!)).toBe(true)
     expect(matchPackQueryRegex('\u212Ax', parsePackQueryRegex(BRAND['x.ai']!)!)).toBeUndefined()
@@ -175,9 +198,9 @@ describe('brand alternation short term shapes', () => {
 describe('brand alternation parity with DuckDB', () => {
   afterAll(resetNodeDuckDB)
 
-  // A seeded generator over characters that separate, join, or lower into the brand alphabet.
+  // A seeded generator over characters that separate, join, fold, or lower into the brand alphabet.
   function values(count: number): string[] {
-    const alphabet = ['a', 'b', 'c', '1', '2', 'n', 'u', 'x', 't', 's', 'e', 'o', 'r', 'l', 'i', 'A', 'B', 'N', 'S', 'X', 'U', 'L', ' ', '-', '.', '&', '\'', '/', '\n', 'é', 'İ', '\u0307', '_', '9', 'z', '😀']
+    const alphabet = ['a', 'b', 'c', '1', '2', 'n', 'u', 'x', 't', 's', 'e', 'o', 'r', 'l', 'i', 'A', 'B', 'N', 'S', 'X', 'U', 'L', ' ', '-', '.', '&', '\'', '/', '\n', 'é', 'ó', 'ł', 'ź', 'đ', 'ø', 'ı', 'Ł', 'İ', '\u0307', '_', '9', 'z', '😀']
     // mulberry32, so the run is the same every time.
     let seed = 7
     const next = () => {
@@ -194,7 +217,7 @@ describe('brand alternation parity with DuckDB', () => {
         value += alphabet[next() % alphabet.length]
       out.push(value)
     }
-    return [...new Set([...out, 'nuxtseo', 'Nuxt SEO', 'ab', 'ab test', 'abc', 'xab', 'a b', 'hw', 'hwx', 'ab1', 'a & b', 'a&b c', 'xa b', 'x io', 'x.io', 'a b c', 'a.b.c', 'a b cx', 'n u', 'ul', 'U.L.', 'full', 'x.ai', 'x ai', 'xai', 'max ai', 'x'])]
+    return [...new Set([...out, 'nuxtseo', 'Nuxt SEO', 'café pricing', 'łódź guide', 'séparé', 'éabé', 'ab', 'ab test', 'abc', 'xab', 'a b', 'hw', 'hwx', 'ab1', 'a & b', 'a&b c', 'xa b', 'x io', 'x.io', 'a b c', 'a.b.c', 'a b cx', 'n u', 'ul', 'U.L.', 'full', 'x.ai', 'x ai', 'xai', 'max ai', 'x'])]
   }
 
   // Mixed alternatives with punctuation the brand producer never emits, to cover the parser's literal branch.
@@ -204,7 +227,7 @@ describe('brand alternation parity with DuckDB', () => {
     '(a|b|1)',
   ]
 
-  it('matches every generated value exactly as DuckDB regexp_matches(LOWER(value), pattern)', async () => {
+  it('matches every generated value exactly as DuckDB folded regexp_matches', async () => {
     const db = createNodeDuckDBHandle()
     const generated = values(4000)
     await db.query('CREATE OR REPLACE TABLE v (value VARCHAR)')
@@ -217,7 +240,7 @@ describe('brand alternation parity with DuckDB', () => {
     for (const pattern of patterns) {
       const regex = parsePackQueryRegex(pattern)!
       expect(regex, pattern).not.toBeNull()
-      const rows = await db.query('SELECT value, regexp_matches(LOWER(value), ?) AS matched FROM v', [pattern])
+      const rows = await db.query('SELECT value, regexp_matches(translate(strip_accents(lower(value)), \'đħıłŀøŧ\', \'dhillot\'), ?) AS matched FROM v', [pattern])
       expect(rows.length).toBe(generated.length)
       for (const row of rows) {
         const actual = matchPackQueryRegex(String(row.value), regex)

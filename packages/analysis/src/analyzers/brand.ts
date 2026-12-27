@@ -15,6 +15,7 @@ import type { AnalysisError } from '../errors'
 import type { QueriesRow } from '../types'
 import { fetchBudgetOf, num } from '@gscdump/engine/analysis-types'
 import { defineAnalyzer } from '@gscdump/engine/analyzer'
+import { foldLatinDiacritics, foldLatinDiacriticsSql, isAsciiPattern } from '@gscdump/engine/latin-fold'
 import { periodOf } from '@gscdump/engine/period'
 import { enumeratePartitions } from '@gscdump/engine/planner'
 import { METRIC_EXPR } from '@gscdump/engine/sql-fragments'
@@ -93,12 +94,27 @@ function brandRegexResult(
 }
 
 /**
- * The regex both paths match against the lowercased query. An invalid
- * pattern throws here, before either path runs it.
+ * Compile a brand regex with Unicode property support (`\p{L}`, `\p{N}`) to
+ * match DuckDB RE2 semantics, falling back to non-Unicode mode only for legacy
+ * Annex-B escapes that RE2 still accepts.
+ */
+function compileBrandRegExp(pattern: string): RegExp {
+  try {
+    return new RegExp(pattern, 'u')
+  }
+  catch {
+    return new RegExp(pattern)
+  }
+}
+
+/**
+ * The regex both paths match against the lowercased (or Latin-diacritic-folded
+ * for ASCII patterns) query. An invalid pattern throws here, before either
+ * path runs it.
  */
 function requireBrandRegex(options: Pick<BrandSegmentationOptions, 'brandTerms' | 'brandPattern'>): string {
   const regex = unwrapResult(brandRegexResult(options), analysisErrorToException)
-  void new RegExp(regex)
+  void compileBrandRegExp(regex)
   return regex
 }
 
@@ -119,7 +135,9 @@ export function analyzeBrandSegmentation<T extends BrandSegmentationRow>(
   options: BrandSegmentationOptions,
 ): BrandSegmentationResult<T> {
   const { minImpressions = 10 } = options
-  const brandRegex = new RegExp(requireBrandRegex(options))
+  const pattern = requireBrandRegex(options)
+  const brandRegex = compileBrandRegExp(pattern)
+  const foldDiacritics = isAsciiPattern(pattern)
 
   const brand: T[] = []
   const nonBrand: T[] = []
@@ -137,7 +155,7 @@ export function analyzeBrandSegmentation<T extends BrandSegmentationRow>(
     const terms = row.variants?.length
       ? row.variants
       : [row.query ?? row.keyword ?? '']
-    const isBrand = terms.some(query => brandRegex.test(query.toLowerCase()))
+    const isBrand = terms.some(query => brandRegex.test(foldDiacritics ? foldLatinDiacritics(query) : query.toLowerCase()))
 
     if (isBrand) {
       brand.push(row)
@@ -171,6 +189,7 @@ export const brandAnalyzer = defineAnalyzer<AnalysisParams, Row, BrandResultRow[
 
   buildSql(params) {
     const regex = requireBrandRegex(params)
+    const queryExpr = isAsciiPattern(regex) ? foldLatinDiacriticsSql('query') : 'LOWER(query)'
     const { startDate, endDate } = periodOf(params)
     const minImpressions = params.minImpressions ?? 10
     const limit = params.limit ?? 10000
@@ -192,7 +211,7 @@ export const brandAnalyzer = defineAnalyzer<AnalysisParams, Row, BrandResultRow[
     segmented AS (
       SELECT
         query, page, clicks, impressions, ctr, position,
-        CASE WHEN regexp_matches(LOWER(query), ?) THEN 'brand' ELSE 'non-brand' END AS segment
+        CASE WHEN regexp_matches(${queryExpr}, ?) THEN 'brand' ELSE 'non-brand' END AS segment
       FROM agg
     )
     SELECT

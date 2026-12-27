@@ -10,6 +10,7 @@ import type {
   TopNBreakdownQuery,
   TwoDimensionDetailQuery,
 } from '@gscdump/contracts/archetypes'
+import { foldLatinDiacriticsSql, shouldFoldFacetDiacritics } from '@gscdump/engine/latin-fold'
 import { moverSql } from '@gscdump/engine/sql-fragments'
 
 export const TABLE_PLACEHOLDER = '{{TABLE}}'
@@ -227,14 +228,18 @@ function facetPredicate(query: ArchetypeQuery): { sql: string, params: unknown[]
         parts.push(`${col} = ?`)
         params.push(f.value)
         break
-      case 'regex':
-        parts.push(`regexp_matches(LOWER(${col}), ?)`)
+      case 'regex': {
+        const expr = shouldFoldFacetDiacritics(f) ? foldLatinDiacriticsSql(col) : `LOWER(${col})`
+        parts.push(`regexp_matches(${expr}, ?)`)
         params.push(f.value)
         break
-      case 'notRegex':
-        parts.push(`NOT regexp_matches(LOWER(${col}), ?)`)
+      }
+      case 'notRegex': {
+        const expr = shouldFoldFacetDiacritics(f) ? foldLatinDiacriticsSql(col) : `LOWER(${col})`
+        parts.push(`NOT regexp_matches(${expr}, ?)`)
         params.push(f.value)
         break
+      }
       default:
         throw new Error(`[archetype-sql] unknown facet op: ${(f as { op: string }).op}`)
     }

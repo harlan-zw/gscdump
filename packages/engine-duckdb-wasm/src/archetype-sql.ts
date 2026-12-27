@@ -17,7 +17,8 @@
  * (`clicks_desktop` etc.); date-only and device archetypes read it.
  */
 
-import type { ArchetypeQuery } from '@gscdump/contracts/archetypes'
+import type { ArchetypeFacet, ArchetypeQuery } from '@gscdump/contracts/archetypes'
+import { foldLatinDiacriticsSql, shouldFoldFacetDiacritics } from '@gscdump/engine/latin-fold'
 import { moverSql } from '@gscdump/engine/sql-fragments'
 
 /** A compiled, parameterised statement. */
@@ -212,7 +213,7 @@ function prevAlias(metric: string): string {
  * meaningful against the `countries`/`page_queries` views, not `pages`.
  */
 function facetPredicate(query: ArchetypeQuery, table: string): { sql: string, params: unknown[] } {
-  const facets = (query as { facets?: readonly { column: string, op: string, value: string }[] }).facets
+  const facets = (query as { facets?: readonly ArchetypeFacet[] }).facets
   if (!facets?.length)
     return { sql: '', params: [] }
   const parts: string[] = []
@@ -224,14 +225,18 @@ function facetPredicate(query: ArchetypeQuery, table: string): { sql: string, pa
         parts.push(`${col} = ?`)
         params.push(f.value)
         break
-      case 'regex':
-        parts.push(`regexp_matches(LOWER(${col}), ?)`)
+      case 'regex': {
+        const expr = shouldFoldFacetDiacritics(f) ? foldLatinDiacriticsSql(col) : `LOWER(${col})`
+        parts.push(`regexp_matches(${expr}, ?)`)
         params.push(f.value)
         break
-      case 'notRegex':
-        parts.push(`NOT regexp_matches(LOWER(${col}), ?)`)
+      }
+      case 'notRegex': {
+        const expr = shouldFoldFacetDiacritics(f) ? foldLatinDiacriticsSql(col) : `LOWER(${col})`
+        parts.push(`NOT regexp_matches(${expr}, ?)`)
         params.push(f.value)
         break
+      }
       default:
         throw new Error(`[archetype-sql] unknown facet op: ${(f as { op: string }).op}`)
     }
