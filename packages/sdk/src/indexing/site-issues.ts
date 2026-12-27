@@ -36,6 +36,7 @@ const ISSUE_SPECS: readonly IssueSpec[] = [
   ['soft-404', 'Soft 404', 0, 0, 'soft404', 1],
   ['crawled-not-indexed', 'Crawled, not indexed', 0, 1, 'crawledNotIndexed', 1],
   ['discovered-not-indexed', 'Discovered, not crawled', 1, 1, 'discoveredNotCrawled', 1],
+  ['unknown-to-google', 'Unknown to Google', 1, 1, 'unknownToGoogle', 1],
   ['blocked-robots', 'Blocked by robots.txt', 1, 0, 'blockedByRobots', 1],
   ['rich-results', 'Rich result errors', 1, 2, 'richResultsFail', 0, 1],
 ]

@@ -22,7 +22,7 @@ type IssueKey
     | 'blocked4xx'
     | 'redirectError'
     | 'crawlError'
-type CoverageKey = 'crawledNotIndexed' | 'discoveredNotCrawled'
+type CoverageKey = 'crawledNotIndexed' | 'discoveredNotCrawled' | 'unknownToGoogle'
 type SignalKey = 'richResultsPass' | 'richResultsFail'
 
 interface LooseTrendIssues {
@@ -114,6 +114,7 @@ export function readSiteIndexing(response: Pick<GscdumpIndexingResponse, 'summar
         coverage: {
           crawledNotIndexed: count(point.coverage?.crawledNotIndexed ?? counted?.crawled_not_indexed),
           discoveredNotCrawled: count(point.coverage?.discoveredNotCrawled ?? counted?.discovered_not_indexed),
+          unknownToGoogle: count(counted?.unknown_to_google),
         },
         ...(point.coverageStates ? { coverageStates: point.coverageStates } : {}),
         signals: {

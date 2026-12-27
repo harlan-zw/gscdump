@@ -308,4 +308,50 @@ describe('classifyHealthStage', () => {
     expect(smallBroken.headline).toBe('health')
     expect(smallBroken.health.progression.pct).toBeLessThan(1)
   })
+
+  it('classifies a mostly unindexed Site with unknown_to_google URLs as not_indexed', () => {
+    const triage = classifySiteTriage({
+      impressions28d: 25,
+      totalUrls: 650,
+      indexed: 1,
+      issues: [issue('unknown_to_google', 574)],
+    })
+    expect(triage.health.stage).toBe('not_indexed')
+    expect(triage.headline).toBe('health')
+    expect(triage.health.evidence).toContainEqual({ label: 'Unknown to Google', value: '574' })
+    expect(triage.health.evidence).toContainEqual({ label: 'Share of known URLs', value: '88%' })
+  })
+
+  it('flags a severely low indexed share unless excluded intentionally', () => {
+    const unindexed = classifyHealthStage({
+      totalUrls: 650,
+      indexed: 1,
+      issues: [],
+    })
+    expect(unindexed.stage).toBe('not_indexed')
+
+    const intentionalNoindex = classifyHealthStage({
+      totalUrls: 650,
+      indexed: 1,
+      issues: [issue('noindex', 649)],
+    })
+    expect(intentionalNoindex.stage).toBe('healthy')
+  })
+
+  it('reconciles legacy overlapping redirect and sitemap_redirect counts so sitemap redirects cannot hide low coverage', () => {
+    const legacyOverlap = classifyHealthStage({
+      totalUrls: 100,
+      indexed: 5,
+      issues: [issue('redirect', 95), issue('sitemap_redirect', 90)],
+    })
+    expect(legacyOverlap.stage).toBe('not_indexed')
+    expect(legacyOverlap.evidence).toContainEqual({ label: 'Indexed URLs', value: '5 of 95' })
+
+    const modernDisjoint = classifyHealthStage({
+      totalUrls: 100,
+      indexed: 10,
+      issues: [issue('redirect', 80), issue('sitemap_redirect', 10)],
+    })
+    expect(modernDisjoint.stage).toBe('healthy')
+  })
 })

@@ -66,13 +66,35 @@ export type SitemapCollapseState
       highWater: number
     }
 
+export interface SitemapCollapseOptions {
+  /**
+   * Rolling-window feed (such as a 48-hour Google News sitemap) whose URL
+   * count naturally rises and falls with publishing cadence. Positive drops
+   * are ignored; only a drop to zero counts as a collapse.
+   */
+  rollingFeed?: boolean
+  /** Alias for `rollingFeed` for callers holding Google News sitemap metadata. */
+  isNewsSitemap?: boolean
+}
+
 export interface CurrentSitemapScope {
   current: number
   highWater: number
   collapsed: boolean
 }
 
-function isCollapsed(count: number, highWater: number, policy: SitemapCollapsePolicy): boolean {
+function isRollingFeed(options?: SitemapCollapseOptions): boolean {
+  return Boolean(options?.rollingFeed || options?.isNewsSitemap)
+}
+
+function isCollapsed(
+  count: number,
+  highWater: number,
+  policy: SitemapCollapsePolicy,
+  options?: SitemapCollapseOptions,
+): boolean {
+  if (isRollingFeed(options) && count > 0)
+    return false
   return highWater >= policy.minHighWater
     && count < highWater * policy.ratio
     && highWater - count >= policy.minDrop
@@ -81,6 +103,7 @@ function isCollapsed(count: number, highWater: number, policy: SitemapCollapsePo
 export function classifySitemapCollapse(
   newestFirstCounts: ReadonlyArray<number | null | undefined>,
   policy: SitemapCollapsePolicy,
+  options?: SitemapCollapseOptions,
 ): SitemapCollapseState {
   if (newestFirstCounts.length <= policy.baselineOffset)
     return { _tag: 'none' }
@@ -90,14 +113,14 @@ export function classifySitemapCollapse(
     0,
     ...newestFirstCounts.slice(policy.baselineOffset).map(value => Math.max(0, value ?? 0)),
   )
-  if (isCollapsed(current, highWater, policy)) {
+  if (isCollapsed(current, highWater, policy, options)) {
     return {
-      _tag: isCollapsed(previous, highWater, policy) ? 'persisted' : 'awaiting_confirmation',
+      _tag: isCollapsed(previous, highWater, policy, options) ? 'persisted' : 'awaiting_confirmation',
       current,
       highWater,
     }
   }
-  if (isCollapsed(previous, highWater, policy))
+  if (isCollapsed(previous, highWater, policy, options))
     return { _tag: 'recovered_blip', current, highWater }
   return { _tag: 'none' }
 }
@@ -105,6 +128,7 @@ export function classifySitemapCollapse(
 export function compareCurrentSitemapScope(
   newestFirstCounts: ReadonlyArray<number | null | undefined>,
   policy: SitemapCollapsePolicy,
+  options?: SitemapCollapseOptions,
 ): CurrentSitemapScope | null {
   if (newestFirstCounts.length < 2)
     return null
@@ -113,17 +137,18 @@ export function compareCurrentSitemapScope(
     0,
     ...newestFirstCounts.slice(1).map(value => Math.max(0, value ?? 0)),
   )
-  return { current, highWater, collapsed: isCollapsed(current, highWater, policy) }
+  return { current, highWater, collapsed: isCollapsed(current, highWater, policy, options) }
 }
 
 export function sitemapHistoryHasCollapse(
   newestFirstCounts: ReadonlyArray<number | null | undefined>,
   policy: SitemapCollapsePolicy,
+  options?: SitemapCollapseOptions,
 ): boolean {
   let highWater = 0
   for (const raw of newestFirstCounts.toReversed()) {
     const count = Math.max(0, raw ?? 0)
-    if (isCollapsed(count, highWater, policy))
+    if (isCollapsed(count, highWater, policy, options))
       return true
     highWater = Math.max(highWater, count)
   }

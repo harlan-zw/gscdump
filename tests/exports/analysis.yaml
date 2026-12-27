@@ -32,6 +32,7 @@
   encodeIntent: function
   ENGINE_QUERY_CAPABILITIES: object
   foldCanonicalTypos: function
+  getExpectedCtr: function
   INTENT_CLASSIFIER_VERSION: number
   MOVERS_SORT_METRICS: object
   normalizeQuery: function

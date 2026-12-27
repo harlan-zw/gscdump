@@ -2972,18 +2972,20 @@ exports[`analyzer plan snapshots > sql plan: opportunity 1`] = `
           ELSE GREATEST(0.0, 1.0 - ABS(position - 11.0) / 15.0)
         END AS positionScore,
         CASE WHEN impressions <= 0 THEN 0.0 ELSE LEAST(LOG10(impressions) / 5.0, 1.0) END AS impressionScore,
-        CASE CAST(ROUND(GREATEST(LEAST(position, 10.0), 1.0)) AS INTEGER)
-          WHEN 1 THEN 0.30
-          WHEN 2 THEN 0.15
-          WHEN 3 THEN 0.10
-          WHEN 4 THEN 0.07
-          WHEN 5 THEN 0.05
-          WHEN 6 THEN 0.04
-          WHEN 7 THEN 0.03
-          WHEN 8 THEN 0.025
-          WHEN 9 THEN 0.02
-          WHEN 10 THEN 0.015
-          ELSE 0.01
+        CASE
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 1 THEN 0.30
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 2 THEN 0.15
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 3 THEN 0.10
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 4 THEN 0.07
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 5 THEN 0.05
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 6 THEN 0.04
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 7 THEN 0.03
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 8 THEN 0.025
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 9 THEN 0.02
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 10 THEN 0.015
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) <= 20 THEN 0.01
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) <= 50 THEN 0.005
+          ELSE 0.002
         END AS expectedCtr
       FROM agg
     ),
@@ -2994,7 +2996,7 @@ exports[`analyzer plan snapshots > sql plan: opportunity 1`] = `
       FROM scored
     )
     SELECT
-      keyword, page, clicks, impressions, ctr, position,
+      keyword, page, clicks, impressions, ctr, position, expectedCtr,
       CAST(ROUND(POWER(
         POWER(positionScore, 1) * POWER(impressionScore, 1) * POWER(ctrGapScore, 1),
         1.0 / 3

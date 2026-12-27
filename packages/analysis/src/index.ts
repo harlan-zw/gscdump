@@ -31,7 +31,7 @@ export type { MoverData, MoversInput, MoversOptions, MoversResult, MoversSortMet
 
 export { analyzeMovers, MOVERS_SORT_METRICS } from './analyzers/movers'
 export type { OpportunityFactors, OpportunityOptions, OpportunityResult, OpportunitySortMetric, OpportunityWeights } from './analyzers/opportunity'
-export { analyzeOpportunity } from './analyzers/opportunity'
+export { analyzeOpportunity, getExpectedCtr } from './analyzers/opportunity'
 export type { MonthlyData, SeasonalityMetric, SeasonalityOptions, SeasonalityResult } from './analyzers/seasonality'
 export { analyzeSeasonality } from './analyzers/seasonality'
 export type { StrikingDistanceInputRow, StrikingDistanceOptions, StrikingDistanceResult } from './analyzers/striking-distance'
@@ -90,6 +90,7 @@ export type { TypoFoldInput, TypoFoldMatch, TypoFoldOptions, TypoFoldResult } fr
 
 export type {
   CurrentSitemapScope,
+  SitemapCollapseOptions,
   SitemapCollapsePolicy,
   SitemapCollapseState,
   SitemapDelta,
