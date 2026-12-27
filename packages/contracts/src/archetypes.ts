@@ -35,6 +35,12 @@ export interface ArchetypeFacet {
   column: Dimension
   op: 'eq' | 'regex' | 'notRegex'
   value: string
+  /**
+   * Fold Latin diacritics on the column before testing an ASCII regex facet.
+   * Defaults to true for ASCII parenthesized brand patterns on `query` /
+   * `queryCanonical`, and false for non-ASCII patterns and other regex shapes.
+   */
+  foldDiacritics?: boolean
 }
 
 export interface ArchetypeQueryBase {

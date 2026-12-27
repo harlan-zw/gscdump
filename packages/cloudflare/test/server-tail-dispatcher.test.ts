@@ -296,7 +296,7 @@ describe('createServerTailDispatcher', () => {
     expect(res.rows).toEqual([{ query: 'nuxt seo', clicks: 9 }])
     // the facet predicate is compiled into the SQL the DuckDB sibling runs;
     // runPlan binds the `?` param as a literal, so assert the bound form.
-    expect(svc.calls[0]).toContain('regexp_matches(LOWER(query), \'(nuxt seo)\')')
+    expect(svc.calls[0]).toContain('regexp_matches(translate(strip_accents(lower(query)), \'đħıłŀøŧ\', \'dhillot\'), \'(nuxt seo)\')')
   })
 
   it('keeps equality-faceted breakdowns on R2 SQL', async () => {

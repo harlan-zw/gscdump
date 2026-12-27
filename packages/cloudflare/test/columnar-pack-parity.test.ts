@@ -20,7 +20,8 @@ const BRAND_PATTERN = '(n[^a-z0-9]*u[^a-z0-9]*x[^a-z0-9]*t[^a-z0-9]*s[^a-z0-9]*e
 const BRAND_PATTERN_SHORT = '((^|[^a-z0-9])ul($|[^a-z0-9])|^[^a-z0-9]*u[^a-z0-9]*l[^a-z0-9]*$)'
 const BRAND_PATTERN_DOMAIN = '((^|[^a-z0-9])x[^a-z0-9]+ai($|[^a-z0-9])|^[^a-z0-9]*x[^a-z0-9]*a[^a-z0-9]*i[^a-z0-9]*$|(^|[^a-z0-9])x($|[^a-z0-9])|^[^a-z0-9]*x[^a-z0-9]*$)'
 const BRAND_PATTERN_MIXED = '(n[^a-z0-9]*u[^a-z0-9]*x[^a-z0-9]*t[^a-z0-9]*s[^a-z0-9]*e[^a-z0-9]*o|(^|[^a-z0-9])ul($|[^a-z0-9])|^[^a-z0-9]*u[^a-z0-9]*l[^a-z0-9]*$|(^|[^a-z0-9])x[^a-z0-9]+ai($|[^a-z0-9])|^[^a-z0-9]*x[^a-z0-9]*a[^a-z0-9]*i[^a-z0-9]*$|(^|[^a-z0-9])x($|[^a-z0-9])|^[^a-z0-9]*x[^a-z0-9]*$)'
-const shortBrandPatterns = { 'ul': BRAND_PATTERN_SHORT, 'x.ai': BRAND_PATTERN_DOMAIN, 'nuxt seo, ul, x.ai': BRAND_PATTERN_MIXED }
+const BRAND_PATTERN_DIACRITIC = '(c[^a-z0-9]*a[^a-z0-9]*f[^a-z0-9]*e|l[^a-z0-9]*o[^a-z0-9]*d[^a-z0-9]*z|(^|[^a-z0-9])par($|[^a-z0-9])|^[^a-z0-9]*p[^a-z0-9]*a[^a-z0-9]*r[^a-z0-9]*$)'
+const shortBrandPatterns = { 'ul': BRAND_PATTERN_SHORT, 'x.ai': BRAND_PATTERN_DOMAIN, 'nuxt seo, ul, x.ai': BRAND_PATTERN_MIXED, 'cafe, lodz, par': BRAND_PATTERN_DIACRITIC }
 const escapeSearch = (text: string) => text.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const current = { start: '2026-11-08', end: '2026-11-14' }
@@ -57,6 +58,11 @@ const queries: ColumnarEntityFact[] = [
   fact('2026-11-13', 'xai', 1, 18, 7),
   fact('2026-11-13', 'max ai', 2, 21, 9),
   fact('2026-11-14', 'X', 1, 9, 4),
+  // Latin diacritics: ASCII brand patterns fold queries, keeping word boundaries intact.
+  fact('2026-11-10', 'café pricing', 5, 42, 2.5),
+  fact('2026-11-11', 'łódź guide', 4, 36, 3.5),
+  fact('2026-11-12', 'séparé', 3, 27, 6),
+  fact('2026-11-12', 'par guide', 2, 19, 4),
 ]
 const pages: ColumnarEntityFact[] = [
   fact('2026-11-08', '/', 20, 200, 1.5),

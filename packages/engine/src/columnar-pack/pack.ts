@@ -447,7 +447,7 @@ export async function decodeColumnarReadPack(compressed: ArrayBuffer): Promise<D
 type CompiledEntityFilter
   = | { operator: 'equals' | 'notEquals' | 'contains' | 'notContains', expression: string }
     | { operator: 'inArray', values: ReadonlySet<string> }
-    | { operator: 'matchesPackRegex' | 'notMatchesPackRegex', regex: PackQueryRegex }
+    | { operator: 'matchesPackRegex' | 'notMatchesPackRegex', regex: PackQueryRegex, foldDiacritics?: boolean }
 
 /**
  * Compile entity filters. A caller regex never runs here: JavaScript regex
@@ -468,7 +468,7 @@ function compileEntityFilters(pack: DecodedColumnarReadPack, filters: readonly C
     if ('regex' in filter) {
       if (filter.dimension === 'page' && !pack.verbatimPages)
         throw new ColumnarPackUnsupportedFilterError('This pack does not prove its page values match the stored URLs.')
-      return { operator: filter.operator, regex: filter.regex }
+      return { operator: filter.operator, regex: filter.regex, ...(filter.foldDiacritics !== undefined ? { foldDiacritics: filter.foldDiacritics } : {}) }
     }
     if (filter.operator === 'includingRegex' || filter.operator === 'excludingRegex'
       || filter.operator === 'includingLowerRegex' || filter.operator === 'excludingLowerRegex') {
@@ -506,7 +506,7 @@ function matchesEntityFilters(value: string, filters: readonly CompiledEntityFil
       case 'matchesPackRegex':
       case 'notMatchesPackRegex': {
         prepared ??= preparePackQueryValue(value)
-        const regexMatched = matchPreparedPackQueryRegex(prepared, filter.regex)
+        const regexMatched = matchPreparedPackQueryRegex(prepared, filter.regex, filter.foldDiacritics)
         if (regexMatched === undefined)
           throw new ColumnarPackUnsupportedFilterError('DuckDB and R2 SQL could match this value differently.')
         matched = filter.operator === 'matchesPackRegex' ? regexMatched : !regexMatched

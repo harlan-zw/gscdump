@@ -86,6 +86,11 @@
       "import": "./dist/sql-fragments.mjs",
       "default": "./dist/sql-fragments.mjs"
     },
+    "./latin-fold": {
+      "types": "./dist/latin-fold.d.mts",
+      "import": "./dist/latin-fold.mjs",
+      "default": "./dist/latin-fold.mjs"
+    },
     "./entities": {
       "types": "./dist/entities.d.mts",
       "import": "./dist/entities.mjs",

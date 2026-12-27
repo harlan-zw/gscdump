@@ -218,7 +218,7 @@ describe('buildArchetypeSql', () => {
       facets: [{ column: 'query', op: 'regex', value: '(nuxt seo)' }],
     }
     const plan = buildArchetypeSql(q)
-    expect(plan.sql).toContain('regexp_matches(LOWER(query), ?)')
+    expect(plan.sql).toContain('regexp_matches(translate(strip_accents(lower(query)), \'đħıłŀøŧ\', \'dhillot\'), ?)')
     expect(plan.sql).not.toContain('NOT regexp_matches')
     // facet param binds AFTER the 4 partition params; LIMIT is inlined, not bound.
     expect(plan.params).toEqual(['site-1', 'web', '2026-01-01', '2026-03-31', '(nuxt seo)'])
@@ -236,7 +236,7 @@ describe('buildArchetypeSql', () => {
       limit: 50,
       facets: [{ column: 'query', op: 'notRegex', value: '(nuxt seo)' }],
     }
-    expect(buildArchetypeSql(q).sql).toContain('NOT regexp_matches(LOWER(query), ?)')
+    expect(buildArchetypeSql(q).sql).toContain('NOT regexp_matches(translate(strip_accents(lower(query)), \'đħıłŀøŧ\', \'dhillot\'), ?)')
   })
 
   it('top-n-breakdown applies an eq facet as an equality predicate', () => {
@@ -282,7 +282,7 @@ describe('buildArchetypeSql', () => {
     }
     const plan = buildArchetypeSql(q)
     expect(plan.sql).toContain('AND url = ?')
-    expect(plan.sql).toContain('regexp_matches(LOWER(query), ?)')
+    expect(plan.sql).toContain('regexp_matches(translate(strip_accents(lower(query)), \'đħıłŀøŧ\', \'dhillot\'), ?)')
     // page prefilter param precedes the facet param.
     expect(plan.params).toEqual(['site-1', 'web', '2026-01-01', '2026-03-31', 'https://x.com/a', '(brand)'])
   })
