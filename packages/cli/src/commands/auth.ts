@@ -16,6 +16,7 @@ import { loadConfig, saveConfig } from '../config'
 import { resolveCliEnvironment } from '../environment'
 import { describeCliError } from '../error-handler'
 import { loginWithHostedSession } from '../hosted-auth'
+import { cleanText } from '../render/layout'
 import { useCliRuntime } from '../runtime'
 import { hostedSiteLine, hostedSiteStateJson } from '../site-state'
 import { accessTokenFailure, currentAccessToken, fetchTokenInfo, gotNoAnswer } from '../token-info'
@@ -195,10 +196,14 @@ export async function loginHosted(args: Record<string, unknown>): Promise<{ site
     }, null, 2))
   }
   else {
-    if (reused)
-      logger.success(`Already signed in as ${account.user.email} (Hosted mode). Pass --force to re-authenticate.`)
-    else
-      logger.success(`Hosted mode saved for ${account.user.email}`)
+    const email = cleanText(account.user.email)
+    if (reused) {
+      const replaceHint = 'apiKey' in state ? 'Pass --api-key to replace it.' : 'Pass --force to re-authenticate.'
+      logger.success(`Already signed in as ${email} (Hosted mode). ${replaceHint}`)
+    }
+    else {
+      logger.success(`Hosted mode saved for ${email}`)
+    }
     for (const warning of warnings)
       logger.warn(warning)
     logger.info(HOSTED_MODE_NOTE)

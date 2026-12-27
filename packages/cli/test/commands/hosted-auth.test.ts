@@ -249,9 +249,29 @@ it('reuses a valid saved Hosted session on the same API root without starting br
   const success = vi.spyOn(runtime.logger, 'success')
   const info = vi.spyOn(runtime.logger, 'info')
   await run('login', { browser: false })
-  expect(success).toHaveBeenCalledWith(expect.stringContaining('Already signed in as owner@studio-example.com'))
+  expect(success).toHaveBeenCalledWith('Already signed in as owner@studio-example.com (Hosted mode). Pass --force to re-authenticate.')
   expect(info).toHaveBeenCalledWith(expect.stringContaining('gscdump sites'))
   expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
+it('suggests --api-key when reusing a saved Hosted API key and sanitizes account email in logs', async () => {
+  const customRoot = 'https://staging.studio-example.com/api'
+  const apiKey = 'gsd_user_staging_key'
+  const taintedEmail = 'owner@studio-example.com\n\x1B[31mInjected\x1B[0m'
+  vi.mocked(fetch).mockImplementation(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input)
+    const headers = init?.headers as Record<string, string> | undefined
+    if (url.href === `${customRoot}/cli/me` && headers?.['x-api-key'] === apiKey)
+      return Response.json({ user: { publicId: 'u_studio', email: taintedEmail }, sites: [] })
+    throw new Error(`Unexpected request: ${url.href}`)
+  })
+
+  const success = vi.spyOn(runtime.logger, 'success')
+  await run('login', { 'mode': 'hosted', 'api-root': customRoot, 'api-key': apiKey })
+  expect(success).toHaveBeenLastCalledWith('Hosted mode saved for owner@studio-example.com Injected')
+
+  await run('login', { 'mode': 'hosted', 'api-root': customRoot })
+  expect(success).toHaveBeenLastCalledWith('Already signed in as owner@studio-example.com Injected (Hosted mode). Pass --api-key to replace it.')
 })
 
 it.each([401, 403])('falls through to fresh browser login when a saved Hosted session is rejected with HTTP %i', async (status) => {

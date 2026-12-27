@@ -81,7 +81,8 @@ gscdump sites --json
 gscdump query --site example.com -d page -f json
 ```
 
-Hosted login prints the approval URL, the window, and `Waiting for browser approval...`, then blocks until the browser answers.
+When valid Hosted credentials are already saved for the same API root, `gscdump auth login --mode hosted` reuses them without opening a browser and sets `reused: true` in `--json` output. Pass `--force` to start a new browser session, or `--api-key` to replace a saved API key.
+Otherwise, Hosted login prints the approval URL, the window, and `Waiting for browser approval...`, then blocks until the browser answers.
 Give the URL and the window to the user. The CLI waits up to 30 minutes.
 A late approval stops the CLI with `Authorization expired`. Run `gscdump auth login --mode hosted` again.
 
