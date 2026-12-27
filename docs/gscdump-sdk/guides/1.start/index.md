@@ -23,7 +23,7 @@ Pick your data path before installing a package or wiring routes. Direct calls r
 
 - Node.js 22.13 or later.
 - Server-side secret storage so API keys and OAuth tokens never enter browser bundles, URLs, or logs.
-- For Hosted access: a user API key from [Agent setup](https://gscdump.com/app/developers#api-keys) and your Site ID (`s_...`).
+- For Hosted access: a user API key from the [Builders quickstart](https://gscdump.com/app/developers?setup=builders#builders) and your Site ID (`s_...`).
 - For Direct access: a valid Search Console grant or Bing Webmaster credential with permission on the target Site.
 
 ## Start guides
