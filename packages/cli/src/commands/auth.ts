@@ -1,4 +1,4 @@
-import type { AccessMode, HostedAuthentication, KeyIssuer } from '../auth-state'
+import type { AccessMode, HostedAccount, HostedAuthentication, KeyIssuer } from '../auth-state'
 import type { TokenInfo } from '../token-info'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,7 +9,7 @@ import { defineCommand } from 'citty'
 import open from 'open'
 import { ACCESS_NOT_SET_UP, clearTokens, formatAuthProvenance, getAuth, isStaleServiceAccountPointer, loadServiceAccount, loadTokens, resolveBYOK, resolveServiceAccount, saveTokens } from '../auth'
 import { missingRequiredScopes } from '../auth-scopes'
-import { clearAuthentication, formatHostedSync, getHostedAccount, hostedAccountWarnings, noSitesNextStep, parseAuthentication, parseAuthMode, resolveAuthentication, revokeHostedSession, saveAuthentication, siteManagerOf } from '../auth-state'
+import { clearAuthentication, formatHostedSync, getHostedAccount, hostedAccountWarnings, loadAuthentication, noSitesNextStep, parseAuthentication, parseAuthMode, resolveAuthentication, revokeHostedSession, saveAuthentication, siteManagerOf } from '../auth-state'
 import { clearBingCredentials, getBingClient, inspectBingCredentials } from '../bing-auth'
 import { authCommandMeta } from '../command-meta'
 import { loadConfig, saveConfig } from '../config'
@@ -106,54 +106,80 @@ export async function promptAccessMode(): Promise<AccessMode> {
   return answer
 }
 
+async function findReusableHostedSession(normalizedApiRoot: string): Promise<{ state: HostedAuthentication, account: HostedAccount } | null> {
+  const existing = await loadAuthentication().catch(() => null)
+  if (existing?._tag !== 'Hosted' || existing.apiRoot.replace(/\/+$/, '') !== normalizedApiRoot)
+    return null
+  try {
+    return { state: existing, account: await getHostedAccount(existing) }
+  }
+  catch (error: unknown) {
+    if (!refusesHostedCredentials(error))
+      throw error
+    return null
+  }
+}
+
 export async function loginHosted(args: Record<string, unknown>): Promise<{ siteCount: number, email: string }> {
   const runtime = useCliRuntime()
   const env = runtime.environment
   const json = Boolean(args.json)
+  const force = Boolean(args.force)
   const apiKey = String(args['api-key'] ?? env.GSCDUMP_API_KEY ?? '')
   const apiRoot = String(args['api-root'] ?? env.GSCDUMP_API_ROOT ?? 'https://gscdump.com/api')
+  const normalizedApiRoot = apiRoot.replace(/\/+$/, '')
+  const existing = !apiKey && !force ? await findReusableHostedSession(normalizedApiRoot) : null
+  const reused = existing !== null
   let state: HostedAuthentication
-  if (!apiKey) {
-    if (apiRoot.replace(/\/+$/, '') !== 'https://gscdump.com/api')
-      throw new Error('Browser login uses gscdump.com. Supply --api-key for a custom API root.')
-    const sessionId = await loginWithHostedSession({
-      request: fetch,
-      now: Date.now,
-      wait: waitForPoll,
-      userAgent: cliSessionUserAgent(),
-      authorize: async (url, expiresInSeconds) => {
-        const prompt = `Open this URL to link the CLI to gscdump.com:\n${url}\nApprove within ${Math.round(expiresInSeconds / 60)} minutes. Waiting for browser approval...`
-        if (json)
-          console.error(prompt)
-        else
-          logger.info(prompt)
-        if (args.browser !== false)
-          await open(url).catch((error: Error) => logger.warn(`Browser could not open: ${error.message}. Open the URL above.`))
-      },
-    })
-    const parsed = parseAuthentication({ _tag: 'Hosted', apiRoot, sessionId })
-    if (parsed._tag !== 'Hosted')
-      throw new Error('Hosted login did not return a CLI session.')
-    state = parsed
+  let account: HostedAccount
+  if (existing) {
+    state = existing.state
+    account = existing.account
   }
   else {
-    const parsed = parseAuthentication({
-      _tag: 'Hosted',
-      apiKey,
-      apiRoot,
-    })
-    if (parsed._tag !== 'Hosted')
-      throw new Error('Hosted login needs a gscdump user API key.')
-    state = parsed
+    if (!apiKey) {
+      if (normalizedApiRoot !== 'https://gscdump.com/api')
+        throw new Error('Browser login uses gscdump.com. Supply --api-key for a custom API root.')
+      const sessionId = await loginWithHostedSession({
+        request: fetch,
+        now: Date.now,
+        wait: waitForPoll,
+        userAgent: cliSessionUserAgent(),
+        authorize: async (url, expiresInSeconds) => {
+          const prompt = `Open this URL to link the CLI to gscdump.com:\n${url}\nApprove within ${Math.round(expiresInSeconds / 60)} minutes. Waiting for browser approval...`
+          if (json)
+            console.error(prompt)
+          else
+            logger.info(prompt)
+          if (args.browser !== false)
+            await open(url).catch((error: Error) => logger.warn(`Browser could not open: ${error.message}. Open the URL above.`))
+        },
+      })
+      const parsed = parseAuthentication({ _tag: 'Hosted', apiRoot, sessionId })
+      if (parsed._tag !== 'Hosted')
+        throw new Error('Hosted login did not return a CLI session.')
+      state = parsed
+    }
+    else {
+      const parsed = parseAuthentication({
+        _tag: 'Hosted',
+        apiKey,
+        apiRoot,
+      })
+      if (parsed._tag !== 'Hosted')
+        throw new Error('Hosted login needs a gscdump user API key.')
+      state = parsed
+    }
+    account = await getHostedAccount(state)
+    await saveAuthentication(state)
   }
-  const account = await getHostedAccount(state)
-  await saveAuthentication(state)
   const manager = siteManagerOf(state, account.issuer)
   const nextStep = loginNextStep(state, account.sites.length, account.issuer)
   const warnings = hostedAccountWarnings(account, manager)
   if (json) {
     console.log(JSON.stringify({
       authenticated: true,
+      ...(reused ? { reused: true } : {}),
       mode: 'hosted',
       account: account.user.email,
       apiRoot: state.apiRoot,
@@ -169,12 +195,15 @@ export async function loginHosted(args: Record<string, unknown>): Promise<{ site
     }, null, 2))
   }
   else {
-    logger.success(`Hosted mode saved for ${account.user.email}`)
+    if (reused)
+      logger.success(`Already signed in as ${account.user.email} (Hosted mode). Pass --force to re-authenticate.`)
+    else
+      logger.success(`Hosted mode saved for ${account.user.email}`)
     for (const warning of warnings)
       logger.warn(warning)
     logger.info(HOSTED_MODE_NOTE)
     logger.info(nextStep)
-    if (account.sites.length === 0 && siteManagerOf(state, account.issuer)._tag === 'gscdump')
+    if (account.sites.length === 0 && manager._tag === 'gscdump')
       logger.info('Or connect a Site from the terminal: `gscdump sites available` then `gscdump sites connect <property>`.')
   }
   return { siteCount: account.sites.length, email: account.user.email }
@@ -482,7 +511,7 @@ const loginCommand = defineCommand({
     'mode': MODE_ARG,
     'api-key': { type: 'string', description: 'gscdump user API key for Hosted mode; defaults to GSCDUMP_API_KEY' },
     'api-root': { type: 'string', description: 'Hosted API root; defaults to GSCDUMP_API_ROOT or https://gscdump.com/api' },
-    'force': { type: 'boolean', alias: 'f', default: false, description: 'Re-run OAuth even if tokens already exist' },
+    'force': { type: 'boolean', alias: 'f', default: false, description: 'Re-authenticate even if saved credentials are still valid' },
     'browser': { type: 'boolean', default: true, description: 'Open the authorization URL automatically. Pass --no-browser to open it yourself.' },
     'service-account': { type: 'string', description: 'Path to a service-account JSON key (skips OAuth)' },
   },
