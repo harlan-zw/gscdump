@@ -3,9 +3,13 @@ import type { IcebergConnection } from '../src/catalog'
 import type { CatalogCache } from '../src/catalog-cache'
 import { ByteWriter } from 'hyparquet-writer'
 import { icebergManifests } from 'icebird'
+import { avroMetadata } from 'icebird/src/avro/avro.metadata.js'
+import { avroRead } from 'icebird/src/avro/avro.read.js'
+import { avroWrite } from 'icebird/src/avro/avro.write.js'
 import { stringifyIcebergJson } from 'icebird/src/json.js'
 import { applyUpdates, checkRequirements } from 'icebird/src/write/commit.js'
-import { loadPriorManifests } from 'icebird/src/write/snapshot.js'
+import { writeManifestList } from 'icebird/src/write/manifest-list.js'
+import { buildPartitionSummaries, loadPriorManifests } from 'icebird/src/write/snapshot.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bingPagesDataset } from '../src/bing'
 import { icebergAppendRetrying } from '../src/catalog'
@@ -401,5 +405,322 @@ describe('deleteIcebergPartitionValue', () => {
 
     const remaining = await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })
     expect(remaining.flatMap(m => m.entries.map(e => e.data_file.partition.site_id))).toEqual([20])
+  })
+
+  it('deletes a partition value when compaction left a pure-delete data manifest in the manifest list', async () => {
+    const f = await createPartitionedFixture()
+    await f.appendBingPage(10, '2026-11-01', '/old-10', 'old-10')
+    await f.appendBingPage(20, '2026-11-01', '/old-20', 'old-20')
+
+    // Build a real v2 data manifest containing only DELETED (status=2) entries,
+    // matching what R2 Data Catalog managed compaction writes for replaced files.
+    const oldManifests = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    const oldEntries = (await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })).flatMap(m => m.entries)
+    const sampleBytes = f.objects.get(oldManifests[0]!.manifest_path)!.getBuffer()
+    const sampleHeader = avroMetadata({ view: new DataView(sampleBytes), offset: 0 })
+    const deletedRecords = oldEntries.map(entry => ({
+      status: 2,
+      snapshot_id: entry.snapshot_id,
+      sequence_number: entry.sequence_number,
+      file_sequence_number: entry.file_sequence_number,
+      data_file: entry.data_file,
+    }))
+    const tombstonePath = `${f.metadata().location}/metadata/compaction-deletes.avro`
+    const tombstoneWriter = f.conn.resolver.writer!(tombstonePath)
+    await avroWrite({
+      writer: tombstoneWriter,
+      schema: sampleHeader.metadata['avro.schema'],
+      records: deletedRecords,
+      metadata: {
+        'format-version': '2',
+        'schema-id': '0',
+        'content': 'data',
+        'schema': JSON.stringify(f.metadata().schemas[0]),
+        'partition-spec': JSON.stringify(f.metadata()['partition-specs'][0]!.fields),
+        'partition-spec-id': '0',
+      },
+    })
+
+    // Append compacted live files and replace the current snapshot manifest list
+    // with the compacted live manifests plus the pure-delete tombstone manifest.
+    await f.appendBingPage(10, '2026-11-02', '/compacted-10', 'compacted-10')
+    await f.appendBingPage(20, '2026-11-02', '/compacted-20', 'compacted-20')
+    const currentPrior = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    const compactedLive = currentPrior.slice(2)
+    const snapshot = f.metadata().snapshots!.at(-1)!
+    const spec = f.metadata()['partition-specs'][0]!
+    const tombstoneManifest = {
+      manifest_path: tombstonePath,
+      manifest_length: BigInt(tombstoneWriter.offset),
+      partition_spec_id: 0,
+      content: 0 as const,
+      sequence_number: BigInt(snapshot['sequence-number']),
+      min_sequence_number: 1n,
+      added_snapshot_id: BigInt(snapshot['snapshot-id']),
+      added_files_count: 0,
+      existing_files_count: 0,
+      deleted_files_count: deletedRecords.length,
+      added_rows_count: 0n,
+      existing_rows_count: 0n,
+      deleted_rows_count: BigInt(deletedRecords.length),
+      partitions: buildPartitionSummaries(deletedRecords.map(r => r.data_file.partition), f.metadata().schemas[0]!, spec),
+    }
+    const priorListPath = snapshot['manifest-list']!
+    await writeManifestList({
+      writer: f.conn.resolver.writer!(priorListPath),
+      snapshotId: BigInt(snapshot['snapshot-id']),
+      sequenceNumber: BigInt(snapshot['sequence-number']),
+      manifests: [...compactedLive, tombstoneManifest],
+      formatVersion: 2,
+    })
+
+    const readsBefore = f.read.length
+    const result = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' })
+    expect(result).toMatchObject({
+      _tag: 'Deleted',
+      removedFiles: 1,
+      removedRows: 1n,
+      rewrittenManifests: 0,
+      droppedManifests: 2,
+      moreRemaining: false,
+    })
+
+    // The pure-delete tombstone manifest was never read over storage.
+    expect(f.read.slice(readsBefore)).not.toContain(tombstonePath)
+
+    // The new head manifest list drops the dead tombstone manifest and retains only site 20.
+    const nextManifests = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    expect(nextManifests).toHaveLength(1)
+    expect(nextManifests[0]!.manifest_path).toBe(compactedLive[1]!.manifest_path)
+
+    const headSummary = f.metadata().snapshots!.at(-1)!.summary
+    expect(headSummary['total-data-files']).toBe('1')
+    expect(headSummary['total-records']).toBe('1')
+    expect(headSummary['deleted-data-files']).toBe('1')
+    expect(headSummary['deleted-records']).toBe('1')
+    expect(headSummary['total-delete-files']).toBe('0')
+
+    // Deleting a site that only exists in a pure-delete tombstone manifest is a no-op.
+    const noLiveFixture = await createPartitionedFixture()
+    await noLiveFixture.appendBingPage(10, '2026-11-01', '/gone-10', 'gone-10')
+    const nlPrior = await loadPriorManifests(noLiveFixture.metadata(), noLiveFixture.conn.resolver)
+    const nlSnap = noLiveFixture.metadata().snapshots!.at(-1)!
+    await writeManifestList({
+      writer: noLiveFixture.conn.resolver.writer!(nlSnap['manifest-list']!),
+      snapshotId: BigInt(nlSnap['snapshot-id']),
+      sequenceNumber: BigInt(nlSnap['sequence-number']),
+      manifests: [{
+        ...nlPrior[0]!,
+        added_files_count: 0,
+        existing_files_count: 0,
+        deleted_files_count: 1,
+        added_rows_count: 0n,
+        existing_rows_count: 0n,
+        deleted_rows_count: 1n,
+      }],
+      formatVersion: 2,
+    })
+    const nlReadsBefore = noLiveFixture.read.length
+    const nlCommitsBefore = noLiveFixture.commits()
+    expect(await deleteIcebergPartitionValue(noLiveFixture.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' })).toEqual({ _tag: 'Unchanged' })
+    expect(noLiveFixture.read.slice(nlReadsBefore)).toHaveLength(1) // manifest list only
+    expect(noLiveFixture.commits()).toBe(nlCommitsBefore)
+  })
+
+  it('skips status=2 entries inside mixed data manifests without resurrecting or double-counting them', async () => {
+    const f = await createPartitionedFixture()
+    await f.appendBingPage(10, '2026-11-01', '/live-10', 'live-10')
+    await f.appendBingPage(20, '2026-11-01', '/live-20', 'live-20')
+    await f.appendBingPage(10, '2026-11-02', '/dead-10', 'dead-10')
+    await f.appendBingPage(30, '2026-11-02', '/dead-30', 'dead-30')
+    expect((await mergeIcebergManifests(f.conn, 'pages'))._tag).toBe('Merged')
+
+    const prior = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    expect(prior).toHaveLength(1)
+    const manifestPath = prior[0]!.manifest_path
+    const bytes = f.objects.get(manifestPath)!.getBuffer()
+    const reader = { view: new DataView(bytes), offset: 0 }
+    const decoded = avroMetadata(reader)
+    const records = avroRead({ reader, ...decoded })
+    const site20Before = records.find(r => r.data_file.partition.site_id === 20)!
+
+    // Mark the second site_id=10 entry and the site_id=30 entry as DELETED (status=2).
+    const mixedRecords = records.map((record, index) => (index >= 2 ? { ...record, status: 2 } : record))
+    const writer = f.conn.resolver.writer!(manifestPath)
+    await avroWrite({ writer, schema: decoded.metadata['avro.schema'], records: mixedRecords, metadata: {
+      'format-version': '2',
+      'schema-id': '0',
+      'content': 'data',
+      'schema': JSON.stringify(f.metadata().schemas[0]),
+      'partition-spec': JSON.stringify(f.metadata()['partition-specs'][0]!.fields),
+      'partition-spec-id': '0',
+    } })
+    prior[0]!.manifest_length = BigInt(writer.offset)
+    prior[0]!.added_files_count = 0
+    prior[0]!.existing_files_count = 2
+    prior[0]!.deleted_files_count = 2
+    prior[0]!.added_rows_count = 0n
+    prior[0]!.existing_rows_count = 2n
+    prior[0]!.deleted_rows_count = 2n
+
+    const snapshot = f.metadata().snapshots!.at(-1)!
+    await writeManifestList({
+      writer: f.conn.resolver.writer!(snapshot['manifest-list']!),
+      snapshotId: BigInt(snapshot['snapshot-id']),
+      sequenceNumber: BigInt(snapshot['sequence-number']),
+      manifests: prior,
+      formatVersion: 2,
+    })
+
+    const result = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' })
+    expect(result).toMatchObject({
+      _tag: 'Deleted',
+      removedFiles: 1,
+      removedRows: 1n,
+      rewrittenManifests: 1,
+      droppedManifests: 1,
+      moreRemaining: false,
+    })
+
+    // Only the live site_id=20 entry survives with its original sequence/snapshot provenance.
+    const after = await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })
+    expect(after).toHaveLength(1)
+    expect(after[0]!.entries).toHaveLength(1)
+    expect(after[0]!.entries[0]!.data_file.partition.site_id).toBe(20)
+    expect(after[0]!.entries[0]!.snapshot_id).toBe(site20Before.snapshot_id)
+    expect(after[0]!.entries[0]!.sequence_number).toBe(site20Before.sequence_number)
+    expect(after[0]!.entries[0]!.file_sequence_number).toBe(site20Before.file_sequence_number)
+  })
+
+  it('tightens bounds on a non-matching mixed manifest with deleted entries instead of stalling bounded passes', async () => {
+    const f = await createPartitionedFixture()
+    // Build two merged spanning manifests in one fixture: [5, 20] and [8, 10, 12].
+    await f.appendBingPage(5, '2026-10-01', '/m1-5', 'm1-5')
+    await f.appendBingPage(20, '2026-10-01', '/m1-20', 'm1-20')
+    expect((await mergeIcebergManifests(f.conn, 'pages'))._tag).toBe('Merged')
+    const m1Manifest = (await loadPriorManifests(f.metadata(), f.conn.resolver))[0]!
+
+    await f.appendBingPage(8, '2026-10-02', '/m2-8', 'm2-8')
+    await f.appendBingPage(10, '2026-10-02', '/m2-10', 'm2-10')
+    await f.appendBingPage(12, '2026-10-02', '/m2-12', 'm2-12')
+    const beforeM2Merge = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    const listBeforeM2Merge = f.metadata().snapshots!.at(-1)!['manifest-list']!
+    // Reorder so m2's 3 manifests come first, then merge only those 3 via maxInputBytes.
+    const m2Only = beforeM2Merge.slice(1)
+    const snapBeforeMerge = f.metadata().snapshots!.at(-1)!
+    await writeManifestList({
+      writer: f.conn.resolver.writer!(listBeforeM2Merge),
+      snapshotId: BigInt(snapBeforeMerge['snapshot-id']),
+      sequenceNumber: BigInt(snapBeforeMerge['sequence-number']),
+      manifests: [...m2Only, m1Manifest],
+      formatVersion: 2,
+    })
+    const m2Budget = f.objects.get(listBeforeM2Merge)!.offset + m2Only.reduce((sum, m) => sum + Number(m.manifest_length), 0)
+    expect((await mergeIcebergManifests(f.conn, 'pages', { maxInputBytes: m2Budget }))._tag).toBe('Merged')
+
+    const twoManifests = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    expect(twoManifests).toHaveLength(2)
+    const m1 = twoManifests.find(m => m.manifest_path === m1Manifest.manifest_path)!
+    const m2 = twoManifests.find(m => m.manifest_path !== m1Manifest.manifest_path)!
+
+    // Rewrite m1 so site_id=20 is DELETED (status=2), leaving live site_id=5 with spanning bounds [5, 20].
+    const m1Bytes = f.objects.get(m1.manifest_path)!.getBuffer()
+    const m1Reader = { view: new DataView(m1Bytes), offset: 0 }
+    const m1Decoded = avroMetadata(m1Reader)
+    const m1Records = avroRead({ reader: m1Reader, ...m1Decoded })
+    const m1Mixed = m1Records.map(r => (r.data_file.partition.site_id === 20 ? { ...r, status: 2 } : r))
+    const m1Writer = f.conn.resolver.writer!(m1.manifest_path)
+    await avroWrite({ writer: m1Writer, schema: m1Decoded.metadata['avro.schema'], records: m1Mixed, metadata: {
+      'format-version': '2',
+      'schema-id': '0',
+      'content': 'data',
+      'schema': JSON.stringify(f.metadata().schemas[0]),
+      'partition-spec': JSON.stringify(f.metadata()['partition-specs'][0]!.fields),
+      'partition-spec-id': '0',
+    } })
+    const m1Updated = {
+      ...m1,
+      manifest_length: BigInt(m1Writer.offset),
+      existing_files_count: 1,
+      deleted_files_count: 1,
+      existing_rows_count: 1n,
+      deleted_rows_count: 1n,
+    }
+    const snap = f.metadata().snapshots!.at(-1)!
+    await writeManifestList({
+      writer: f.conn.resolver.writer!(snap['manifest-list']!),
+      snapshotId: BigInt(snap['snapshot-id']),
+      sequenceNumber: BigInt(snap['sequence-number']),
+      manifests: [m1Updated, m2],
+      formatVersion: 2,
+    })
+
+    // With maxEntries=3, pass 1 selects only m1 (1 live entry) because m1 + m2 = 4 > 3.
+    // Rewriting m1 drops its status=2 entry so its bounds tighten to [5, 5], allowing pass 2 to reach m2.
+    const pass1 = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxEntries: 3 })
+    expect(pass1).toMatchObject({ _tag: 'Deleted', removedFiles: 0, rewrittenManifests: 1, droppedManifests: 1, moreRemaining: true })
+
+    const pass2 = await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' }, { maxEntries: 3 })
+    expect(pass2).toMatchObject({ _tag: 'Deleted', removedFiles: 1, removedRows: 1n, moreRemaining: false })
+
+    const remaining = await icebergManifests({ metadata: f.metadata(), resolver: f.conn.resolver })
+    expect(remaining.flatMap(m => m.entries.map(e => e.data_file.partition.site_id)).sort((a, b) => Number(a) - Number(b))).toEqual([5, 8, 12])
+  })
+
+  it('refuses delete manifests (content=1) and delete file entries (data_file.content!=0) without mutating the table', async () => {
+    const f = await createPartitionedFixture()
+    await f.appendBingPage(10, '2026-12-01', '/a', 's10-1')
+    const prior = await loadPriorManifests(f.metadata(), f.conn.resolver)
+    const snapshot = f.metadata().snapshots!.at(-1)!
+
+    // Case 1: delete manifest (content = 1) in manifest list.
+    await writeManifestList({
+      writer: f.conn.resolver.writer!(snapshot['manifest-list']!),
+      snapshotId: BigInt(snapshot['snapshot-id']),
+      sequenceNumber: BigInt(snapshot['sequence-number']),
+      manifests: [prior[0]!, { ...prior[0]!, manifest_path: `${f.metadata().location}/metadata/pos-deletes.avro`, content: 1 }],
+      formatVersion: 2,
+    })
+    const commitsBefore = f.commits()
+    const writesBefore = f.written.length
+    expect(await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' })).toEqual({
+      _tag: 'Err',
+      reason: 'unsupported-deletes',
+    })
+    expect(f.commits()).toBe(commitsBefore)
+    expect(f.written).toHaveLength(writesBefore)
+
+    // Case 2: data manifest (content = 0) unexpectedly carrying a delete file entry (data_file.content = 1).
+    const manifestPath = prior[0]!.manifest_path
+    const bytes = f.objects.get(manifestPath)!.getBuffer()
+    const reader = { view: new DataView(bytes), offset: 0 }
+    const decoded = avroMetadata(reader)
+    const records = avroRead({ reader, ...decoded })
+    records[0]!.data_file.content = 1
+    const writer = f.conn.resolver.writer!(manifestPath)
+    await avroWrite({ writer, schema: decoded.metadata['avro.schema'], records, metadata: {
+      'format-version': '2',
+      'schema-id': '0',
+      'content': 'data',
+      'schema': JSON.stringify(f.metadata().schemas[0]),
+      'partition-spec': JSON.stringify(f.metadata()['partition-specs'][0]!.fields),
+      'partition-spec-id': '0',
+    } })
+    prior[0]!.manifest_length = BigInt(writer.offset)
+    await writeManifestList({
+      writer: f.conn.resolver.writer!(snapshot['manifest-list']!),
+      snapshotId: BigInt(snapshot['snapshot-id']),
+      sequenceNumber: BigInt(snapshot['sequence-number']),
+      manifests: prior,
+      formatVersion: 2,
+    })
+    const commitsBefore2 = f.commits()
+    const writesBefore2 = f.written.length
+    expect(await deleteIcebergPartitionValue(f.conn, 'pages', { field: 'site_id', value: 10, encoding: 'int32' })).toEqual({
+      _tag: 'Err',
+      reason: 'unsupported-deletes',
+    })
+    expect(f.commits()).toBe(commitsBefore2)
+    expect(f.written).toHaveLength(writesBefore2)
   })
 })

@@ -318,7 +318,9 @@ export async function deleteIcebergPartitionValue(
   })
   if (!prior)
     return { _tag: 'Err', reason: 'metadata-limit' }
-  if (prior.some(manifest => manifest.content !== 0 || manifest.deleted_files_count > 0))
+  // Refuse delete manifests (content=1); data manifests (content=0) may carry
+  // status=2 tombstones left behind by compaction or earlier deletes.
+  if (prior.some(manifest => manifest.content !== 0))
     return { _tag: 'Err', reason: 'unsupported-deletes' }
   if (prior.length === 0)
     return { _tag: 'Unchanged' }
@@ -331,6 +333,7 @@ export async function deleteIcebergPartitionValue(
   }
 
   const seenPaths = new Set<string>()
+  const emptyLiveManifestPaths = new Set<string>()
   const exactCandidates: Manifest[] = []
   const spanningCandidates: Manifest[] = []
   for (const manifest of prior) {
@@ -338,6 +341,20 @@ export async function deleteIcebergPartitionValue(
     if (!Number.isSafeInteger(bytes) || bytes <= 0 || seenPaths.has(manifest.manifest_path))
       return { _tag: 'Err', reason: 'invalid-inventory' }
     seenPaths.add(manifest.manifest_path)
+
+    const addedFiles = manifest.added_files_count ?? 0
+    const existingFiles = manifest.existing_files_count ?? 0
+    const deletedFiles = manifest.deleted_files_count ?? 0
+    if (!Number.isSafeInteger(addedFiles) || addedFiles < 0
+      || !Number.isSafeInteger(existingFiles) || existingFiles < 0
+      || !Number.isSafeInteger(deletedFiles) || deletedFiles < 0) {
+      return { _tag: 'Err', reason: 'invalid-inventory' }
+    }
+
+    if (manifest.added_files_count != null && manifest.existing_files_count != null && addedFiles === 0 && existingFiles === 0) {
+      emptyLiveManifestPaths.add(manifest.manifest_path)
+      continue
+    }
 
     const specId = manifest.partition_spec_id ?? 0
     const specInfo = specInfoById.get(specId)
@@ -394,7 +411,7 @@ export async function deleteIcebergPartitionValue(
 
   const skipPriorManifestPaths = new Set<string>()
   const retainedBySpec = new Map<number, RetainedBuckets>()
-  const spanningNonMatching: Array<{ url: string, below: ManifestEntry[], above: ManifestEntry[], nullish: ManifestEntry[] }> = []
+  const reducibleNonMatching: Array<{ url: string, below: ManifestEntry[], above: ManifestEntry[], nullish: ManifestEntry[] }> = []
   const seenFilePaths = new Set<string>()
   let scannedEntries = 0
   let removedFiles = 0
@@ -426,10 +443,17 @@ export async function deleteIcebergPartitionValue(
     let manifestRemovedFiles = 0
     let manifestRemovedRows = 0n
     let manifestRemovedBytes = 0n
+    let manifestHadDeletedEntries = false
 
     for (const entry of manifest.entries) {
-      if (entry.status === 2 || entry.data_file.content !== 0)
+      if (entry.data_file.content !== 0)
         return { _tag: 'Err', reason: 'unsupported-deletes' }
+      if (entry.status === 2) {
+        manifestHadDeletedEntries = true
+        continue
+      }
+      if (entry.status !== 0 && entry.status !== 1)
+        return { _tag: 'Err', reason: 'invalid-inventory' }
       if (Object.entries(entry.data_file).some(([field, value]) => value != null && !PRESERVED_DATA_FIELDS.has(field)))
         return { _tag: 'Err', reason: 'invalid-inventory' }
       const specId = entry.partition_spec_id
@@ -470,8 +494,8 @@ export async function deleteIcebergPartitionValue(
       removedFilesSize += manifestRemovedBytes
       addRetainedEntries({ below: keptBelow, above: keptAbove, nullish: keptNullish })
     }
-    else if (keptBelow.length > 0 && keptAbove.length > 0) {
-      spanningNonMatching.push({ url: manifest.url, below: keptBelow, above: keptAbove, nullish: keptNullish })
+    else if ((keptBelow.length > 0 && keptAbove.length > 0) || (manifestHadDeletedEntries && keptNullish.length === 0)) {
+      reducibleNonMatching.push({ url: manifest.url, below: keptBelow, above: keptAbove, nullish: keptNullish })
     }
   }
 
@@ -479,15 +503,16 @@ export async function deleteIcebergPartitionValue(
   if (removedFiles === 0) {
     if (!moreRemaining)
       return { _tag: 'Unchanged' }
-    if (spanningNonMatching.length === 0)
+    if (reducibleNonMatching.length === 0)
       return { _tag: 'Err', reason: 'metadata-limit' }
-    // Split non-matching spanning manifests into disjoint <match and >match
-    // manifests so subsequent bounded passes skip them and reach later candidates.
-    for (const spanning of spanningNonMatching) {
-      skipPriorManifestPaths.add(spanning.url)
-      addRetainedEntries(spanning)
+    // Split spanning or stale-bound manifests so subsequent bounded passes skip them.
+    for (const candidate of reducibleNonMatching) {
+      skipPriorManifestPaths.add(candidate.url)
+      addRetainedEntries(candidate)
     }
   }
+  for (const path of emptyLiveManifestPaths)
+    skipPriorManifestPaths.add(path)
 
   const planned: { bytes: Uint8Array<ArrayBuffer>, entries: ManifestEntry[], specId: number }[] = []
   let outputBytes = 0
