@@ -798,4 +798,127 @@ describe('sitemap site generation authority', () => {
     expect(first.value?.generationId).toBe('site-0')
     expect(eventReads.length).toBeLessThanOrEqual(8)
   })
+
+  it('narrows manifest listing to the date window and falls back to linked reads when listing fails', async () => {
+    const base = makeDataSource()
+    const dayMs = 86_400_000
+    const firstObservedAt = Date.UTC(2023, 0, 1)
+    let previous: { generationId: string, observedAt: number, manifestKey: string } | null = null
+    let currentManifest: Record<string, unknown> | null = null
+
+    for (let index = 0; index < 1_205; index++) {
+      const observedAt = firstObservedAt + index * dayMs
+      const current = generation(`site-${index}`, observedAt)
+      const manifestKey = sitemapSiteGenerationManifestKey(ctx, current)
+      currentManifest = {
+        version: 1,
+        generationId: current.id,
+        observedAt,
+        publishedAt: observedAt,
+        completeness: { _tag: 'complete' },
+        membershipHistoryAvailableFrom: firstObservedAt,
+        legacyImport: { _tag: 'none' },
+        previousGenerationId: previous?.generationId ?? null,
+        previousManifestKey: previous?.manifestKey ?? null,
+        eventKeys: [],
+        feeds: {},
+      }
+      base.objects.set(manifestKey, new TextEncoder().encode(JSON.stringify(currentManifest)))
+      previous = { generationId: current.id, observedAt, manifestKey }
+    }
+    base.objects.set(
+      sitemapSiteManifestKey(ctx),
+      new TextEncoder().encode(JSON.stringify(currentManifest)),
+    )
+
+    const listPrefixes: string[] = []
+    let listedKeysTotal = 0
+    const tracked: DataSource = {
+      ...base.dataSource,
+      async list(prefix) {
+        listPrefixes.push(prefix)
+        const keys = await base.dataSource.list(prefix)
+        listedKeysTotal += keys.length
+        return keys
+      },
+    }
+    const from = new Date(previous!.observedAt - 7 * dayMs).toISOString().slice(0, 10)
+    const trackedStore = createSitemapStore({ dataSource: tracked, withMutation: runMutation })
+    await expect(Array.fromAsync(trackedStore.loadEvents(ctx, { from }))).resolves.toEqual([])
+    expect(listPrefixes.length).toBeGreaterThan(0)
+    expect(listPrefixes.every(prefix => !prefix.endsWith('/site-manifests/'))).toBe(true)
+    expect(listedKeysTotal).toBeLessThan(100)
+
+    const failingListStore = createSitemapStore({
+      dataSource: {
+        ...base.dataSource,
+        list() {
+          return Promise.reject(new Error('list unavailable'))
+        },
+      },
+      withMutation: runMutation,
+    })
+    await expect(Array.fromAsync(failingListStore.loadEvents(ctx, { from }))).resolves.toEqual([])
+  })
+
+  it('caps total concurrent manifest reads at 8 even when an unlinked manifest read stalls', async () => {
+    const base = makeDataSource()
+    const writer = createSitemapStore({ dataSource: base.dataSource, withMutation: runMutation })
+    const dayMs = 86_400_000
+    const firstObservedAt = Date.UTC(2026, 0, 1)
+    const generationCount = 16
+
+    for (let i = 0; i < generationCount; i++) {
+      const gen = generation(`site-${i}`, firstObservedAt + i * dayMs)
+      await writer.stageSitemapGenerationFeed(ctx, gen, feed, [{ loc: `https://example.com/p-${i}` }])
+      await writer.finalizeSitemapGeneration(ctx, gen, {
+        _tag: 'complete',
+        expectedFeedpaths: [feed],
+      })
+    }
+
+    // Plant an unlinked manifest right below the latest generation whose read stalls.
+    const orphanObservedAt = firstObservedAt + (generationCount - 1) * dayMs - 1_000
+    const orphanKey = sitemapSiteGenerationManifestKey(ctx, generation('orphan-crashed', orphanObservedAt))
+    base.objects.set(orphanKey, new TextEncoder().encode(JSON.stringify({ version: 1 })))
+
+    let releaseOrphan!: () => void
+    const orphanGate = new Promise<void>((resolve) => {
+      releaseOrphan = resolve
+    })
+
+    let manifestInFlight = 0
+    let maxManifestInFlight = 0
+    const stalledDataSource: DataSource = {
+      ...base.dataSource,
+      async read(key, range, signal) {
+        const isManifest = key.includes('/site-manifests/')
+        if (isManifest) {
+          manifestInFlight++
+          maxManifestInFlight = Math.max(maxManifestInFlight, manifestInFlight)
+        }
+        try {
+          if (key === orphanKey)
+            await orphanGate
+          else if (isManifest)
+            await new Promise(resolve => setTimeout(resolve, 10))
+          return await base.dataSource.read(key, range, signal)
+        }
+        finally {
+          if (isManifest)
+            manifestInFlight--
+        }
+      },
+    }
+
+    const reader = createSitemapStore({ dataSource: stalledDataSource, withMutation: runMutation })
+    const eventsPromise = Array.fromAsync(reader.loadEvents(ctx))
+    // Keep the orphan stalled while multiple linked waves execute.
+    await new Promise(resolve => setTimeout(resolve, 120))
+    releaseOrphan()
+    const events = await eventsPromise
+
+    expect(events.length).toBeGreaterThan(0)
+    expect(maxManifestInFlight).toBeLessThanOrEqual(8)
+  })
 })

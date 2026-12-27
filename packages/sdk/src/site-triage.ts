@@ -126,6 +126,25 @@ const REJECT_MIN = 50
 const SEVERE_INDEXED_SHARE = 0.2
 const SEVERE_ELIGIBLE_MIN = 20
 const SEVERE_UNINDEXED_MIN = 10
+// Mutually-disjoint coverage-state issue types on current snapshots (matches `indexing/overview.ts`).
+const DISJOINT_COVERAGE_ISSUE_TYPES = [
+  'unknown_to_google',
+  'discovered_not_indexed',
+  'crawled_not_indexed',
+  'not_found',
+  'soft_404',
+  'server_error',
+  'access_denied',
+  'access_forbidden',
+  'blocked_4xx',
+  'redirect_error',
+  'alternate_canonical',
+  'duplicate_no_canonical',
+  'duplicate_google_canonical',
+  'page_removed',
+  'redirect',
+  'sitemap_redirect',
+] as const
 
 /**
  * Compare three complete recent weeks with the median of four prior weeks.
@@ -362,12 +381,28 @@ export function classifyHealthStage(input: SiteTriageInput): HealthVerdict {
   // Fallback for severely low indexed share when `indexed` is reported without
   // full per-reason breakdown (or on smaller Sites below REJECT_MIN). Excludes
   // intentional exclusions so deliberate noindex/redirects never false-positive.
+  // Legacy snapshots counted sitemap redirects inside both `redirect` and
+  // `sitemap_redirect`; reconcile that overlap so only non-sitemap redirects
+  // reduce the eligible count.
   if (totalUrls > 0 && input.indexed != null && Number.isFinite(input.indexed)) {
+    const rawIndexed = Math.max(0, Math.min(totalUrls, input.indexed))
+    const totalNotIndexed = Math.max(0, totalUrls - rawIndexed)
+    const redirect = countSearchConsoleIssues(issues, 'redirect')
+    const sitemapRedirect = countSearchConsoleIssues(issues, 'sitemap_redirect')
+    const disjointCoverageSum = countSearchConsoleIssues(issues, ...DISJOINT_COVERAGE_ISSUE_TYPES)
+    const redirectOverlap = redirect > 0
+      && sitemapRedirect > 0
+      && disjointCoverageSum > totalNotIndexed
+      && redirect >= sitemapRedirect
+      ? sitemapRedirect
+      : 0
+    const nonSitemapRedirects = Math.max(0, redirect - redirectOverlap)
     const intentionalExcluded = noindex
       + intentionalDead
-      + countSearchConsoleIssues(issues, 'redirect', 'alternate_canonical', 'page_removed')
+      + nonSitemapRedirects
+      + countSearchConsoleIssues(issues, 'alternate_canonical', 'page_removed')
     const eligibleUrls = Math.max(0, totalUrls - intentionalExcluded)
-    const indexed = Math.max(0, Math.min(eligibleUrls, input.indexed))
+    const indexed = Math.min(eligibleUrls, rawIndexed)
     const unindexed = Math.max(0, eligibleUrls - indexed)
     const indexedShare = eligibleUrls > 0 ? indexed / eligibleUrls : 1
     if (eligibleUrls >= SEVERE_ELIGIBLE_MIN && unindexed >= SEVERE_UNINDEXED_MIN && indexedShare < SEVERE_INDEXED_SHARE) {

@@ -27,6 +27,44 @@ function settleFetch<T>(promise: Promise<T>): Promise<FetchOutcome<T>> {
   )
 }
 
+function createConcurrencyLimiter(limit: number): <T>(fn: () => Promise<T>) => Promise<T> {
+  let active = 0
+  const queue: Array<() => void> = []
+
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active >= limit)
+      await new Promise<void>(resolve => queue.push(resolve))
+    active++
+    try {
+      return await fn()
+    }
+    finally {
+      active--
+      queue.shift()?.()
+    }
+  }
+}
+
+function manifestListPrefixes(basePrefix: string, fromStartMs: number, maxObservedAt: number): string[] {
+  if (!Number.isFinite(fromStartMs) || fromStartMs <= 0 || maxObservedAt < fromStartMs)
+    return [basePrefix]
+  const min = Math.floor(fromStartMs)
+  const max = Math.floor(maxObservedAt)
+  for (let trailingDigits = 8; trailingDigits <= 12; trailingDigits++) {
+    const step = 10 ** trailingDigits
+    const firstBucket = Math.floor(min / step)
+    const lastBucket = Math.floor(max / step)
+    if (lastBucket - firstBucket + 1 <= 2) {
+      const prefixWidth = 13 - trailingDigits
+      const prefixes: string[] = []
+      for (let bucket = firstBucket; bucket <= lastBucket; bucket++)
+        prefixes.push(`${basePrefix}${String(bucket).padStart(prefixWidth, '0')}`)
+      return prefixes
+    }
+  }
+  return [basePrefix]
+}
+
 function parseManifestObservedAt(key: string, prefix: string): number | null {
   if (!key.startsWith(prefix))
     return null
@@ -103,6 +141,7 @@ export function createSitemapReadStore(opts: CreateSitemapReadStoreOptions): Sit
       // Wave-prefetch candidate generation manifests in bounded concurrent
       // batches while still walking and verifying the exact previousManifestKey
       // ancestry chain.
+      const limitManifestRead = createConcurrencyLimiter(SITEMAP_LOAD_CONCURRENCY)
       const manifestCache = new Map<string, Promise<FetchOutcome<SitemapSiteGenerationManifest | undefined>>>()
       let candidateKeys: string[] = []
       let candidateIndexByKey = new Map<string, number>()
@@ -114,30 +153,46 @@ export function createSitemapReadStore(opts: CreateSitemapReadStoreOptions): Sit
           observedAt: current.observedAt,
         })
         const fromStartMs = dateRange?.from ? Date.parse(`${dateRange.from}T00:00:00.000Z`) : Number.NaN
-        const listed = await ds.list(prefix)
-        const candidates: Array<{ key: string, ts: number }> = []
-        for (const key of listed) {
-          if (key === currentKey)
-            continue
-          const ts = parseManifestObservedAt(key, prefix)
-          if (ts === null || ts > current.observedAt)
-            continue
-          if (Number.isFinite(fromStartMs) && ts < fromStartMs)
-            continue
-          candidates.push({ key, ts })
+        const prefixes = manifestListPrefixes(prefix, fromStartMs, current.observedAt)
+        try {
+          const pages = await Promise.all(prefixes.map(itemPrefix => ds.list(itemPrefix)))
+          const uniqueKeys = new Set<string>()
+          const candidates: Array<{ key: string, ts: number }> = []
+          for (const page of pages) {
+            for (const key of page) {
+              if (key === currentKey || uniqueKeys.has(key))
+                continue
+              uniqueKeys.add(key)
+              const ts = parseManifestObservedAt(key, prefix)
+              if (ts === null || ts > current.observedAt)
+                continue
+              if (Number.isFinite(fromStartMs) && ts < fromStartMs)
+                continue
+              candidates.push({ key, ts })
+            }
+          }
+          candidates.sort((left, right) => right.ts - left.ts || right.key.localeCompare(left.key))
+          candidateKeys = candidates.map(entry => entry.key)
+          candidateIndexByKey = new Map(candidateKeys.map((key, index) => [key, index]))
         }
-        candidates.sort((left, right) => right.ts - left.ts || right.key.localeCompare(left.key))
-        candidateKeys = candidates.map(entry => entry.key)
-        candidateIndexByKey = new Map(candidateKeys.map((key, index) => [key, index]))
+        catch {
+          // Listing is an optimization only; fall back to direct linked reads.
+        }
+      }
+
+      const scheduleManifestRead = (key: string): Promise<FetchOutcome<SitemapSiteGenerationManifest | undefined>> => {
+        const existing = manifestCache.get(key)
+        if (existing)
+          return existing
+        const pending = settleFetch(limitManifestRead(() => readManifest(key)))
+        manifestCache.set(key, pending)
+        return pending
       }
 
       const prefetchManifestWave = (startIndex: number): void => {
         const end = Math.min(candidateKeys.length, startIndex + SITEMAP_LOAD_CONCURRENCY)
-        for (let index = startIndex; index < end; index++) {
-          const key = candidateKeys[index]!
-          if (!manifestCache.has(key))
-            manifestCache.set(key, settleFetch(readManifest(key)))
-        }
+        for (let index = startIndex; index < end; index++)
+          scheduleManifestRead(candidateKeys[index]!)
       }
 
       async function getManifest(key: string): Promise<SitemapSiteGenerationManifest | undefined> {
@@ -149,8 +204,7 @@ export function createSitemapReadStore(opts: CreateSitemapReadStoreOptions): Sit
             pending = manifestCache.get(key)!
           }
           else {
-            pending = settleFetch(readManifest(key))
-            manifestCache.set(key, pending)
+            pending = scheduleManifestRead(key)
           }
         }
         const outcome = await pending

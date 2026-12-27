@@ -337,4 +337,21 @@ describe('classifyHealthStage', () => {
     })
     expect(intentionalNoindex.stage).toBe('healthy')
   })
+
+  it('reconciles legacy overlapping redirect and sitemap_redirect counts so sitemap redirects cannot hide low coverage', () => {
+    const legacyOverlap = classifyHealthStage({
+      totalUrls: 100,
+      indexed: 5,
+      issues: [issue('redirect', 95), issue('sitemap_redirect', 90)],
+    })
+    expect(legacyOverlap.stage).toBe('not_indexed')
+    expect(legacyOverlap.evidence).toContainEqual({ label: 'Indexed URLs', value: '5 of 95' })
+
+    const modernDisjoint = classifyHealthStage({
+      totalUrls: 100,
+      indexed: 10,
+      issues: [issue('redirect', 80), issue('sitemap_redirect', 10)],
+    })
+    expect(modernDisjoint.stage).toBe('healthy')
+  })
 })
