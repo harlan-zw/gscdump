@@ -32,6 +32,8 @@ export interface OpportunityResult {
   impressions: number
   ctr: number
   position: number
+  /** Rank-based expected CTR at the keyword's current position (distinct from Top-3 `potentialClicks`). */
+  expectedCtr: number
   opportunityScore: number
   potentialClicks: number
   factors: OpportunityFactors
@@ -64,9 +66,18 @@ const EXPECTED_CTR_BY_POSITION: Record<number, number> = {
   10: 0.015,
 }
 
-function getExpectedCtr(position: number): number {
-  const roundedPos = Math.round(Math.max(1, Math.min(position, 10)))
-  return EXPECTED_CTR_BY_POSITION[roundedPos] || 0.01
+/** Rank-based expected CTR benchmark for a keyword's current average position. */
+export function getExpectedCtr(position: number): number {
+  if (!Number.isFinite(position))
+    return 0
+  const roundedPos = Math.round(Math.max(1, position))
+  if (roundedPos <= 10)
+    return EXPECTED_CTR_BY_POSITION[roundedPos] ?? 0.015
+  if (roundedPos <= 20)
+    return 0.01
+  if (roundedPos <= 50)
+    return 0.005
+  return 0.002
 }
 
 function calculatePositionScore(position: number): number {
@@ -122,6 +133,7 @@ export function analyzeOpportunity(
     const clicks = num(row.clicks)
     const positionScore = calculatePositionScore(position)
     const impressionScore = calculateImpressionScore(impressions)
+    const expectedCtr = getExpectedCtr(position)
     const ctrGapScore = calculateCtrGapScore(ctr, position)
     const weightedProduct
       = (positionScore ** positionWeight)
@@ -137,6 +149,7 @@ export function analyzeOpportunity(
       impressions,
       ctr,
       position,
+      expectedCtr,
       opportunityScore,
       potentialClicks,
       factors: { positionScore, impressionScore, ctrGapScore },
@@ -185,18 +198,20 @@ export const opportunityAnalyzer = defineAnalyzer<AnalysisParams, Row, Opportuni
           ELSE GREATEST(0.0, 1.0 - ABS(position - 11.0) / 15.0)
         END AS positionScore,
         CASE WHEN impressions <= 0 THEN 0.0 ELSE LEAST(LOG10(impressions) / 5.0, 1.0) END AS impressionScore,
-        CASE CAST(ROUND(GREATEST(LEAST(position, 10.0), 1.0)) AS INTEGER)
-          WHEN 1 THEN 0.30
-          WHEN 2 THEN 0.15
-          WHEN 3 THEN 0.10
-          WHEN 4 THEN 0.07
-          WHEN 5 THEN 0.05
-          WHEN 6 THEN 0.04
-          WHEN 7 THEN 0.03
-          WHEN 8 THEN 0.025
-          WHEN 9 THEN 0.02
-          WHEN 10 THEN 0.015
-          ELSE 0.01
+        CASE
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 1 THEN 0.30
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 2 THEN 0.15
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 3 THEN 0.10
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 4 THEN 0.07
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 5 THEN 0.05
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 6 THEN 0.04
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 7 THEN 0.03
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 8 THEN 0.025
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 9 THEN 0.02
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) = 10 THEN 0.015
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) <= 20 THEN 0.01
+          WHEN CAST(ROUND(GREATEST(position, 1.0)) AS INTEGER) <= 50 THEN 0.005
+          ELSE 0.002
         END AS expectedCtr
       FROM agg
     ),
@@ -207,7 +222,7 @@ export const opportunityAnalyzer = defineAnalyzer<AnalysisParams, Row, Opportuni
       FROM scored
     )
     SELECT
-      keyword, page, clicks, impressions, ctr, position,
+      keyword, page, clicks, impressions, ctr, position, expectedCtr,
       CAST(ROUND(POWER(
         POWER(positionScore, ${w1}) * POWER(impressionScore, ${w2}) * POWER(ctrGapScore, ${w3}),
         1.0 / ${totalW}
@@ -244,6 +259,7 @@ export const opportunityAnalyzer = defineAnalyzer<AnalysisParams, Row, Opportuni
         impressions: num(r.impressions),
         ctr: num(r.ctr),
         position: num(r.position),
+        expectedCtr: r.expectedCtr == null ? getExpectedCtr(num(r.position)) : num(r.expectedCtr),
         opportunityScore: num(r.opportunityScore),
         potentialClicks: num(r.potentialClicks),
         factors: {

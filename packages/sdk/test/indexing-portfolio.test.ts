@@ -168,6 +168,56 @@ describe('getSiteIndexingIssues', () => {
       .toEqual(['crawled-not-indexed'])
     expect(getSiteIndexingIssues(null)).toEqual([])
   })
+
+  it('surfaces unknown_to_google from counted coverage states and portfolio totals', () => {
+    const counts = Object.fromEntries(COVERAGE_STATE_TAGS.map(tag => [tag, 0])) as CoverageStateCounts
+    const res = response({ indexedPercent: 30, trendPercent: 30, indexedCount: 60 })
+    res.trend[0]!.totalUrls = 200
+    res.trend[0]!.issues = { blockedByRobots: 0, noindexDetected: 0, soft404: 0, redirect: 0, notFound: 0, serverError: 0 }
+    res.trend[0]!.coverage = { submittedIndexed: 60, crawledNotIndexed: 80, discoveredNotCrawled: 0 }
+    res.trend[0]!.coverageStates = {
+      _tag: 'counted',
+      capturedAt: '2026-09-01T02:00:00.000Z',
+      counts: { ...counts, indexed: 60, crawled_not_indexed: 80, unknown_to_google: 57 },
+      freshness: { _tag: 'unmeasured' },
+    }
+
+    const parsed = readSiteIndexing(res)
+    const point = parsed.trend[0]!
+    expect(getSiteIndexingIssues(point)).toEqual([
+      {
+        id: 'crawled-not-indexed',
+        label: 'Crawled, not indexed',
+        count: 80,
+        filter: { key: 'issue', value: 'crawled_not_indexed' },
+      },
+      {
+        id: 'unknown-to-google',
+        label: 'Unknown to Google',
+        count: 57,
+        filter: { key: 'issue', value: 'unknown_to_google' },
+      },
+      {
+        id: 'rich-results',
+        label: 'Rich result errors',
+        count: 2,
+        filter: { key: 'facet', value: 'rich_results' },
+      },
+    ])
+
+    const rows = portfolioIssueCounts(
+      [site('alpha.example.com', parsed.trend)],
+      { start: '2026-09-01', end: '2026-09-01', current: true },
+    )
+    expect(rows.find(row => row.id === 'unknown-to-google')).toEqual({
+      id: 'unknown-to-google',
+      label: 'Unknown to Google',
+      count: 57,
+      siteCount: 1,
+      filter: { key: 'issue', value: 'unknown_to_google' },
+      sites: [{ siteId: 'alpha.example.com', label: 'alpha.example.com', count: 57 }],
+    })
+  })
 })
 
 describe('windowReadings', () => {

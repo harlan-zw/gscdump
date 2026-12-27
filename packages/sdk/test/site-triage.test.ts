@@ -308,4 +308,33 @@ describe('classifyHealthStage', () => {
     expect(smallBroken.headline).toBe('health')
     expect(smallBroken.health.progression.pct).toBeLessThan(1)
   })
+
+  it('classifies a mostly unindexed Site with unknown_to_google URLs as not_indexed', () => {
+    const triage = classifySiteTriage({
+      impressions28d: 25,
+      totalUrls: 650,
+      indexed: 1,
+      issues: [issue('unknown_to_google', 574)],
+    })
+    expect(triage.health.stage).toBe('not_indexed')
+    expect(triage.headline).toBe('health')
+    expect(triage.health.evidence).toContainEqual({ label: 'Unknown to Google', value: '574' })
+    expect(triage.health.evidence).toContainEqual({ label: 'Share of known URLs', value: '88%' })
+  })
+
+  it('flags a severely low indexed share unless excluded intentionally', () => {
+    const unindexed = classifyHealthStage({
+      totalUrls: 650,
+      indexed: 1,
+      issues: [],
+    })
+    expect(unindexed.stage).toBe('not_indexed')
+
+    const intentionalNoindex = classifyHealthStage({
+      totalUrls: 650,
+      indexed: 1,
+      issues: [issue('noindex', 649)],
+    })
+    expect(intentionalNoindex.stage).toBe('healthy')
+  })
 })

@@ -7,8 +7,35 @@ import type {
 } from './sitemap-shared'
 import { decodeParquetToRows } from '../adapters/hyparquet'
 import { readOptional } from '../adapters/read-optional'
-import { sitemapSiteManifestKey } from '../entity-keys'
+import {
+  sitemapSiteGenerationManifestKey,
+  sitemapSiteManifestKey,
+  sitemapSiteManifestsPrefix,
+} from '../entity-keys'
 import { createSitemapGenerationReadMethods } from './sitemap-generation'
+
+const SITEMAP_LOAD_CONCURRENCY = 8
+
+type FetchOutcome<T>
+  = | { _tag: 'ok', value: T }
+    | { _tag: 'err', error: unknown }
+
+function settleFetch<T>(promise: Promise<T>): Promise<FetchOutcome<T>> {
+  return promise.then(
+    value => ({ _tag: 'ok' as const, value }),
+    error => ({ _tag: 'err' as const, error }),
+  )
+}
+
+function parseManifestObservedAt(key: string, prefix: string): number | null {
+  if (!key.startsWith(prefix))
+    return null
+  const match = /^(\d+)__[^/]+\.json$/.exec(key.slice(prefix.length))
+  if (!match)
+    return null
+  const value = Number(match[1])
+  return Number.isSafeInteger(value) ? value : null
+}
 
 function dateInRange(date: string, range: DateRange | undefined): boolean {
   return (!range?.from || date >= range.from) && (!range?.to || date <= range.to)
@@ -44,12 +71,96 @@ export function createSitemapReadStore(opts: CreateSitemapReadStoreOptions): Sit
       : JSON.parse(new TextDecoder().decode(bytes)) as SitemapSiteGenerationManifest
   }
 
+  async function loadEventFile(key: string): Promise<SitemapMembershipEvent[]> {
+    const bytes = await readOptional(ds, key)
+    if (!bytes)
+      throw new Error(`published sitemap event missing: ${key}`)
+    const rows = await decodeParquetToRows(bytes)
+    rows.sort((left, right) =>
+      Number(left.sequence) - Number(right.sequence)
+      || String(left.url_hash).localeCompare(String(right.url_hash)),
+    )
+    const events: SitemapMembershipEvent[] = []
+    for (const row of rows) {
+      const event = rowToMembershipEvent(row)
+      if (event)
+        events.push(event)
+    }
+    return events
+  }
+
   return {
     ...generationReads,
     async* loadEvents(ctx, dateRange) {
       const current = await readManifest(sitemapSiteManifestKey(ctx))
       if (!current)
         return
+
+      const currentDate = new Date(current.observedAt).toISOString().slice(0, 10)
+      if (dateRange?.from && currentDate < dateRange.from)
+        return
+
+      // Wave-prefetch candidate generation manifests in bounded concurrent
+      // batches while still walking and verifying the exact previousManifestKey
+      // ancestry chain.
+      const manifestCache = new Map<string, Promise<FetchOutcome<SitemapSiteGenerationManifest | undefined>>>()
+      let candidateKeys: string[] = []
+      let candidateIndexByKey = new Map<string, number>()
+
+      if (current.previousManifestKey) {
+        const prefix = `${sitemapSiteManifestsPrefix(ctx)}/`
+        const currentKey = sitemapSiteGenerationManifestKey(ctx, {
+          id: current.generationId,
+          observedAt: current.observedAt,
+        })
+        const fromStartMs = dateRange?.from ? Date.parse(`${dateRange.from}T00:00:00.000Z`) : Number.NaN
+        const listed = await ds.list(prefix)
+        const candidates: Array<{ key: string, ts: number }> = []
+        for (const key of listed) {
+          if (key === currentKey)
+            continue
+          const ts = parseManifestObservedAt(key, prefix)
+          if (ts === null || ts > current.observedAt)
+            continue
+          if (Number.isFinite(fromStartMs) && ts < fromStartMs)
+            continue
+          candidates.push({ key, ts })
+        }
+        candidates.sort((left, right) => right.ts - left.ts || right.key.localeCompare(left.key))
+        candidateKeys = candidates.map(entry => entry.key)
+        candidateIndexByKey = new Map(candidateKeys.map((key, index) => [key, index]))
+      }
+
+      const prefetchManifestWave = (startIndex: number): void => {
+        const end = Math.min(candidateKeys.length, startIndex + SITEMAP_LOAD_CONCURRENCY)
+        for (let index = startIndex; index < end; index++) {
+          const key = candidateKeys[index]!
+          if (!manifestCache.has(key))
+            manifestCache.set(key, settleFetch(readManifest(key)))
+        }
+      }
+
+      async function getManifest(key: string): Promise<SitemapSiteGenerationManifest | undefined> {
+        let pending = manifestCache.get(key)
+        if (!pending) {
+          const candidateIndex = candidateIndexByKey.get(key)
+          if (candidateIndex !== undefined) {
+            prefetchManifestWave(candidateIndex)
+            pending = manifestCache.get(key)!
+          }
+          else {
+            pending = settleFetch(readManifest(key))
+            manifestCache.set(key, pending)
+          }
+        }
+        const outcome = await pending
+        if (outcome._tag === 'err')
+          throw outcome.error
+        return outcome.value
+      }
+
+      if (candidateKeys.length > 0)
+        prefetchManifestWave(0)
 
       const ancestry: SitemapSiteGenerationManifest[] = []
       const seen = new Set<string>()
@@ -64,31 +175,36 @@ export function createSitemapReadStore(opts: CreateSitemapReadStoreOptions): Sit
         if (seen.has(cursor.previousManifestKey))
           throw new Error('sitemap generation manifest ancestry cycle')
         seen.add(cursor.previousManifestKey)
-        const previous = await readManifest(cursor.previousManifestKey)
+        const previous = await getManifest(cursor.previousManifestKey)
         if (!previous || previous.generationId !== cursor.previousGenerationId)
           throw new Error('sitemap generation manifest ancestry is incomplete')
         cursor = previous
       }
 
+      const eventKeys: string[] = []
       for (const manifest of ancestry.reverse()) {
         const observedDate = new Date(manifest.observedAt).toISOString().slice(0, 10)
         if (!dateInRange(observedDate, dateRange))
           continue
-        for (const key of manifest.eventKeys) {
-          const bytes = await readOptional(ds, key)
-          if (!bytes)
-            throw new Error(`published sitemap event missing: ${key}`)
-          const rows = await decodeParquetToRows(bytes)
-          rows.sort((left, right) =>
-            Number(left.sequence) - Number(right.sequence)
-            || String(left.url_hash).localeCompare(String(right.url_hash)),
-          )
-          for (const row of rows) {
-            const event = rowToMembershipEvent(row)
-            if (event)
-              yield event
-          }
-        }
+        for (const key of manifest.eventKeys)
+          eventKeys.push(key)
+      }
+
+      const inFlight: Promise<FetchOutcome<SitemapMembershipEvent[]>>[] = []
+      let nextEventIndex = 0
+      const fillEventWindow = (): void => {
+        while (inFlight.length < SITEMAP_LOAD_CONCURRENCY && nextEventIndex < eventKeys.length)
+          inFlight.push(settleFetch(loadEventFile(eventKeys[nextEventIndex++]!)))
+      }
+
+      fillEventWindow()
+      while (inFlight.length > 0) {
+        const outcome = await inFlight.shift()!
+        if (outcome._tag === 'err')
+          throw outcome.error
+        for (const event of outcome.value)
+          yield event
+        fillEventWindow()
       }
     },
   }

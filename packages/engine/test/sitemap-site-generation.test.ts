@@ -727,4 +727,75 @@ describe('sitemap site generation authority', () => {
       feedpath: 'ftp://cdn.example.com/sitemap.xml',
     })).resolves.toEqual({ _tag: 'invalid_request', reason: 'invalid_feed' })
   })
+
+  it('loads generation manifests and event files with bounded concurrency in deterministic order', async () => {
+    const base = makeDataSource()
+    const writer = createSitemapStore({ dataSource: base.dataSource, withMutation: runMutation })
+    const dayMs = 86_400_000
+    const firstObservedAt = Date.UTC(2026, 0, 1)
+    const generationCount = 16
+
+    for (let i = 0; i < generationCount; i++) {
+      const gen = generation(`site-${i}`, firstObservedAt + i * dayMs)
+      const urls = Array.from({ length: i + 1 }, (_, u) => ({ loc: `https://example.com/page-${u}` }))
+      await writer.stageSitemapGenerationFeed(ctx, gen, feed, urls)
+      await writer.finalizeSitemapGeneration(ctx, gen, {
+        _tag: 'complete',
+        expectedFeedpaths: [feed],
+      })
+    }
+
+    let manifestInFlight = 0
+    let maxManifestInFlight = 0
+    let eventInFlight = 0
+    let maxEventInFlight = 0
+    const eventReads: string[] = []
+
+    const delayedDataSource: DataSource = {
+      ...base.dataSource,
+      async read(key, range, signal) {
+        const isManifest = key.includes('/site-manifests/')
+        const isEvent = key.endsWith('.parquet') && key.includes('/events/')
+        if (isManifest) {
+          manifestInFlight++
+          maxManifestInFlight = Math.max(maxManifestInFlight, manifestInFlight)
+        }
+        if (isEvent) {
+          eventReads.push(key)
+          eventInFlight++
+          maxEventInFlight = Math.max(maxEventInFlight, eventInFlight)
+        }
+        try {
+          await new Promise(resolve => setTimeout(resolve, 15))
+          return await base.dataSource.read(key, range, signal)
+        }
+        finally {
+          if (isManifest)
+            manifestInFlight--
+          if (isEvent)
+            eventInFlight--
+        }
+      },
+    }
+
+    const reader = createSitemapStore({ dataSource: delayedDataSource, withMutation: runMutation })
+    const events = await Array.fromAsync(reader.loadEvents(ctx))
+
+    expect(events.map(e => `${e.generationId}:${e.op}:${e.loc}`)).toEqual(
+      Array.from({ length: generationCount }, (_, i) => `site-${i}:added:https://example.com/page-${i}`),
+    )
+    expect(maxManifestInFlight).toBeGreaterThan(1)
+    expect(maxManifestInFlight).toBeLessThanOrEqual(8)
+    expect(maxEventInFlight).toBeGreaterThan(1)
+    expect(maxEventInFlight).toBeLessThanOrEqual(8)
+
+    // Early consumer stop does not fetch remaining event files beyond the bounded window.
+    eventReads.length = 0
+    const iterator = reader.loadEvents(ctx)[Symbol.asyncIterator]()
+    const first = await iterator.next()
+    await iterator.return?.()
+    expect(first.done).toBe(false)
+    expect(first.value?.generationId).toBe('site-0')
+    expect(eventReads.length).toBeLessThanOrEqual(8)
+  })
 })

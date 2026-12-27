@@ -27,7 +27,7 @@ export type HealthStage
   = | 'healthy'
     | 'crawl_faults' // real 5xx / broken links on pages that matter
     | 'quality_rejection' // Legacy tag for a high crawled-not-indexed or soft-404 share; not a causal diagnosis.
-    | 'not_indexed' // Discovered, crawled-not-indexed and soft-404 observations meet the warning threshold.
+    | 'not_indexed' // Unknown, discovered, crawled-not-indexed, soft-404, or low-indexed-share observations meet the warning threshold.
 
 export interface TriageEvidence {
   label: string
@@ -122,6 +122,10 @@ const HARD_BLOCK_SHARE = 0.03
 // Preserved quality_rejection category: observed not-indexed share, not an inferred cause.
 const REJECT_SHARE = 0.3
 const REJECT_MIN = 50
+// Severe unindexed share floor when totalUrls and indexed are both reported.
+const SEVERE_INDEXED_SHARE = 0.2
+const SEVERE_ELIGIBLE_MIN = 20
+const SEVERE_UNINDEXED_MIN = 10
 
 /**
  * Compare three complete recent weeks with the median of four prior weeks.
@@ -254,6 +258,7 @@ export function classifyHealthStage(input: SiteTriageInput): HealthVerdict {
   )
   const crawledNotIndexed = countSearchConsoleIssues(issues, 'crawled_not_indexed')
   const discoveredNotIndexed = countSearchConsoleIssues(issues, 'discovered_not_indexed')
+  const unknownToGoogle = countSearchConsoleIssues(issues, 'unknown_to_google')
 
   const intentionalDead = isIntentionalRetirementSite(input, notFound, accessFaults) ? notFound : 0
   const indexableUrls = Math.max(1, totalUrls - noindex - intentionalDead)
@@ -320,18 +325,28 @@ export function classifyHealthStage(input: SiteTriageInput): HealthVerdict {
     }
   }
 
-  // Site-wide not indexed: Discovered URLs were never crawled, so they are not a
-  // quality rejection. Together with the crawled and soft 404 URLs they can
-  // still dominate the known URLs. Crawled alone dominating stays above.
-  const notIndexedPool = rejectPool + discoveredNotIndexed
+  // Site-wide not indexed: Unknown and Discovered URLs were never crawled, so
+  // they are not a quality rejection. Together with crawled and soft 404 URLs
+  // they can still dominate the known URLs. Crawled alone dominating stays above.
+  const notIndexedPool = rejectPool + discoveredNotIndexed + unknownToGoogle
   if (totalUrls > 0 && notIndexedPool > REJECT_MIN && notIndexedPool / totalUrls >= REJECT_SHARE) {
     const share = notIndexedPool / totalUrls
     return {
       stage: 'not_indexed',
       ...HEALTH_COPY.not_indexed,
+      ...(unknownToGoogle > 0
+        ? { summary: 'Saved inspections show a substantial share of known URLs are unknown to Google, discovered, or crawled but not indexed.' }
+        : {}),
       evidence: [
-        { label: 'Discovered, currently not indexed', value: formatSearchConsoleCount(discoveredNotIndexed) },
-        { label: 'Crawled not indexed or soft 404', value: formatSearchConsoleCount(rejectPool) },
+        ...(unknownToGoogle > 0
+          ? [{ label: 'Unknown to Google', value: formatSearchConsoleCount(unknownToGoogle) }]
+          : []),
+        ...(discoveredNotIndexed > 0 || unknownToGoogle === 0
+          ? [{ label: 'Discovered, currently not indexed', value: formatSearchConsoleCount(discoveredNotIndexed) }]
+          : []),
+        ...(rejectPool > 0 || unknownToGoogle === 0
+          ? [{ label: 'Crawled not indexed or soft 404', value: formatSearchConsoleCount(rejectPool) }]
+          : []),
         { label: 'Share of known URLs', value: `${(share * 100).toFixed(0)}%` },
       ],
       progression: escapeReduce(
@@ -341,6 +356,41 @@ export function classifyHealthStage(input: SiteTriageInput): HealthVerdict {
         REJECT_SHARE,
         `${(share * 100).toFixed(0)}% of known URLs. This classification applies at 30% or more, with over 50 affected URLs.`,
       ),
+    }
+  }
+
+  // Fallback for severely low indexed share when `indexed` is reported without
+  // full per-reason breakdown (or on smaller Sites below REJECT_MIN). Excludes
+  // intentional exclusions so deliberate noindex/redirects never false-positive.
+  if (totalUrls > 0 && input.indexed != null && Number.isFinite(input.indexed)) {
+    const intentionalExcluded = noindex
+      + intentionalDead
+      + countSearchConsoleIssues(issues, 'redirect', 'alternate_canonical', 'page_removed')
+    const eligibleUrls = Math.max(0, totalUrls - intentionalExcluded)
+    const indexed = Math.max(0, Math.min(eligibleUrls, input.indexed))
+    const unindexed = Math.max(0, eligibleUrls - indexed)
+    const indexedShare = eligibleUrls > 0 ? indexed / eligibleUrls : 1
+    if (eligibleUrls >= SEVERE_ELIGIBLE_MIN && unindexed >= SEVERE_UNINDEXED_MIN && indexedShare < SEVERE_INDEXED_SHARE) {
+      const unindexedShare = unindexed / eligibleUrls
+      return {
+        stage: 'not_indexed',
+        summary: 'Saved inspections show fewer than 20% of eligible URLs are indexed.',
+        primaryAction: HEALTH_COPY.not_indexed.primaryAction,
+        evidence: [
+          { label: 'Indexed URLs', value: `${formatSearchConsoleCount(indexed)} of ${formatSearchConsoleCount(eligibleUrls)}` },
+          ...(unknownToGoogle > 0
+            ? [{ label: 'Unknown to Google', value: formatSearchConsoleCount(unknownToGoogle) }]
+            : []),
+          { label: 'Share not indexed', value: `${(unindexedShare * 100).toFixed(0)}%` },
+        ],
+        progression: escapeToward(
+          'healthy',
+          'indexed share',
+          indexedShare,
+          SEVERE_INDEXED_SHARE,
+          `${(indexedShare * 100).toFixed(0)}% of eligible URLs are indexed. Raise indexed coverage to at least 20%.`,
+        ),
+      }
     }
   }
 

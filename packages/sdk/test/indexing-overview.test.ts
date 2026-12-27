@@ -97,6 +97,12 @@ describe('sitemap count history', () => {
     expect(compareCurrentSitemapScope(collapse)).toEqual({ current: 30, highWater: 1000, collapsed: true })
     expect(classifyCurrentSitemapDrop([...collapse, { date: '2026-08-31', urlCount: 1000 }])).toMatchObject({ _tag: 'awaiting_confirmation', current: 30 })
   })
+
+  it('does not treat a positive rolling-feed drop as a collapse', () => {
+    expect(sitemapHistoryCollapsed(collapse, { isNewsSitemap: true })).toBe(false)
+    expect(compareCurrentSitemapScope(collapse, { rollingFeed: true })).toEqual({ current: 30, highWater: 1000, collapsed: false })
+    expect(classifyCurrentSitemapDrop([...collapse, { date: '2026-08-31', urlCount: 1000 }], { rollingFeed: true })).toEqual({ _tag: 'none' })
+  })
 })
 
 describe('countInspectionStages', () => {

@@ -7,7 +7,7 @@
 // gate. A lone probe failure never vetoes the figures: the red `broken` state
 // needs corroboration, a stale Search Console download or a sitemap collapse.
 
-import type { CurrentSitemapScope, SitemapCollapseState } from '@gscdump/analysis/sitemap-health'
+import type { CurrentSitemapScope, SitemapCollapseOptions, SitemapCollapseState } from '@gscdump/analysis/sitemap-health'
 import {
   classifySitemapCollapse,
   compareCurrentSitemapScope as compareSitemapScope,
@@ -15,7 +15,7 @@ import {
   sitemapHistoryHasCollapse,
 } from '@gscdump/analysis/sitemap-health'
 
-export type { CurrentSitemapScope, SitemapCollapseState }
+export type { CurrentSitemapScope, SitemapCollapseOptions, SitemapCollapseState }
 
 export type TrustGateState
   = | 'ok' // reachable, or unprobed with nothing wrong: the common path
@@ -66,8 +66,11 @@ function newestFirstCounts(history: readonly SitemapCountPoint[]): Array<number 
 }
 
 /** Did the sitemap URL count ever drop below 20% of an earlier peak? */
-export function sitemapHistoryCollapsed(history: readonly SitemapCountPoint[]): boolean {
-  return sitemapHistoryHasCollapse(newestFirstCounts(history), SITEMAP_TRUST_COLLAPSE_POLICY)
+export function sitemapHistoryCollapsed(
+  history: readonly SitemapCountPoint[],
+  options?: SitemapCollapseOptions,
+): boolean {
+  return sitemapHistoryHasCollapse(newestFirstCounts(history), SITEMAP_TRUST_COLLAPSE_POLICY, options)
 }
 
 /**
@@ -75,16 +78,22 @@ export function sitemapHistoryCollapsed(history: readonly SitemapCountPoint[]): 
  * state guard of the Indexing overview, distinct from the history check above,
  * which corroborates probe failures.
  */
-export function compareCurrentSitemapScope(history: readonly SitemapCountPoint[]): CurrentSitemapScope | null {
-  return compareSitemapScope(newestFirstCounts(history), SITEMAP_TRUST_COLLAPSE_POLICY)
+export function compareCurrentSitemapScope(
+  history: readonly SitemapCountPoint[],
+  options?: SitemapCollapseOptions,
+): CurrentSitemapScope | null {
+  return compareSitemapScope(newestFirstCounts(history), SITEMAP_TRUST_COLLAPSE_POLICY, options)
 }
 
 /**
  * Classify only the latest large sitemap drop. A new drop waits for another
  * count, two low counts in a row persist, and an immediate recovery is a blip.
  */
-export function classifyCurrentSitemapDrop(history: readonly SitemapCountPoint[]): SitemapCollapseState {
-  return classifySitemapCollapse(newestFirstCounts(history), SITEMAP_TRUST_COLLAPSE_POLICY)
+export function classifyCurrentSitemapDrop(
+  history: readonly SitemapCountPoint[],
+  options?: SitemapCollapseOptions,
+): SitemapCollapseState {
+  return classifySitemapCollapse(newestFirstCounts(history), SITEMAP_TRUST_COLLAPSE_POLICY, options)
 }
 
 export interface TrustGateInput {
