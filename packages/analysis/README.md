@@ -85,13 +85,13 @@ console.log(result.results)
 
 Install `@gscdump/engine`, `@gscdump/engine-gsc-api`, and `gscdump` for this example.
 
-Fourteen Analyzers have row plans:
+These Analyzers have row plans:
 
 - `brand`, `cannibalization`, `clustering`, `concentration`
 - `data-detail`, `data-query`, `decay`, `movers`
-- `opportunity`, `seasonality`, `striking-distance`, `trajectory`, `url-clusters`, `zero-click`
+- `opportunity`, `seasonality`, `site-change`, `striking-distance`, `trajectory`, `url-clusters`, `zero-click`
 
-All 31 Analyzers have SQL plans.
+All Analyzers have SQL plans.
 SQL-only Analyzers need a Source that supports their required capabilities.
 
 | Factory | Import path | Input |

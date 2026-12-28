@@ -42,4 +42,4 @@ Live runs can hit row budgets or omit low-volume query detail. Raise `--fetch-bu
 
 ## References and next steps
 
-Read the [Reports reference](/gscdump-cli/api/reports) for all eight composed Reports (`health`, `movers`, `opportunities`, `risks`, `growth`, `brand`, `triage`, `pre-publish`) and the [Analyzers reference](/gscdump-cli/api/analyzers) for live versus SQL support across all 31 Analyzers. For crawl, sitemap, or overlap questions, continue to [Check search visibility](/gscdump-cli/guides/check-visibility).
+Read the [Reports reference](/gscdump-cli/api/reports) for all eight composed Reports (`health`, `movers`, `opportunities`, `risks`, `growth`, `brand`, `triage`, `pre-publish`) and the [Analyzers reference](/gscdump-cli/api/analyzers) for live and SQL support by Analyzer. For crawl, sitemap, or overlap questions, continue to [Check search visibility](/gscdump-cli/guides/check-visibility).
