@@ -8,7 +8,7 @@ const analysisBundleQuery = z.strictObject({
   presets: z.union([
     z.array(gscdumpAnalysisPresetSchema).min(1).max(8),
     z.string().min(1),
-  ]),
+  ]).describe('1 to 8 analyses to run in one call, as a list or separated by commas. The other inputs apply to all of them.'),
 }).superRefine((value, ctx) => {
   const presets = typeof value.presets === 'string'
     ? value.presets.split(',').map(preset => preset.trim()).filter(Boolean)

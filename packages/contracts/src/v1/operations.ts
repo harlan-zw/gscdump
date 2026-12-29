@@ -38,7 +38,6 @@ import {
   registerPartnerSiteSchema,
   registerPartnerUserSchema,
   renamePartnerTeamSchema,
-  searchTypeSchema,
   siteIntIdCrosswalkResponseSchema,
   teamCatalogRefSchema,
   updatePartnerUserTokensSchema,
@@ -88,7 +87,20 @@ import {
 } from './http-core'
 import { indexNowAutomaticSendingUpdateV1Schema, indexNowConfigureV1Schema, indexNowSubmissionReceiptV1Schemas, indexNowSubmitV1Schema, indexNowSwitchHostV1Schema } from './indexnow'
 import { indexNowSitesQueryV1Schema, indexNowSitesV1Schemas } from './indexnow-sites'
-import { calendarDate, errorEnvelopeSchemas, partnerResponseMeta, partnerSiteErrors, realtimeSchemas, requestHeaders } from './operation-parts'
+import { OFFSET, SEARCH_TYPE } from './input-words'
+import {
+  describeInputs,
+  errorEnvelopeSchemas,
+  partnerResponseMeta,
+  partnerSiteErrors,
+  realtimeSchemas,
+  requestHeaders,
+  searchTypeInput,
+  siteParams,
+  userIdInput,
+  userParams,
+  windowShape,
+} from './operation-parts'
 import { siteReads } from './operations/index.generated'
 import {
   attachPlatformPropertyV1Schema,
@@ -149,6 +161,7 @@ export function createGscdumpV1Protocol() {
   // (create returning `publicId`, handlers resolving it, partners backfilled).
   // The two shapes are disjoint, so accepting both is unambiguous.
   const partnerTeamPathId = z.union([realtimeSchemas.publicTeamId, z.uuid()])
+  const teamParams = z.strictObject({ teamId: partnerTeamPathId.describe('ID of the Team: the UUID that partner.teams.create returns as team.id, or its t_ ID.') })
   const responseMeta = defineAnswerMeta({
     requestId: realtimeSchemas.publicRequestId,
     surface: surfaceSchema,
@@ -178,6 +191,24 @@ export function createGscdumpV1Protocol() {
     analyticsRowsResponse,
     lifecycleResponse,
   } = browserSchemas
+  // The browser entry makes this request and must stay small, so its words are here.
+  describeInputs(analyticsRowsRequest, {
+    source: 'Pass live to ask Google now. Omit to read the record of the Site.',
+    dimensions: 'Dimensions to group rows by.',
+    metrics: 'Metrics to return. Omit for all four.',
+    filter: 'Which rows to return, in the form that gscdump/query writes. Without a date range, the read covers all synced days.',
+    prefilter: 'Metric conditions on stored rows before they are added up. Rows that fail are missing from the sums. A live read refuses it.',
+    orderBy: 'Order of the rows. Defaults to clicks, highest first.',
+    rowLimit: 'Maximum rows to return (1 to 25000). Defaults to 100, or to 1000 for a live read.',
+    startRow: OFFSET,
+    dataState: 'Days that Google may answer with: final, all (unfinished days too), or hourly_all (needs the dimension hour). Only a live read uses it.',
+    aggregationType: 'How Google adds up rows. Only a live read uses it.',
+    searchType: SEARCH_TYPE,
+  })
+  describeInputs(analyticsRowsRequest.shape.orderBy.unwrap(), {
+    column: 'Metric or date to order by.',
+    dir: 'Sort direction.',
+  })
   const dimensions = GSCDUMP_V1_ANALYTICS_DIMENSIONS
   const analyticsMeta = {
     producer: analyticsRowsResponse.producer.shape.meta,
@@ -189,8 +220,11 @@ export function createGscdumpV1Protocol() {
   // The request envelope is closed while BuilderState remains intentionally
   // extensible, matching the query package's versioned grammar.
   const analyticsReportState = builderStateSchema.extend({
-    dimensions: z.array(z.enum(dimensions)).min(1),
+    dimensions: z.array(z.enum(dimensions)).min(1).describe('Dimensions to group rows by. The list Report refuses date, and the detail Report needs it.'),
+    searchType: searchTypeInput,
   })
+  const reportState = 'The query, in the form that gscdump/query writes: dimensions, filter, orderBy, rowLimit, startRow, searchType. The filter must hold a date range. All four metrics always come back.'
+  const reportComparison = 'The same query over an earlier window, as a whole query. It is not a name such as prev-period.'
   const analyticsListReportState = analyticsReportState.refine(
     state => !state.dimensions.includes('date'),
     { message: 'List reports do not accept the date dimension.', path: ['dimensions'] },
@@ -200,17 +234,20 @@ export function createGscdumpV1Protocol() {
     { message: 'Detail reports require the date dimension.', path: ['dimensions'] },
   )
   const analyticsReportRequest = z.strictObject({
-    state: analyticsListReportState,
-    comparison: analyticsListReportState.optional(),
-    filter: gscComparisonFilterSchema.optional(),
-    comparisonOrderBy: gscComparisonOrderBySchema.optional(),
+    state: analyticsListReportState.describe(reportState),
+    comparison: analyticsListReportState.optional().describe(reportComparison),
+    filter: gscComparisonFilterSchema.optional().describe('Only rows that are new or lost by impressions, or improving or declining by clicks, against comparison. Without comparison it does nothing.'),
+    comparisonOrderBy: gscComparisonOrderBySchema.extend({
+      column: gscComparisonOrderBySchema.shape.column.describe('Order by clicksChange: the clicks now minus the clicks before.'),
+      dir: gscComparisonOrderBySchema.shape.dir.describe('Use asc for the largest losses first, or desc for the largest gains.'),
+    }).optional().describe('Order rows by their change before rowLimit cuts them. Needs comparison.'),
   }).refine(
     request => request.comparisonOrderBy === undefined || request.comparison !== undefined,
     { message: 'comparisonOrderBy requires a comparison window.', path: ['comparisonOrderBy'] },
   )
   const analyticsReportDetailRequest = z.strictObject({
-    state: analyticsDetailReportState,
-    comparison: analyticsDetailReportState.optional(),
+    state: analyticsDetailReportState.describe(reportState),
+    comparison: analyticsDetailReportState.optional().describe(reportComparison),
   })
   const analyticsReportData = defineResponseObject(gscdumpDataResponseSchema.shape)
   const analyticsReportDetailData = defineResponseObject(gscdumpDataDetailResponseSchema.shape)
@@ -222,13 +259,13 @@ export function createGscdumpV1Protocol() {
       z.literal(1),
       z.literal('true'),
       z.literal('1'),
-    ]).optional(),
+    ]).optional().describe('Pass 1 or true to read the list from Google now. Omit it for the stored list: 0 and false are refused.'),
   })
   // A partner names the Team a new Site lands in, so a workspace member's
   // Site joins the workspace Team instead of that member's personal Team.
   const registerSiteRequest = registerPartnerSiteSchema
     .omit({ userId: true, teamId: true })
-    .extend({ teamId: partnerTeamPathId.optional() })
+    .extend({ teamId: partnerTeamPathId.optional().describe('Team to put the Site in (t_... or UUID). Only a partner key can choose: with a user key, the Site goes to the current Team of the user.') })
     .strict()
   const indexNowConnectionResponse = siteReads.getSiteIndexNowConnection.responses[200]
   const bingConnectionResponse = defineSuccessResponse(bingConnectionV1Schemas, partnerResponseMeta)
@@ -261,12 +298,11 @@ export function createGscdumpV1Protocol() {
   // breaking the partner. The raw key appears only in the create response.
   const partnerUserApiKeyLabel = z.string().min(1).max(64)
   const partnerUserApiKeyId = z.string().regex(/^ak_[\w-]+$/)
-  const partnerUserApiKeyParams = z.strictObject({
-    userId: realtimeSchemas.publicUserId,
-    keyId: partnerUserApiKeyId,
+  const partnerUserApiKeyParams = userParams.extend({
+    keyId: partnerUserApiKeyId.describe('ID of the API key (ak_...), from partner.users.api_keys.list. Not the key itself.'),
   })
   const createUserApiKeyRequest = z.strictObject({
-    label: z.string().trim().min(1).max(64),
+    label: z.string().trim().min(1).max(64).describe('Name for the key, so that a person can tell it from others (1 to 64 characters).'),
   })
   const partnerUserApiKeyCreatedAt = z.number().int().nonnegative()
   const createUserApiKeyResponse = defineSuccessResponse(defineResponseObject({
@@ -331,13 +367,12 @@ export function createGscdumpV1Protocol() {
     client: z.discriminatedUnion('mode', [exemptEntitlements.client, meteredEntitlements.client]),
   }, partnerResponseMeta)
   const keywordSparklinesRequest = z.strictObject({
-    keywords: z.array(z.string().trim().min(1)).min(1).max(20),
-    startDate: calendarDate,
-    endDate: calendarDate,
-    searchType: searchTypeSchema.optional(),
+    keywords: z.array(z.string().trim().min(1)).min(1).max(20).describe('1 to 20 exact search queries, as Google writes them (lower case).'),
+    ...windowShape,
+    searchType: searchTypeInput,
   })
   const indexingInspectRequest = z.strictObject({
-    urls: z.array(z.string().url()).min(1).max(10),
+    urls: z.array(z.string().url()).min(1).max(10).describe('1 to 10 Page URLs on the Site host. Each one uses a URL Inspection. One URL with a fragment (#) refuses the whole call.'),
   })
   const keywordSparklinesResponse = defineSuccessResponse(defineResponseObject(gscdumpKeywordSparklinesResponseSchema.shape), partnerResponseMeta)
   const permissionRecoveryResponse = defineSuccessResponse(defineResponseObject({
@@ -388,9 +423,9 @@ export function createGscdumpV1Protocol() {
   }), partnerResponseMeta)
   const watchedUrlsChangeResponse = defineSuccessResponse(defineResponseObject(watchedUrlsChangeResponseSchema.shape), partnerResponseMeta)
   const indexPercentQuery = z.strictObject({
-    invisibleLimit: z.coerce.number().int().min(1).max(500).optional(),
-    invisibleOffset: z.coerce.number().int().min(0).max(1_000_000).optional(),
-    orphanLimit: z.coerce.number().int().min(1).max(500).optional(),
+    invisibleLimit: z.coerce.number().int().min(1).max(500).optional().describe('Maximum sitemap URLs without impressions to return (1 to 500, default 100).'),
+    invisibleOffset: z.coerce.number().int().min(0).max(1_000_000).optional().describe('Zero-based offset for paging invisible sitemap URLs (0 to 1000000, default 0).'),
+    orphanLimit: z.coerce.number().int().min(1).max(500).optional().describe('Maximum ranking Pages absent from sitemaps to return, ordered by impressions descending (1 to 500, default 100).'),
   })
   const indexPercentResponse = defineSuccessResponse(defineResponseObject(gscdumpIndexPercentResponseSchema.shape), partnerResponseMeta)
 
@@ -417,7 +452,9 @@ export function createGscdumpV1Protocol() {
   const teamMembersResponse = defineSuccessResponse(defineResponseObject(partnerTeamMembersResponseSchema.shape), partnerResponseMeta)
   const addTeamMemberRequest = addPartnerTeamMemberSchema.strict()
   const teamMemberAddedResponse = defineSuccessResponse(defineResponseObject(partnerTeamMemberAddedResponseSchema.shape), partnerResponseMeta)
-  const updateTeamMemberRoleRequest = z.strictObject({ role: gscdumpTeamRoleSchema })
+  const updateTeamMemberRoleRequest = z.strictObject({
+    role: gscdumpTeamRoleSchema.describe('New role: admin manages the Team and its Sites, editor manages Sites, viewer only reads.'),
+  })
   const teamMemberRoleResponse = defineSuccessResponse(defineResponseObject(partnerTeamMemberRoleResponseSchema.shape), partnerResponseMeta)
   const teamMemberRemovedResponse = defineSuccessResponse(defineResponseObject(partnerTeamMemberRemovedResponseSchema.shape), partnerResponseMeta)
   const bindSiteTeamRequest = bindPartnerSiteTeamSchema.strict()
@@ -432,8 +469,8 @@ export function createGscdumpV1Protocol() {
   // cross-source/keyword-enrich shapes are authored fresh from the FINAL spec.
   const verificationMethodSchema = z.enum(['META', 'FILE', 'DNS_TXT', 'DNS_CNAME', 'ANALYTICS', 'TAG_MANAGER'])
   const verificationTokenRequest = z.strictObject({
-    siteUrl: z.string().min(1),
-    method: verificationMethodSchema.optional(),
+    siteUrl: z.string().min(1).describe('Search Console property: sc-domain:example.com, or a URL such as https://example.com/.'),
+    method: verificationMethodSchema.optional().describe('How to prove ownership. Defaults to DNS_TXT for a domain property and META for a URL. A domain property accepts only DNS: the others turn into DNS_TXT.'),
   })
   const verificationSiteShape = z.object({ type: z.string(), identifier: z.string() }).loose()
   const verificationTokenResponse = defineSuccessResponse(defineResponseObject({
@@ -493,14 +530,15 @@ export function createGscdumpV1Protocol() {
     'contract_violation',
   ] as const
   const generativeAiReportErrors = [...partnerSiteErrors, 'service_unavailable'] as const
-  const profileHeaders = requestHeaders.extend({ 'x-gscdump-site-team': partnerTeamPathId })
+  const profileHeaders = requestHeaders.extend({
+    'x-gscdump-site-team': partnerTeamPathId.describe('ID of the Team that the Site is in now (t_... or UUID). For another Team the call gives 404, so you cannot act on a Site that moved.'),
+  })
   const profileExample = { bindingId: '11111111-1111-4111-8111-111111111111', property: 'sc-creator-profile:x.com/example', platform: 'x', enabled: true }
   const profileSiteExample = { params: { siteId: 's_01' }, headers: { 'x-gscdump-site-team': 't_01' } }
   const profileBindingExample = { ...profileSiteExample, params: { ...profileSiteExample.params, bindingId: profileExample.bindingId } }
   const profileMetaExample = { requestId: 'req_01', surface: 'partner', version: '1.0' }
   const profileDateExample = { startDate: '2026-11-01', endDate: '2026-11-30' }
-  const profileSiteParams = z.strictObject({ siteId: realtimeSchemas.publicSiteId })
-  const profileBindingParams = profileSiteParams.extend({ bindingId: platformPropertyBindingIdV1Schema })
+  const profileBindingParams = siteParams.extend({ bindingId: platformPropertyBindingIdV1Schema.describe('Binding ID (UUID) from partner.sites.platform_properties.list. It is not the platform property ID.') })
   const profileErrors = [...partnerSiteErrors, 'conflict', 'service_unavailable'] as const
   const profileBase = {
     visibility: 'public',
@@ -572,9 +610,8 @@ export function createGscdumpV1Protocol() {
   const partnerSiteAnnotationCreateErrors = [...partnerSiteErrors, 'conflict'] as const
   const siteAnnotationMutationResponse = defineSuccessResponse(siteAnnotationMutationV1Schemas, partnerResponseMeta)
   const siteAnnotationDeleteResponse = defineSuccessResponse(siteAnnotationDeleteV1Schemas, partnerResponseMeta)
-  const siteAnnotationParams = z.strictObject({
-    siteId: realtimeSchemas.publicSiteId,
-    annotationId: annotationIdV1Schema,
+  const siteAnnotationParams = siteParams.extend({
+    annotationId: annotationIdV1Schema.describe('ID of a custom annotation, from partner.sites.annotations.list.'),
   })
   const siteVersionErrors = [...partnerSiteErrors, 'conflict', 'service_unavailable'] as const
   const siteVersionIdentityResponse = defineSuccessResponse(
@@ -689,7 +726,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -747,7 +784,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -801,7 +838,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: availableSitesQuery,
           headers: requestHeaders,
           body: null,
@@ -842,7 +879,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: registerSiteRequest,
@@ -905,7 +942,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'linked_user' }],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: updatePartnerUserTokensSchema.strict(),
@@ -943,7 +980,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: createSiteAnnotationV1Schema,
@@ -1091,7 +1128,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: indexNowConfigureV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: indexNowConfigureV1Schema },
         responses: { 200: indexNowConnectionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1106,11 +1143,13 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: indexNowConnectionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        // Later: when Automatic sending is still on, a key that verifies again starts it again.
+        spends: 'indexnow-urls',
         lifecycle: { introduced: '1.7.0' },
         docs: { summary: 'Verify IndexNow key file', description: 'Checks the key file on the exact Site host.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' } }, response: { data: { _tag: 'connected', host: 'example.com', keyLocation: 'https://example.com/abc12345.txt', verifiedAt: '2026-09-30T00:00:00.000Z', automaticSending: { _tag: 'off' } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1121,11 +1160,13 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: indexNowSwitchHostV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: indexNowSwitchHostV1Schema },
         responses: { 200: indexNowConnectionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        // Later: when Automatic sending is still on, a key that verifies again starts it again.
+        spends: 'indexnow-urls',
         lifecycle: { introduced: '1.8.0' },
         docs: { summary: 'Switch IndexNow host', description: 'Moves the stored IndexNow connection to an allowed sibling host (apex or www.) on domain properties without rotating the stored key, then runs verification immediately.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { host: 'www.example.com' } }, response: { data: { _tag: 'connected', host: 'www.example.com', keyLocation: 'https://www.example.com/abc12345.txt', verifiedAt: '2026-09-30T00:00:00.000Z', automaticSending: { _tag: 'off' } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1136,7 +1177,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: indexNowSubmitV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: indexNowSubmitV1Schema },
         responses: { 200: indexNowSubmissionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1152,7 +1193,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: indexNowAutomaticSendingUpdateV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: indexNowAutomaticSendingUpdateV1Schema },
         responses: { 200: indexNowConnectionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1169,7 +1210,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['partner_key'], scopes: ['indexing:read'], ownership: [{ credential: 'partner_key', rule: 'linked_user' }] },
-        request: { params: z.strictObject({ userId: realtimeSchemas.publicUserId }), query: null, headers: requestHeaders, body: null },
+        request: { params: userParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: indexingApiGrantResponse },
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
@@ -1184,7 +1225,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'partner_key', rule: 'linked_user' }] },
-        request: { params: z.strictObject({ userId: realtimeSchemas.publicUserId }), query: null, headers: requestHeaders, body: indexingApiGrantUpdateV1Schema },
+        request: { params: userParams, query: null, headers: requestHeaders, body: indexingApiGrantUpdateV1Schema },
         responses: { 200: indexingApiGrantResponse },
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
@@ -1199,7 +1240,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'partner_key', rule: 'linked_user' }] },
-        request: { params: z.strictObject({ userId: realtimeSchemas.publicUserId }), query: null, headers: requestHeaders, body: null },
+        request: { params: userParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: indexingApiGrantResponse },
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
@@ -1215,7 +1256,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['partner_key'], scopes: ['indexing:read'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: siteIndexingApiGrantResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1230,7 +1271,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: googleSubmitV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: googleSubmitV1Schema },
         responses: { 200: googleSubmissionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1254,7 +1295,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: bingSitesQueryV1Schema,
           headers: requestHeaders,
           body: null,
@@ -1308,7 +1349,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: indexNowSitesQueryV1Schema,
           headers: requestHeaders,
           body: null,
@@ -1351,7 +1392,7 @@ export function createGscdumpV1Protocol() {
             { credential: 'partner_key', rule: 'authorized_site' },
           ],
         },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: bingLinkResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1384,7 +1425,7 @@ export function createGscdumpV1Protocol() {
             { credential: 'partner_key', rule: 'authorized_site' },
           ],
         },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: bingAuthorizationRequestV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: bingAuthorizationRequestV1Schema },
         responses: { 200: bingAuthorizationResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1416,7 +1457,7 @@ export function createGscdumpV1Protocol() {
             { credential: 'user_key', rule: 'authorized_site' },
           ],
         },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: bingAuthorizationConfirmRequestV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: bingAuthorizationConfirmRequestV1Schema },
         responses: { 200: bingAuthorizationConfirmResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1449,7 +1490,7 @@ export function createGscdumpV1Protocol() {
             { credential: 'partner_key', rule: 'authorized_site' },
           ],
         },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: bingSitemapSubmitRequestV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: bingSitemapSubmitRequestV1Schema },
         responses: { 200: bingSitemapSubmitResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1488,7 +1529,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -1532,7 +1573,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -1583,7 +1624,7 @@ export function createGscdumpV1Protocol() {
             { credential: 'partner_key', rule: 'authorized_site' },
           ],
         },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: sitemapSubmitResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1617,7 +1658,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -1658,7 +1699,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: indexingInspectRequest,
@@ -1700,7 +1741,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: watchedUrlsChangeRequestSchema,
@@ -1743,7 +1784,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: watchedUrlsChangeRequestSchema,
@@ -1784,7 +1825,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -1828,7 +1869,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: keywordSparklinesRequest,
@@ -1867,7 +1908,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: generativeAiReportQueryV1Schema,
           headers: requestHeaders,
           body: null,
@@ -1917,7 +1958,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: generativeAiCoverageQueryV1Schema,
           headers: requestHeaders,
           body: null,
@@ -1946,7 +1987,7 @@ export function createGscdumpV1Protocol() {
         method: 'GET',
         path: '/sites/{siteId}/platform-properties',
         ...profileRead,
-        request: { params: profileSiteParams, query: null, headers: profileHeaders, body: null },
+        request: { params: siteParams, query: null, headers: profileHeaders, body: null },
         responses: { 200: profileListResponse },
         docs: {
           summary: 'List attached platform properties',
@@ -1964,7 +2005,7 @@ export function createGscdumpV1Protocol() {
         method: 'GET',
         path: '/sites/{siteId}/platform-properties/available',
         ...profileGrantRead,
-        request: { params: profileSiteParams, query: null, headers: profileHeaders, body: null },
+        request: { params: siteParams, query: null, headers: profileHeaders, body: null },
         responses: { 200: profileCandidatesResponse },
         docs: {
           summary: 'List available platform properties',
@@ -1981,7 +2022,7 @@ export function createGscdumpV1Protocol() {
         method: 'POST',
         path: '/sites/{siteId}/platform-properties',
         ...profileGrantWrite,
-        request: { params: profileSiteParams, query: null, headers: profileHeaders, body: attachPlatformPropertyV1Schema },
+        request: { params: siteParams, query: null, headers: profileHeaders, body: attachPlatformPropertyV1Schema },
         responses: { 200: profileResponse },
         docs: {
           summary: 'Attach a platform property',
@@ -2097,7 +2138,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: indexPercentQuery,
           headers: requestHeaders,
           body: null,
@@ -2141,7 +2182,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: sitemapActionRequest,
@@ -2182,7 +2223,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: sitemapMembershipRequest,
@@ -2211,7 +2252,7 @@ export function createGscdumpV1Protocol() {
         method: 'GET',
         path: '/sites/{siteId}/record-export',
         ...recordExportRead,
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: recordExportManifestResponse },
         docs: {
           summary: 'Get a Site record export manifest',
@@ -2232,7 +2273,7 @@ export function createGscdumpV1Protocol() {
         method: 'GET',
         path: '/sites/{siteId}/record-export/{file}',
         ...recordExportRead,
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId, file: recordExportFileV1Schema }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams.extend({ file: recordExportFileV1Schema.describe('File name from partner.sites.record_export.get, such as google_dates.parquet.') }), query: null, headers: requestHeaders, body: null },
         responses: { 200: recordExportParquetV1Response },
         docs: {
           summary: 'Download a Site record export file',
@@ -2283,7 +2324,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: renameTeamRequest,
@@ -2318,7 +2359,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -2353,7 +2394,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -2385,7 +2426,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: addTeamMemberRequest,
@@ -2420,7 +2461,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId, userId: realtimeSchemas.publicUserId }),
+          params: teamParams.extend({ userId: userIdInput }),
           query: null,
           headers: requestHeaders,
           body: updateTeamMemberRoleRequest,
@@ -2461,7 +2502,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId, userId: realtimeSchemas.publicUserId }),
+          params: teamParams.extend({ userId: userIdInput }),
           query: null,
           headers: requestHeaders,
           body: null,
@@ -2502,7 +2543,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'authorized_site' }],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: bindSiteTeamRequest,
@@ -2522,8 +2563,8 @@ export function createGscdumpV1Protocol() {
           description: 'Binds or unbinds (teamId: null) a partner-owned site to a partner-owned team.',
           tags: ['Teams'],
           examples: {
-            request: { params: { siteId: 's_01' }, body: { teamId: 't_01' } },
-            response: { data: { ok: true, teamId: 't_01' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } },
+            request: { params: { siteId: 's_01' }, body: { teamId: '11111111-1111-4111-8111-111111111111' } },
+            response: { data: { ok: true, teamId: '11111111-1111-4111-8111-111111111111' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } },
           },
         },
       }),
@@ -2539,7 +2580,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -2574,7 +2615,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: bindTeamCatalogRequest,
@@ -2615,7 +2656,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -2648,7 +2689,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['partner_key'], scopes: ['users:read'], ownership: [{ credential: 'partner_key', rule: 'linked_user' }] },
-        request: { params: z.strictObject({ userId: realtimeSchemas.publicUserId }), query: null, headers: requestHeaders, body: null },
+        request: { params: userParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: userIntegrationActivityResponse },
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
@@ -2671,7 +2712,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'linked_user' }],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -2712,7 +2753,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: verificationTokenRequest,
@@ -2756,7 +2797,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: addAndVerifySiteRequest,
@@ -2794,7 +2835,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'linked_user' }],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: createUserApiKeyRequest,
@@ -2832,7 +2873,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'linked_user' }],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -2901,7 +2942,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['partner_key'], scopes: ['sites:read'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: siteVersionIdentityResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -2919,7 +2960,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['partner_key'], scopes: ['sites:read'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionPreviewRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionPreviewRequestSchema },
         responses: { 200: siteVersionPreviewResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -2937,7 +2978,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: false, retry: 'never', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['sites:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionBeginRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionBeginRequestSchema },
         responses: { 200: siteVersionCandidateResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -2955,7 +2996,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['sites:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
         responses: { 200: siteVersionCandidateResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -2973,7 +3014,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['sites:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
         responses: { 200: siteVersionCandidateResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -2991,7 +3032,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['sites:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
         responses: { 200: siteVersionCandidateResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -3009,7 +3050,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['sites:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
         responses: { 200: siteVersionCandidateResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -3081,7 +3122,7 @@ export function createGscdumpV1Protocol() {
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['analytics:execute'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: runReportV1RequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: runReportV1RequestSchema },
         responses: { 200: runReportResponse },
         errors: analyticsRowsErrors,
         errorResponse: errorEnvelopeSchemas(analyticsRowsErrors, realtimeSchemas.publicRequestId),
@@ -3113,7 +3154,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: analyticsRowsRequest,
@@ -3173,7 +3214,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: analyticsReportRequest,
@@ -3244,7 +3285,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: analyticsReportDetailRequest,
@@ -3314,7 +3355,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: analyticsSqlRequestV1Schema,
@@ -3393,7 +3434,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: analyticsSqlSchemaQueryV1Schema,
           headers: requestHeaders,
           body: null,

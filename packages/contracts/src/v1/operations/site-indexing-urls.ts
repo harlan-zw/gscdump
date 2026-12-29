@@ -1,20 +1,19 @@
 import { z } from 'zod'
 import { indexingSitemapFilterShape, indexingUrlsResponseSchema, refineIndexingSitemapFilter } from '../../schemas'
 import { defineSiteRead } from '../define-site-read'
-import { integerQuery } from '../operation-parts'
+import { pageOf500 } from '../operation-parts'
 
 const indexingUrlsQuery = z.strictObject({
-  limit: integerQuery(z.number().int().min(1).max(500), /^(?:[1-9]|[1-9]\d|[1-4]\d{2}|500)$/).optional(),
-  offset: integerQuery(z.number().int().min(0), /^(?:0|[1-9]\d*)$/).optional(),
-  status: z.enum(['indexed', 'not_indexed', 'pending']).optional(),
-  issue: z.string().optional(),
-  search: z.string().optional(),
+  ...pageOf500,
+  status: z.enum(['indexed', 'not_indexed', 'pending']).optional().describe('Verdict filter: indexed (PASS), not_indexed (FAIL, PARTIAL, or NEUTRAL), or pending (no verdict yet).'),
+  issue: z.string().optional().describe('Only URLs with this issue type, as partner.sites.indexing.diagnostics.get names it. An unknown name gives 400 with the names to use.'),
+  search: z.string().optional().describe('Only URLs that contain this text. Upper and lower case are different.'),
   count: z.union([
     z.literal(0),
     z.literal(false),
     z.literal('0'),
     z.literal('false'),
-  ]).optional(),
+  ]).optional().describe('Pass 0 or false to skip the exact count, which is faster. pagination.total is then not the real total, so use hasMore.'),
   ...indexingSitemapFilterShape,
 }).superRefine(refineIndexingSitemapFilter)
 

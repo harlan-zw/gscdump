@@ -2,16 +2,15 @@ import { z } from 'zod'
 import { gscdumpIndexingTransitionFieldSchema } from '../../schemas'
 import { defineSiteRead } from '../define-site-read'
 import { defineResponseObject } from '../http-core'
-import { calendarDate, integerQuery } from '../operation-parts'
+import { calendarDate, pageOf500 } from '../operation-parts'
 
 const indexingTransitionsQuery = z.strictObject({
-  startDate: calendarDate.optional(),
-  endDate: calendarDate.optional(),
-  field: gscdumpIndexingTransitionFieldSchema.optional(),
-  fromValue: z.string().min(1).max(2048).optional(),
-  toValue: z.string().min(1).max(2048).optional(),
-  limit: integerQuery(z.number().int().min(1).max(500), /^(?:[1-9]|[1-9]\d|[1-4]\d{2}|500)$/).optional(),
-  offset: integerQuery(z.number().int().min(0), /^(?:0|[1-9]\d*)$/).optional(),
+  startDate: calendarDate.optional().describe('First day of the window, YYYY-MM-DD. Pass it with endDate, at most 730 days apart. Omit both for the last 90 days.'),
+  endDate: calendarDate.optional().describe('Last day of the window, YYYY-MM-DD. Pass it with startDate. Omit both for the last 90 days.'),
+  field: gscdumpIndexingTransitionFieldSchema.optional().describe('Only changes of this field of the URL Inspection. Omit for all six fields.'),
+  fromValue: z.string().min(1).max(2048).optional().describe('Only changes away from this exact value, in the words of Google, such as Crawled - currently not indexed.'),
+  toValue: z.string().min(1).max(2048).optional().describe('Only changes to this exact value, in the words of Google, such as Submitted and indexed.'),
+  ...pageOf500,
 }).superRefine((value, ctx) => {
   if ((value.startDate === undefined) !== (value.endDate === undefined)) {
     ctx.addIssue({

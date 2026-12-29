@@ -1,11 +1,9 @@
-import type { ZodRawShape, ZodTypeAny } from 'zod'
+import type { z, ZodRawShape, ZodTypeAny } from 'zod'
 import type { CompatibleResponseSchema, HttpV1Scope } from './http-core'
-import { z } from 'zod'
 import { defineResponseObject, defineSuccessResponse } from './http-core'
-import { errorEnvelopeSchemas, partnerResponseMeta, partnerSiteErrors, realtimeSchemas, requestHeaders } from './operation-parts'
+import { errorEnvelopeSchemas, partnerResponseMeta, partnerSiteErrors, realtimeSchemas, requestHeaders, siteParams } from './operation-parts'
 import { GSCDUMP_HTTP_V1_VERSION } from './version'
 
-const siteParams = z.strictObject({ siteId: realtimeSchemas.publicSiteId })
 const errorResponse = errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId)
 
 /**

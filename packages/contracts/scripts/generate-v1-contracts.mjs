@@ -42,6 +42,12 @@ const SDK_NAMES = {
   createTicket: 'createRealtimeTicket',
 }
 
+// The generated code has these names already.
+const TAKEN = {
+  execute: 'the SDK client has a method with this name',
+  siteReads: 'the generated index exports this name',
+}
+
 const HEADER = '// Written by scripts/generate-v1-contracts.mjs. Do not edit it by hand.\n'
 
 async function readOperationFiles() {
@@ -107,7 +113,8 @@ ${reads.map(({ name }, at) => `Object.defineProperty(siteReads, '${name}', { val
   }
   const { createGscdumpV1Protocol, definedReads } = await loadSource(entry, [{
     name: 'v1-definitions',
-    resolveId: id => id === entry ? id : null,
+    // The index can be missing: this script writes it.
+    resolveId: id => id in modules ? id : id === './operations/index.generated' ? index : null,
     load: id => modules[id] ?? null,
   }])
   const others = Object.values(createGscdumpV1Protocol().surfaces).flatMap(surface => Object.entries(surface.operations))
@@ -125,9 +132,14 @@ function collisions(operations) {
     // Each surface has a base path of its own.
     ({ id, method, path }) => `the method and path ${method} ${path.replaceAll(/\{\w+\}/g, '{}')} of the ${id.split('.')[0]} surface`,
   ]
-  return mustDiffer.flatMap(describe => [...Map.groupBy(operations, describe)])
-    .filter(([, owners]) => owners.length > 1)
-    .map(([what, owners]) => `More than one operation has ${what}:\n${owners.map(({ file, id }) => `  packages/contracts/src/v1/${file} (${id})\n`).join('')}`)
+  const places = owners => owners.map(({ file, id }) => `  packages/contracts/src/v1/${file} (${id})\n`).join('')
+  return [
+    ...operations.filter(({ name }) => Object.hasOwn(TAKEN, name))
+      .map(operation => `An operation cannot have the name ${operation.name}, because ${TAKEN[operation.name]}:\n${places([operation])}`),
+    ...mustDiffer.flatMap(describe => [...Map.groupBy(operations, describe)])
+      .filter(([, owners]) => owners.length > 1)
+      .map(([what, owners]) => `More than one operation has ${what}:\n${places(owners)}`),
+  ]
 }
 
 function routeCatalog(surfaces) {
@@ -153,8 +165,9 @@ if (refused.length) {
 }
 await emit('src/v1/operations/index.generated.ts', readsIndex(reads))
 await emit('src/v1/operations/types.generated.ts', readTypes(reads))
-const { createGscdumpV1Documents, createGscdumpV1Protocol, serializeContractDocument } = await loadSource('src/v1/index.ts')
+const { createGscdumpV1Protocol } = await loadSource('src/v1/operations.ts')
 await emit('src/v1/route-catalog.generated.ts', routeCatalog(createGscdumpV1Protocol().surfaces))
+const { createGscdumpV1Documents, serializeContractDocument } = await loadSource('src/v1/documents.ts')
 await mkdir(join(root, 'generated'), { recursive: true })
 for (const [filename, document] of Object.entries(createGscdumpV1Documents()))
   await emit(`generated/${filename}`, serializeContractDocument(document))

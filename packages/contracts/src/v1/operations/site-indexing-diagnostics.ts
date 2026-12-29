@@ -5,8 +5,8 @@ import { defineResponseObject } from '../http-core'
 import { integerQuery } from '../operation-parts'
 
 const indexingDiagnosticsQuery = z.strictObject({
-  sampleIssues: z.union([z.string(), z.array(z.string())]).optional(),
-  sampleLimit: integerQuery(z.number().int().min(1).max(25), /^(?:[1-9]|1\d|2[0-5])$/).optional(),
+  sampleIssues: z.union([z.string(), z.array(z.string())]).optional().describe('Issue types to return sample URLs for, as a list or separated by commas, such as noindex,soft_404. An unknown name gives no sample and no error.'),
+  sampleLimit: integerQuery(z.number().int().min(1).max(25), /^(?:[1-9]|1\d|2[0-5])$/).optional().describe('Sample URLs for each issue type (1 to 25, default 5). Without sampleIssues it does nothing.'),
   ...indexingSitemapFilterShape,
 }).superRefine(refineIndexingSitemapFilter)
 

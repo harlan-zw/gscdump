@@ -5,16 +5,26 @@ const httpsUrl = z.url().refine((value) => {
   return url.protocol === 'https:' && !url.username && !url.password && !url.port && !url.hash && !url.search
 })
 export const indexNowKeyV1Schema = z.string().min(8).max(128).regex(/^[a-z0-9-]+$/i)
-export const indexNowConfigureV1Schema = z.strictObject({ key: indexNowKeyV1Schema, keyLocation: httpsUrl.optional() })
-export const indexNowSwitchHostV1Schema = z.strictObject({ host: z.string().trim().min(1).max(255) })
-export const indexNowSubmitV1Schema = z.strictObject({ urls: z.array(z.url()).min(1).max(1000), idempotencyKey: z.string().min(1).max(128) })
+export const indexNowConfigureV1Schema = z.strictObject({
+  key: indexNowKeyV1Schema.describe('IndexNow key of the Site: 8 to 128 letters, digits, and hyphens. You must verify a new key before the next send.'),
+  keyLocation: httpsUrl.optional().describe('HTTPS URL of the key file on the Site host. Defaults to https://<host>/<key>.txt. You can send only URLs in the directory of this file.'),
+})
+export const indexNowSwitchHostV1Schema = z.strictObject({
+  host: z.string().trim().min(1).max(255).describe('Host name to send for, such as www.example.com. It must belong to this Site, and must serve the key file too.'),
+})
+export const indexNowSubmitV1Schema = z.strictObject({
+  urls: z.array(z.url()).min(1).max(1000).describe('1 to 1000 new or changed URLs on the Site host, inside the directory of the IndexNow key file. One URL outside it refuses the whole call.'),
+  idempotencyKey: z.string().min(1).max(128).describe('Unique key for this batch (1 to 128 characters, such as a UUID). Reuse only with identical URLs to check or retry the same batch.'),
+})
 
 /**
  * Automatic sending: gscdump sends a Site's new and changed sitemap URLs to
  * IndexNow after each sitemap update. It is off until the owner turns it on.
  */
 export const INDEXNOW_AUTOMATIC_SENDING_STATES = ['on', 'off'] as const
-export const indexNowAutomaticSendingUpdateV1Schema = z.strictObject({ automaticSending: z.enum(INDEXNOW_AUTOMATIC_SENDING_STATES) })
+export const indexNowAutomaticSendingUpdateV1Schema = z.strictObject({
+  automaticSending: z.enum(INDEXNOW_AUTOMATIC_SENDING_STATES).describe('With on, gscdump sends new and changed Sitemap URLs after each Sitemap update. It needs a verified key.'),
+})
 
 /** Why one automatic check left changed URLs unsent. */
 export const INDEXNOW_AUTOMATIC_TRUNCATION_REASONS = ['daily-limit', 'scan-limit'] as const

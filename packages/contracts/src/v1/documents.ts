@@ -85,17 +85,18 @@ function objectSchemaProperties(schema: ZodTypeAny): {
   }
 }
 
+// OpenAPI readers show the description of the parameter, and few look inside its schema.
+function parameter(name: string, location: 'path' | 'query' | 'header', required: boolean, property: ContractDocument): ContractDocument {
+  const { description, ...schema } = property
+  return { name, in: location, required, ...(description !== undefined && { description }), schema }
+}
+
 function requestParameters(operation: HttpV1OperationDefinition): ContractDocument[] {
   const parameters: ContractDocument[] = []
   if (operation.request.params) {
     const { properties } = objectSchemaProperties(operation.request.params)
     for (const name of operation.path.matchAll(/\{([^{}]+)\}/g)) {
-      parameters.push({
-        name: name[1],
-        in: 'path',
-        required: true,
-        schema: properties[name[1]!] ?? {},
-      })
+      parameters.push(parameter(name[1]!, 'path', true, properties[name[1]!] ?? {}))
     }
   }
   for (const location of ['query', 'headers'] as const) {
@@ -103,14 +104,8 @@ function requestParameters(operation: HttpV1OperationDefinition): ContractDocume
     if (!schema)
       continue
     const { properties, required } = objectSchemaProperties(schema)
-    for (const [name, property] of Object.entries(properties)) {
-      parameters.push({
-        name,
-        in: location === 'headers' ? 'header' : 'query',
-        required: required.has(name),
-        schema: property,
-      })
-    }
+    for (const [name, property] of Object.entries(properties))
+      parameters.push(parameter(name, location === 'headers' ? 'header' : 'query', required.has(name), property))
   }
   return parameters
 }

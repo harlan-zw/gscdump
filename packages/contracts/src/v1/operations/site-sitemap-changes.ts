@@ -5,7 +5,7 @@ import { defineResponseObject } from '../http-core'
 import { integerQuery } from '../operation-parts'
 
 const sitemapChangesQuery = z.strictObject({
-  days: integerQuery(z.number().int().min(1).max(90), /^(?:[1-9]|[1-8]\d|90)$/).optional(),
+  days: integerQuery(z.number().int().min(1).max(90), /^(?:[1-9]|[1-8]\d|90)$/).optional().describe('Days to look back from now (1 to 90, default 28).'),
 })
 
 const completeSitemapChangesShape = {

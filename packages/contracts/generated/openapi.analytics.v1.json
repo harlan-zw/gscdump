@@ -433,16 +433,19 @@
             "properties": {
               "_constraints": {
                 "additionalProperties": false,
+                "description": "Not used. The query builder adds it.",
                 "properties": {},
                 "type": "object"
               },
               "_filters": {
+                "description": "Conditions of this group.",
                 "items": {
                   "anyOf": [
                     {
                       "additionalProperties": false,
                       "properties": {
                         "dimension": {
+                          "description": "Dimension, metric, or searchType to compare.",
                           "enum": [
                             "page",
                             "query",
@@ -462,9 +465,11 @@
                           "type": "string"
                         },
                         "expression": {
+                          "description": "Value to compare with, as text.",
                           "type": "string"
                         },
                         "operator": {
+                          "description": "How to compare. Use a metric operator, such as metricGte, for a metric.",
                           "enum": [
                             "equals",
                             "notEquals",
@@ -496,6 +501,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "dimension": {
+                          "description": "Dimension, metric, or searchType to compare.",
                           "enum": [
                             "page",
                             "query",
@@ -515,12 +521,15 @@
                           "type": "string"
                         },
                         "expression": {
+                          "description": "Lower end of the range, as text.",
                           "type": "string"
                         },
                         "expression2": {
+                          "description": "Upper end of the range, as text.",
                           "type": "string"
                         },
                         "operator": {
+                          "description": "A range that includes both ends. Use metricBetween for a metric.",
                           "enum": [
                             "between",
                             "metricBetween"
@@ -542,6 +551,7 @@
                 "type": "array"
               },
               "_groupType": {
+                "description": "How to join the conditions of this group: and (default), or or.",
                 "enum": [
                   "and",
                   "or"
@@ -549,6 +559,7 @@
                 "type": "string"
               },
               "_nestedGroups": {
+                "description": "Groups inside this group.",
                 "items": {
                   "$ref": "#/components/schemas/analytics.rows.query.request.body.__schema0"
                 },
@@ -565,16 +576,19 @@
             "properties": {
               "_constraints": {
                 "additionalProperties": false,
+                "description": "Not used. The query builder adds it.",
                 "properties": {},
                 "type": "object"
               },
               "_filters": {
+                "description": "Conditions of this group.",
                 "items": {
                   "anyOf": [
                     {
                       "additionalProperties": false,
                       "properties": {
                         "dimension": {
+                          "description": "Dimension, metric, or searchType to compare.",
                           "enum": [
                             "page",
                             "query",
@@ -594,9 +608,11 @@
                           "type": "string"
                         },
                         "expression": {
+                          "description": "Value to compare with, as text.",
                           "type": "string"
                         },
                         "operator": {
+                          "description": "How to compare. Use a metric operator, such as metricGte, for a metric.",
                           "enum": [
                             "equals",
                             "notEquals",
@@ -628,6 +644,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "dimension": {
+                          "description": "Dimension, metric, or searchType to compare.",
                           "enum": [
                             "page",
                             "query",
@@ -647,12 +664,15 @@
                           "type": "string"
                         },
                         "expression": {
+                          "description": "Lower end of the range, as text.",
                           "type": "string"
                         },
                         "expression2": {
+                          "description": "Upper end of the range, as text.",
                           "type": "string"
                         },
                         "operator": {
+                          "description": "A range that includes both ends. Use metricBetween for a metric.",
                           "enum": [
                             "between",
                             "metricBetween"
@@ -674,6 +694,7 @@
                 "type": "array"
               },
               "_groupType": {
+                "description": "How to join the conditions of this group: and (default), or or.",
                 "enum": [
                   "and",
                   "or"
@@ -681,6 +702,7 @@
                 "type": "string"
               },
               "_nestedGroups": {
+                "description": "Groups inside this group.",
                 "items": {
                   "$ref": "#/components/schemas/analytics.rows.query.request.body.__schema0"
                 },
@@ -901,6 +923,7 @@
         "operationId": "analytics.fleet.summary.query",
         "parameters": [
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -918,6 +941,7 @@
                 "properties": {
                   "comparison": {
                     "default": "prev-period",
+                    "description": "Comparison window: none, prev-period, or yoy (same weekdays 52 weeks earlier). Defaults to prev-period.",
                     "enum": [
                       "none",
                       "prev-period",
@@ -926,19 +950,23 @@
                     "type": "string"
                   },
                   "endDate": {
+                    "description": "Last day, YYYY-MM-DD. Pass with startDate and period: custom.",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string"
                   },
                   "include": {
                     "additionalProperties": false,
+                    "description": "More evidence for each Site.",
                     "properties": {
                       "indexing": {
                         "default": false,
+                        "description": "Include stored URL Inspection counts for each Site (default: false).",
                         "type": "boolean"
                       },
                       "trajectory": {
                         "default": false,
+                        "description": "Include the Trajectory of each Site over its whole record, not over the window (default: false).",
                         "type": "boolean"
                       }
                     },
@@ -950,6 +978,7 @@
                   },
                   "period": {
                     "default": "last-28d",
+                    "description": "Window up to the newest synced day of these Sites (default: last-28d). Use custom with startDate and endDate.",
                     "enum": [
                       "last-7d",
                       "last-28d",
@@ -967,6 +996,7 @@
                   },
                   "searchType": {
                     "default": "web",
+                    "description": "Search type to read (default: web).",
                     "enum": [
                       "web",
                       "image",
@@ -979,6 +1009,7 @@
                     "type": "string"
                   },
                   "siteIds": {
+                    "description": "Up to 50 public Site IDs (s_...). Omit to read the first 50 Sites by URL. An ID that you cannot see is left out without an error.",
                     "items": {
                       "maxLength": 128,
                       "minLength": 1,
@@ -990,6 +1021,7 @@
                   },
                   "sortBy": {
                     "default": "clicks",
+                    "description": "Metric to order Sites by (default: clicks). Use clicksDelta with sortDir asc for the largest drops first.",
                     "enum": [
                       "clicks",
                       "clicksDelta",
@@ -1003,6 +1035,7 @@
                   },
                   "sortDir": {
                     "default": "desc",
+                    "description": "Sort direction: desc (default, largest first) or asc. For a change in clicks or impressions, asc puts the largest drop first. A positive positionDelta is a worse position.",
                     "enum": [
                       "asc",
                       "desc"
@@ -1010,6 +1043,7 @@
                     "type": "string"
                   },
                   "startDate": {
+                    "description": "First day, YYYY-MM-DD. Pass with endDate and period: custom.",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string"
@@ -2344,6 +2378,7 @@
         "operationId": "analytics.reports.query",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -2353,6 +2388,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -2370,8 +2406,10 @@
                 "properties": {
                   "comparison": {
                     "additionalProperties": {},
+                    "description": "The same query over an earlier window, as a whole query. It is not a name such as prev-period.",
                     "properties": {
                       "dimensions": {
+                        "description": "Dimensions to group rows by. The list Report refuses date, and the detail Report needs it.",
                         "items": {
                           "enum": [
                             "page",
@@ -2390,6 +2428,7 @@
                         "type": "array"
                       },
                       "searchType": {
+                        "description": "Search type to read (default: web).",
                         "enum": [
                           "web",
                           "image",
@@ -2409,14 +2448,17 @@
                   },
                   "comparisonOrderBy": {
                     "additionalProperties": false,
+                    "description": "Order rows by their change before rowLimit cuts them. Needs comparison.",
                     "properties": {
                       "column": {
+                        "description": "Order by clicksChange: the clicks now minus the clicks before.",
                         "enum": [
                           "clicksChange"
                         ],
                         "type": "string"
                       },
                       "dir": {
+                        "description": "Use asc for the largest losses first, or desc for the largest gains.",
                         "enum": [
                           "asc",
                           "desc"
@@ -2431,6 +2473,7 @@
                     "type": "object"
                   },
                   "filter": {
+                    "description": "Only rows that are new or lost by impressions, or improving or declining by clicks, against comparison. Without comparison it does nothing.",
                     "enum": [
                       "new",
                       "lost",
@@ -2441,8 +2484,10 @@
                   },
                   "state": {
                     "additionalProperties": {},
+                    "description": "The query, in the form that gscdump/query writes: dimensions, filter, orderBy, rowLimit, startRow, searchType. The filter must hold a date range. All four metrics always come back.",
                     "properties": {
                       "dimensions": {
+                        "description": "Dimensions to group rows by. The list Report refuses date, and the detail Report needs it.",
                         "items": {
                           "enum": [
                             "page",
@@ -2461,6 +2506,7 @@
                         "type": "array"
                       },
                       "searchType": {
+                        "description": "Search type to read (default: web).",
                         "enum": [
                           "web",
                           "image",
@@ -2998,6 +3044,7 @@
         "operationId": "analytics.reports.detail.query",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -3007,6 +3054,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -3024,8 +3072,10 @@
                 "properties": {
                   "comparison": {
                     "additionalProperties": {},
+                    "description": "The same query over an earlier window, as a whole query. It is not a name such as prev-period.",
                     "properties": {
                       "dimensions": {
+                        "description": "Dimensions to group rows by. The list Report refuses date, and the detail Report needs it.",
                         "items": {
                           "enum": [
                             "page",
@@ -3044,6 +3094,7 @@
                         "type": "array"
                       },
                       "searchType": {
+                        "description": "Search type to read (default: web).",
                         "enum": [
                           "web",
                           "image",
@@ -3063,8 +3114,10 @@
                   },
                   "state": {
                     "additionalProperties": {},
+                    "description": "The query, in the form that gscdump/query writes: dimensions, filter, orderBy, rowLimit, startRow, searchType. The filter must hold a date range. All four metrics always come back.",
                     "properties": {
                       "dimensions": {
+                        "description": "Dimensions to group rows by. The list Report refuses date, and the detail Report needs it.",
                         "items": {
                           "enum": [
                             "page",
@@ -3083,6 +3136,7 @@
                         "type": "array"
                       },
                       "searchType": {
+                        "description": "Search type to read (default: web).",
                         "enum": [
                           "web",
                           "image",
@@ -3674,6 +3728,7 @@
         "operationId": "analytics.reports.run",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -3683,6 +3738,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -3699,11 +3755,13 @@
                 "additionalProperties": false,
                 "properties": {
                   "brandTerms": {
+                    "description": "Comma-separated brand terms for the brand Report. Omit to use the saved brand terms of the Site. The other Reports ignore them.",
                     "maxLength": 2000,
                     "minLength": 1,
                     "type": "string"
                   },
                   "comparison": {
+                    "description": "Comparison window: none, prev-period, or yoy (same weekdays 52 weeks earlier). Omit for the default of the Report. The Reports risks and movers cannot run with none.",
                     "enum": [
                       "none",
                       "prev-period",
@@ -3712,25 +3770,30 @@
                     "type": "string"
                   },
                   "end": {
+                    "description": "Last day, YYYY-MM-DD. Must be paired with start.",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string"
                   },
                   "force": {
                     "default": false,
+                    "description": "When true, ignore the stored run and compute the Report again (default: false).",
                     "type": "boolean"
                   },
                   "maxFindings": {
+                    "description": "Maximum findings in each Section (1 to 1000). Defaults to 10 for triage and pre-publish, and 5 for the others.",
                     "maximum": 1000,
                     "minimum": 1,
                     "type": "integer"
                   },
                   "minClicksChange": {
+                    "description": "Smallest change in clicks to include (default 5). Only for movers: the others refuse it.",
                     "maximum": 9007199254740991,
                     "minimum": 0,
                     "type": "integer"
                   },
                   "period": {
+                    "description": "Window preset, or custom with start and end. Omit for the default of the Report. When start and end are there, they win.",
                     "enum": [
                       "last-7d",
                       "last-28d",
@@ -3747,6 +3810,7 @@
                     "type": "string"
                   },
                   "reportId": {
+                    "description": "Report to run. triage needs target and targetKind, and pre-publish needs topic.",
                     "enum": [
                       "health",
                       "risks",
@@ -3760,16 +3824,19 @@
                     "type": "string"
                   },
                   "start": {
+                    "description": "First day, YYYY-MM-DD. Must be paired with end.",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string"
                   },
                   "target": {
+                    "description": "Page URL or search query for triage. The other Reports ignore it.",
                     "maxLength": 2048,
                     "minLength": 1,
                     "type": "string"
                   },
                   "targetKind": {
+                    "description": "Says if target is a page or a query, for triage. The other Reports ignore it.",
                     "enum": [
                       "page",
                       "query"
@@ -3777,6 +3844,7 @@
                     "type": "string"
                   },
                   "topic": {
+                    "description": "Topic or search query to check existing coverage for, for pre-publish. The other Reports ignore it.",
                     "maxLength": 2000,
                     "minLength": 1,
                     "type": "string"
@@ -4416,6 +4484,7 @@
         "operationId": "analytics.rows.query",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -4425,6 +4494,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -4441,6 +4511,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "aggregationType": {
+                    "description": "How Google adds up rows. Only a live read uses it.",
                     "enum": [
                       "auto",
                       "byPage",
@@ -4450,6 +4521,7 @@
                     "type": "string"
                   },
                   "dataState": {
+                    "description": "Days that Google may answer with: final, all (unfinished days too), or hourly_all (needs the dimension hour). Only a live read uses it.",
                     "enum": [
                       "final",
                       "all",
@@ -4458,6 +4530,7 @@
                     "type": "string"
                   },
                   "dimensions": {
+                    "description": "Dimensions to group rows by.",
                     "items": {
                       "enum": [
                         "page",
@@ -4476,9 +4549,11 @@
                     "type": "array"
                   },
                   "filter": {
-                    "$ref": "#/components/schemas/analytics.rows.query.request.body.__schema0"
+                    "$ref": "#/components/schemas/analytics.rows.query.request.body.__schema0",
+                    "description": "Which rows to return, in the form that gscdump/query writes. Without a date range, the read covers all synced days."
                   },
                   "metrics": {
+                    "description": "Metrics to return. Omit for all four.",
                     "items": {
                       "enum": [
                         "clicks",
@@ -4492,8 +4567,10 @@
                   },
                   "orderBy": {
                     "additionalProperties": false,
+                    "description": "Order of the rows. Defaults to clicks, highest first.",
                     "properties": {
                       "column": {
+                        "description": "Metric or date to order by.",
                         "enum": [
                           "clicks",
                           "impressions",
@@ -4504,6 +4581,7 @@
                         "type": "string"
                       },
                       "dir": {
+                        "description": "Sort direction.",
                         "enum": [
                           "asc",
                           "desc"
@@ -4518,14 +4596,17 @@
                     "type": "object"
                   },
                   "prefilter": {
-                    "$ref": "#/components/schemas/analytics.rows.query.request.body.__schema0"
+                    "$ref": "#/components/schemas/analytics.rows.query.request.body.__schema0",
+                    "description": "Metric conditions on stored rows before they are added up. Rows that fail are missing from the sums. A live read refuses it."
                   },
                   "rowLimit": {
+                    "description": "Maximum rows to return (1 to 25000). Defaults to 100, or to 1000 for a live read.",
                     "exclusiveMinimum": 0,
                     "maximum": 25000,
                     "type": "integer"
                   },
                   "searchType": {
+                    "description": "Search type to read (default: web).",
                     "enum": [
                       "web",
                       "image",
@@ -4539,9 +4620,11 @@
                   },
                   "source": {
                     "const": "live",
+                    "description": "Pass live to ask Google now. Omit to read the record of the Site.",
                     "type": "string"
                   },
                   "startRow": {
+                    "description": "Zero-based row offset for paging (default 0).",
                     "maximum": 9007199254740991,
                     "minimum": 0,
                     "type": "integer"
@@ -4910,6 +4993,7 @@
         "operationId": "analytics.sql.query",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -4919,6 +5003,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -4935,16 +5020,19 @@
                 "additionalProperties": false,
                 "properties": {
                   "endDate": {
+                    "description": "Last day to read (YYYY-MM-DD). Must be paired with startDate.",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string"
                   },
                   "limit": {
+                    "description": "Maximum rows to return (1 to 10000, default 1000). It also cuts a larger LIMIT in the SQL.",
                     "maximum": 10000,
                     "minimum": 1,
                     "type": "integer"
                   },
                   "searchType": {
+                    "description": "Search type to read (default: web). The Bing tables ignore it.",
                     "enum": [
                       "web",
                       "image",
@@ -4957,11 +5045,13 @@
                     "type": "string"
                   },
                   "sql": {
+                    "description": "Read-only DuckDB SELECT or WITH query over this Site's tables. analytics.sql.schema lists them.",
                     "maxLength": 16384,
                     "minLength": 1,
                     "type": "string"
                   },
                   "startDate": {
+                    "description": "First day to read (YYYY-MM-DD). Must be paired with endDate. Without both, the query reads the whole history, even with a date filter in the SQL.",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string"
@@ -5416,6 +5506,7 @@
         "operationId": "analytics.sql.schema",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -5425,6 +5516,7 @@
             }
           },
           {
+            "description": "Search type to show dates and row counts for (default: web).",
             "in": "query",
             "name": "searchType",
             "required": false,
@@ -5442,6 +5534,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,

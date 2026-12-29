@@ -25,8 +25,8 @@ Use a named command when there is one. Use this table when there is none.
 | `partner.sites.indexing.bing.sitemaps.submit` | Submit a Sitemap to Bing | changes data |
 | `partner.sites.indexing.indexnow.automatic_sending.update` | Turn IndexNow automatic sending on or off | changes data, can use up IndexNow URLs |
 | `partner.sites.indexing.indexnow.connection.configure` | Configure IndexNow connection | changes data |
-| `partner.sites.indexing.indexnow.connection.switch_host` | Switch IndexNow host | changes data |
-| `partner.sites.indexing.indexnow.connection.verify` | Verify IndexNow key file | changes data |
+| `partner.sites.indexing.indexnow.connection.switch_host` | Switch IndexNow host | changes data, can use up IndexNow URLs |
+| `partner.sites.indexing.indexnow.connection.verify` | Verify IndexNow key file | changes data, can use up IndexNow URLs |
 | `partner.sites.indexing.indexnow.submissions.create` | Submit IndexNow change notifications | changes data, can use up IndexNow URLs |
 | `partner.sites.indexing.inspect.create` | Inspect URLs on demand | changes data, can use up URL Inspections |
 | `partner.sites.indexing.watched.add` | Add Watched URLs | changes data, can use up URL Inspections |

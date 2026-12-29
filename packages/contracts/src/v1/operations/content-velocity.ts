@@ -3,7 +3,7 @@ import { defineSiteRead } from '../define-site-read'
 import { siteDataMeta } from '../operation-parts'
 
 const contentVelocityQuery = z.strictObject({
-  days: z.coerce.number().int().min(1).max(365).optional(),
+  days: z.coerce.number().int().min(1).max(365).optional().describe('Days to look back from today in UTC (1 to 365, default 90).'),
 })
 
 export const getContentVelocity = defineSiteRead({
