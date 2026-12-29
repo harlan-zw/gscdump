@@ -12,8 +12,8 @@ import type {
   OpenSortKey,
   OpenWindow,
 } from './types'
-import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS } from '@gscdump/contracts'
-import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, rawPathOf, table, visibleLine } from './text'
+import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS, parseOpenTarget } from '@gscdump/contracts'
+import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, table, visibleLine } from './text'
 import { noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
 
 export interface ViewContext {
@@ -56,9 +56,20 @@ export async function mapParallel<TItem, TResult>(
   return results
 }
 
-function normalizePageFilter(raw: string): string {
+function normalizePageFilter(raw: string, site: OpenSiteEntry): string {
   const trimmed = raw.trim()
-  return HTTP_SCHEME_RE.test(trimmed) ? rawPathOf(trimmed) : trimmed
+  if (!HTTP_SCHEME_RE.test(trimmed))
+    return trimmed
+  const parsed = parseOpenTarget(trimmed)
+  if (parsed._tag === 'Err' || parsed.value._tag !== 'Page' || parsed.value.host !== site.host)
+    throw new OpenFailure(`Use a Page URL on ${site.host} for this Site.`, 'invalid_filter')
+  return parsed.value.path
+}
+
+function domainScope(site: OpenSiteEntry): string | null {
+  return site.siteUrl.toLowerCase().startsWith('sc-domain:')
+    ? 'Search and query totals include all hosts in the Domain property.'
+    : null
 }
 
 function displayPageFilter(raw: string): string {
@@ -533,7 +544,7 @@ async function renderDaily(ctx: ViewContext): Promise<{ text: string, window: Op
     kind: 'timeseries',
     window,
     searchType,
-    page: pageFilter ? normalizePageFilter(pageFilter) : undefined,
+    page: pageFilter ? normalizePageFilter(pageFilter, ctx.site) : undefined,
     query: queryFilter,
     includeComparison: true,
     signal: ctx.signal,
@@ -543,6 +554,7 @@ async function renderDaily(ctx: ViewContext): Promise<{ text: string, window: Op
   const daily = data.daily ?? []
   const text = lines(
     `${ctx.site.host}:daily  ${about}, ${windowLabel(window)} (${searchType})`,
+    domainScope(ctx.site),
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
     !hasAnyImpressions(data.totals, data.prevTotals)
@@ -570,7 +582,7 @@ async function renderPages(ctx: ViewContext): Promise<{ text: string, window: Op
     kind: 'pages',
     window,
     searchType,
-    page: ctx.filters.page ? normalizePageFilter(ctx.filters.page) : undefined,
+    page: ctx.filters.page ? normalizePageFilter(ctx.filters.page, ctx.site) : undefined,
     limit: Math.max(limit, 50),
     sort,
     includeComparison: true,
@@ -584,6 +596,7 @@ async function renderPages(ctx: ViewContext): Promise<{ text: string, window: Op
     : `${sorted.length} of ${data.totalRows ?? sorted.length}`
   const text = lines(
     `${ctx.site.host}:pages  ${windowLabel(window)} (${searchType}). ${countSummary}.`,
+    domainScope(ctx.site),
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
     sorted.length > 0
@@ -603,7 +616,7 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
   const limit = parsePositiveInt(ctx.filters.limit, 'limit', 1, MAX_ROWS) ?? DEFAULT_ROWS
   const sort = parseSortFilter(ctx.filters.sort, 'clicks')
   const pageFilter = ctx.filters.page ?? ctx.filters.pageUrl
-  const normalizedPage = pageFilter ? normalizePageFilter(pageFilter) : undefined
+  const normalizedPage = pageFilter ? normalizePageFilter(pageFilter, ctx.site) : undefined
 
   const data = await ctx.adapter.readAnalytics(ctx.site, {
     kind: normalizedPage ? 'page-queries' : 'queries',
@@ -625,6 +638,7 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
   const unavailableReason = sorted.length === 0 ? analyticsUnavailableReason(data) : null
   const text = lines(
     `${ctx.site.host}:queries${pageFilter ? ` for ${displayPageFilter(pageFilter)}` : ''}  ${windowLabel(window)} (${searchType}). ${countSummary}.`,
+    domainScope(ctx.site),
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
     sorted.length > 0
@@ -937,9 +951,7 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
 
   const text = lines(
     `${pageHost}${path}  ${windowLabel(window)} (${searchType})`,
-    pageHost === host && ctx.site.siteUrl.toLowerCase().startsWith('sc-domain:')
-      ? 'Search and query totals include this path across all hosts in the Domain property.'
-      : null,
+    pageHost === host ? domainScope(ctx.site) : null,
     ...formatDataStates(ctx.dataStates),
     part(trend, 'search', (data) => {
       if (!hasAnyImpressions(data.totals, data.prevTotals))

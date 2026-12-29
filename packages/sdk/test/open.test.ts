@@ -635,6 +635,29 @@ describe('@gscdump/sdk/open', () => {
     expect(adapter.readAnalytics).not.toHaveBeenCalled()
   })
 
+  it('checks the host before converting full Page filters to paths', async () => {
+    const adapter = createFakeAdapter()
+    const filters = ['daily,pageUrl', 'pages,page', 'queries,page']
+    const rejected = await openTargets(adapter, {
+      targets: filters.map(filter => `example.com:${filter}=https://blog.example.com/docs`),
+      now: NOW,
+    })
+    for (const result of rejected) {
+      expect(result._tag).toBe('Failed')
+      expect(result.text).toContain('example.com')
+    }
+    expect(adapter.readAnalytics).not.toHaveBeenCalled()
+
+    const accepted = await openTargets(adapter, {
+      targets: filters.map(filter => `example.com:${filter}=https://example.com/docs`),
+      now: NOW,
+    })
+    for (const result of accepted) {
+      expect(result._tag).toBe('Opened')
+      expect(result.text).toContain('all hosts in the Domain property')
+    }
+  })
+
   it('skips hosted comparison when the current window is only partially covered', async () => {
     const queryAnalyticsRows = vi.fn(async () => ({
       data: { rows: [{ date: '2026-04-06', clicks: 20, impressions: 200, ctr: 0.1, position: 3 }] },
