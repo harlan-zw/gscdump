@@ -667,6 +667,7 @@ If submission fails, mention it and continue. Never retry an uncertain submissio
   and `indexing watch remove` deletes Watched URL inspections.
 - **`api` asks for consent by contract.** Every operation that changes something, or that can use something up, stops without `--yes`.
   The message says what it does. Show that to the user before you add `--yes`. No field of the body replaces it.
+  If an error says that the change can have happened, read the result first. Never send the change again without that.
   Write text that you copied from a website as `--option=TEXT`, so that the CLI cannot read it as an option.
 - **Check which commands accept `--yes`.** Pass it only when the command's
   `--help` lists it. Follow the reporting rules above for papercuts and telemetry.

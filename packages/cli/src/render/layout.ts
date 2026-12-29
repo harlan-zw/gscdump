@@ -29,6 +29,16 @@ export function quotedText(value: unknown, limit = 500): string {
   return `"${text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text}"`
 }
 
+/**
+ * JSON that is safe in a terminal. `JSON.stringify` escapes the first 32
+ * control codes. The others stay raw, and so do the invisible marks that can
+ * change the direction of text. They are escaped here. The value is the same.
+ */
+export function jsonText(value: unknown, indent?: number): string {
+  return JSON.stringify(value, null, indent)
+    .replace(/[\u007F-\u009F\p{Cf}\p{Zl}\p{Zp}]/gu, mark => Array.from({ length: mark.length }, (_, index) => `\\u${mark.charCodeAt(index).toString(16).padStart(4, '0')}`).join(''))
+}
+
 export function contentWidth(options: OutputOptions): number {
   return Math.max(1, (Number.isFinite(options.columns) ? Math.floor(options.columns) : 80) - 2)
 }

@@ -13,7 +13,7 @@ import { isUsageError } from './command-registry'
 import { describeHostedError, describeRecordReadRefusal } from './hosted-query'
 import { HOSTED_SESSION_EXPIRED, hostedV1UnauthorizedStop, isHostedV1Error, isServerText, isSessionExpiredError } from './hosted-session'
 import { quotaStopOf } from './quota-ledger'
-import { cleanLine, quotedText } from './render/layout'
+import { cleanLine, jsonText, quotedText } from './render/layout'
 import { useCliRuntime } from './runtime'
 import { isUserStop, stopDetailsOf } from './stop'
 
@@ -320,7 +320,7 @@ function cleanMessage(text: string): string {
 export async function reportCliError(error: unknown, options: ReportCliErrorOptions): Promise<void> {
   const report = describeCliError(error)
   if (options.json)
-    (options.writeStdout ?? ((value: string) => console.log(value)))(JSON.stringify({ error: jsonErrorOf(report) }, null, 2))
+    (options.writeStdout ?? ((value: string) => console.log(value)))(jsonText({ error: jsonErrorOf(report) }, 2))
   const red = (text: string): string => options.color ? `\x1B[31m${text}\x1B[0m` : text
   const lines: string[] = []
   switch (report.kind) {
