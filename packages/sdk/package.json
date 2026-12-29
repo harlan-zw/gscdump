@@ -106,6 +106,11 @@
       "import": "./dist/lifecycle.mjs",
       "default": "./dist/lifecycle.mjs"
     },
+    "./open": {
+      "types": "./dist/open/index.d.mts",
+      "import": "./dist/open/index.mjs",
+      "default": "./dist/open/index.mjs"
+    },
     "./period": {
       "types": "./dist/period.d.mts",
       "import": "./dist/period.mjs",

@@ -33,6 +33,7 @@ import {
   getIndexingStatus,
   requestIndexing,
 } from '../handlers/indexing'
+import { runOpenHandler } from '../handlers/open'
 import { listReports, runReportHandler } from '../handlers/reports'
 import { getSitemap, listSitesWithSitemaps } from '../handlers/sites'
 import { runSqlHandler } from '../handlers/sql'
@@ -44,6 +45,7 @@ import {
   listReportsInput,
   listSitemapsInput,
   listSitesInput,
+  openInput,
   requestIndexingInput,
   runReportInput,
   runSqlInput,
@@ -622,6 +624,25 @@ export function createGscMcpServer(options: CreateGscMcpServerOptions): McpServe
         { delayMs: (delayMs as number | undefined) ?? 100, concurrency: (concurrency as number | undefined) ?? 1 },
       )
       return { content: [{ type: 'text', text: JSON.stringify(results, null, 2) }] }
+    },
+  )
+
+  registerTool(
+    'open',
+    {
+      description: [
+        'Read stored local Store data as compact plain text for 1 to 20 targets in one call. Never spends Google API quota and changes nothing.',
+        'Targets: "sites", "<host>", "<host>:clicks|daily|pages|queries|indexing|sitemaps|bing|tables[,key=value]", or a full Page URL "https://<host>/<path>".',
+        'Preserves date coverage, Site data states, and stored URL Inspection verdicts.',
+      ].join(' '),
+      inputSchema: openInput.shape,
+    },
+    async (args) => {
+      const result = await runOpenHandler(args as import('../types').OpenToolInput, getStore)
+      return {
+        ...(result.isError ? { isError: true } : {}),
+        content: [{ type: 'text', text: result.text }],
+      }
     },
   )
 

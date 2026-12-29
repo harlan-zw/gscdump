@@ -1,0 +1,176 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createSitemapListStore } from '@gscdump/engine/entities'
+import { resetNodeDuckDB } from '@gscdump/engine/node'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { runCli } from '../src/cli'
+import { recordInspections } from '../src/local-entities'
+import { createLocalStore } from '../src/local-store'
+import { recordStoreSite } from '../src/store-sites'
+
+describe('gscdump open CLI command', () => {
+  let configDir: string
+  let dataDir: string
+
+  beforeEach(async () => {
+    resetNodeDuckDB()
+    configDir = await mkdtemp(join(tmpdir(), 'gscdump-open-cfg-'))
+    dataDir = await mkdtemp(join(tmpdir(), 'gscdump-open-data-'))
+    await writeFile(join(configDir, 'config.json'), JSON.stringify({ dataDir }), 'utf8')
+
+    const store = createLocalStore({ dataDir })
+    const site = 'sc-domain:example.com'
+    await recordStoreSite(dataDir, site)
+    const siteId = store.siteIdFor(site)
+    const tenant = { userId: store.userId, siteId }
+
+    await store.engine.writeDay({ ...tenant, table: 'dates', date: '2026-04-10', searchType: 'web' }, [
+      { date: '2026-04-10', clicks: 40, impressions: 800, sum_position: 3200 },
+    ])
+    await store.engine.writeDay({ ...tenant, table: 'pages', date: '2026-04-10', searchType: 'web' }, [
+      { url: '/docs', date: '2026-04-10', clicks: 25, impressions: 500, sum_position: 1500 },
+      { url: '/pricing', date: '2026-04-10', clicks: 15, impressions: 300, sum_position: 1200 },
+    ])
+    await store.engine.writeDay({ ...tenant, table: 'page_queries', date: '2026-04-10', searchType: 'web' }, [
+      { url: '/docs', query: 'gscdump docs', date: '2026-04-10', clicks: 20, impressions: 300, sum_position: 600 },
+    ])
+
+    await recordInspections(store.dataSource, tenant, new Map(), [
+      {
+        url: 'https://example.com/docs',
+        inspectedAt: '2026-04-10T10:00:00Z',
+        indexStatus: 'PASS',
+        coverageState: 'Submitted and indexed',
+        lastCrawlTime: '2026-04-09T00:00:00Z',
+      },
+      {
+        url: 'https://example.com/draft',
+        inspectedAt: '2026-04-10T10:00:00Z',
+        indexStatus: 'NEUTRAL',
+        coverageState: 'Crawled - currently not indexed',
+        lastCrawlTime: '2026-04-08T00:00:00Z',
+      },
+    ])
+
+    await createSitemapListStore({ dataSource: store.dataSource }).save(tenant, {
+      version: 1,
+      fetchedAt: '2026-04-10T12:00:00Z',
+      sitemaps: [{
+        path: 'https://example.com/sitemap.xml',
+        type: 'WEB',
+        isPending: false,
+        isSitemapsIndex: false,
+        lastSubmitted: '2026-04-01T00:00:00Z',
+        lastDownloaded: '2026-04-10T00:00:00Z',
+        warnings: 0,
+        errors: 0,
+        contents: [{ type: 'web', submitted: 2, indexed: 1 }],
+      }],
+    })
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    resetNodeDuckDB()
+    await rm(configDir, { recursive: true, force: true })
+    await rm(dataDir, { recursive: true, force: true })
+  })
+
+  it('batches multiple targets in Local mode as compact text', async () => {
+    const stdout: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((...args) => stdout.push(args.map(String).join(' ')))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const code = await runCli({
+      rawArgs: [
+        '--mode',
+        'local',
+        '--config-dir',
+        configDir,
+        'open',
+        'sites',
+        'example.com',
+        'example.com:pages',
+        'example.com:indexing',
+        'example.com:sitemaps',
+        'example.com:tables',
+        'https://example.com/docs',
+        '--days',
+        '7',
+      ],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+
+    expect(code).toBe(0)
+    const output = stdout.join('\n')
+    expect(output).toContain('example.com')
+    expect(output).toContain('/docs')
+    expect(output).toContain('1 indexed, 1 not indexed, 0 pending of 2 checked URLs')
+    expect(output).toContain('/sitemap.xml')
+    expect(output).toContain('pages(')
+    expect(output).toContain('verdict PASS, coverage "Submitted and indexed"')
+    expect(output).toContain('"gscdump docs"')
+  })
+
+  it('supports --json output with structured opened target metadata', async () => {
+    const stdout: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((...args) => stdout.push(args.map(String).join(' ')))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const code = await runCli({
+      rawArgs: [
+        '--mode',
+        'local',
+        '--config-dir',
+        configDir,
+        'open',
+        'example.com:pages',
+        '--days',
+        '7',
+        '--json',
+      ],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+
+    expect(code).toBe(0)
+    const parsed = JSON.parse(stdout.join('\n'))
+    expect(parsed.mode).toBe('local')
+    expect(parsed.targets).toHaveLength(1)
+    expect(parsed.targets[0]._tag).toBe('Opened')
+    expect(parsed.targets[0].meta.list).toBe('pages')
+    expect(parsed.targets[0].text).toContain('/docs')
+  })
+
+  it('rejects missing targets and >20 targets with exit code 1', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const stderr: string[] = []
+    vi.spyOn(console, 'error').mockImplementation((...args) => stderr.push(args.map(String).join(' ')))
+
+    const emptyCode = await runCli({
+      rawArgs: ['--mode', 'local', '--config-dir', configDir, 'open'],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    expect(emptyCode).toBe(1)
+
+    const tooManyCode = await runCli({
+      rawArgs: [
+        '--mode',
+        'local',
+        '--config-dir',
+        configDir,
+        'open',
+        ...Array.from<string>({ length: 21 }).fill('example.com'),
+      ],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    expect(tooManyCode).toBe(1)
+    expect(stderr.join('\n')).toContain('up to 20 targets')
+
+    const notFoundCode = await runCli({
+      rawArgs: ['--mode', 'local', '--config-dir', configDir, 'open', 'missing.example.org'],
+      environment: { GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    expect(notFoundCode).toBe(1)
+  })
+})

@@ -86,7 +86,7 @@ Otherwise, Hosted login prints the approval URL, the window, and `Waiting for br
 Give the URL and the window to the user. The CLI waits up to 30 minutes.
 A late approval stops the CLI with `Authorization expired`. Run `gscdump auth login --mode hosted` again.
 
-Hosted mode can run these commands: `sites`, `sites available`, `sites connect`, `sites coverage`, `fleet`, `annotations list|create|update|delete`, `query`, `sql`, `report`,
+Hosted mode can run these commands: `sites`, `sites available`, `sites connect`, `sites coverage`, `fleet`, `open`, `annotations list|create|update|delete`, `query`, `sql`, `report`,
 `analyze` (`device-gap`, `position-distribution`, `ctr-curve`, `dark-traffic`, `content-velocity`, `keyword-breadth`),
 `sitemaps current`, `sitemaps history`, `sitemaps membership`, `sitemaps lastmod`, `sitemaps export`, `sitemaps inspect`, `sitemaps visibility`,
 `indexing urls`, `indexing inspect --yes`, `indexing summary`, `indexing watch list|add|remove`,
@@ -297,6 +297,7 @@ A routing stop also has `siteUrl`. `STORE_RANGE_NOT_COVERED` adds `missingDates`
 | --- | --- |
 | `gscdump sites` | Local mode: list Google Sites and permission levels. Hosted mode: list hosted Sites and sync state (`sites available` lists connectable properties, `sites connect` connects a Site, `sites coverage` checks recorded window coverage) |
 | `gscdump fleet` | Ranked totals, period deltas, coverage, and deduplicated totals across every Site in Local or Hosted mode |
+| `gscdump open <targets...>` | Compact plain-text reader for 1 to 20 targets (`sites`, `<host>`, `<host>:clicks\|daily\|pages\|queries\|indexing\|sitemaps\|bing\|tables`, or `https://<host>/<path>`) in Local or Hosted mode |
 | `gscdump annotations` | Hosted: list chart annotations (custom + Google Search updates), create, update, and delete custom annotations |
 | `gscdump bing login`, `status`, `logout` | Manage Bing authentication and check connections |
 | `gscdump bing sites` | List Bing Sites and connection details |
@@ -324,7 +325,7 @@ A routing stop also has `siteUrl`. `STORE_RANGE_NOT_COVERED` adds `missingDates`
 | `gscdump auth` | `status`, `login`, `logout`, `refresh` |
 | `gscdump doctor` | Health checks for auth, scopes, Store, and reachability |
 | `gscdump init` | First-time setup. Without a terminal it never prompts: it uses a service account or environment credentials, or fails with both setup paths |
-| `gscdump mcp` | Start read-only Google MCP tools and local Store `run-sql` in Local mode. `--allow-writes` adds Site, Sitemap, and indexing changes. Hosted mode uses `https://gscdump.com/mcp` |
+| `gscdump mcp` | Start read-only Google MCP tools plus local Store `open` and `run-sql` in Local mode. `--allow-writes` adds Site, Sitemap, and indexing changes. Hosted mode uses `https://gscdump.com/mcp` |
 | `gscdump skill install` | Copy this skill into an agent skill directory |
 | `gscdump papercut` | Report a CLI problem to gscdump.com |
 | `gscdump telemetry record` | Explicitly record bounded, declared task quality without prompts or output bodies |
@@ -338,6 +339,23 @@ Hosted MCP reads Bing for Sites linked to Bing, with `list-bing-sites`, `get-bin
 By default `gscdump mcp` registers no tool that changes Google state.
 Start it with `--allow-writes` only when the user asks for MCP Site, Sitemap, verification, or indexing changes.
 A failed Google request returns its status, Google's explanation, and the next step in the tool result.
+
+## Compact multi-target reads with `open`
+
+`gscdump open` reads stored data for 1 to 20 targets in one call, in Local or Hosted mode. It spends no live Google quota and changes nothing.
+
+```sh
+gscdump open sites
+gscdump open example.com example.com:clicks example.com:indexing
+gscdump open example.com:pages,limit=10 example.com:queries,page=/docs
+gscdump open https://example.com/pricing --days 28
+gscdump open --at example.com:indexing /pricing /docs
+```
+
+- Targets: `sites`, `<host>`, `<host>:<list>[,key=value]`, or a full Page URL (`https://<host>/<path>`).
+- Lists: `clicks`, `daily`, `pages`, `queries`, `indexing`, `sitemaps`, `bing`, `tables`.
+- Pass `--days N`, `--start`/`--end`, `--type <searchType>`, `--mode local|hosted`, or `--json` for structured output.
+- Output preserves date coverage, Site data states (`empty`, `partial`, `stale`, `paused`, `sync_failed`, `unconnected`), and Count freshness. `unknown` never means zero.
 
 ## Sync before local analysis
 

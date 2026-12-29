@@ -28,6 +28,11 @@ export const fleetCommandMeta = {
   description: 'Summarize search analytics and period deltas across all Sites in your Fleet',
 }
 
+export const openCommandMeta = {
+  name: 'open',
+  description: 'Read stored Search Console, indexing, sitemap, Bing, and SQL table data for up to 20 targets as compact text',
+}
+
 export const sitemapsCommandMeta = {
   name: 'sitemaps',
   description: 'Manage sitemaps',

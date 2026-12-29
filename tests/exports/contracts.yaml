@@ -144,13 +144,23 @@
   inspectionIndexSchema: object
   inspectionRecordRawSchema: object
   isGenerativeAiTable: function
+  isOpenList: function
   legacyHistoryNoticeSchema: object
   lifecycleErrorCodes: object
   lifecycleErrorSchema: object
   lifecycleProgressSchema: object
   multiSeriesStackedDaily: function
+  OPEN_ITEMS_MAX: number
+  OPEN_LISTS: object
+  OPEN_MAX_DAYS: number
+  OPEN_TARGET_MAX_CHARS: number
+  OPEN_TARGETS_MAX: number
+  openListSchema: object
+  openTargetInputSchema: object
+  openTargetsRequestSchema: object
   parseEntitlementRefusal: function
   parseGrantedScopes: function
+  parseOpenTarget: function
   parseRecordReadRefusal: function
   partnerControlEndpointSchemas: object
   partnerEndpointSchemas: object
@@ -205,6 +215,7 @@
   siteDataStatesV1Schemas: object
   siteDataStateV1Schemas: object
   siteHoldReasonSchema: object
+  siteHost: function
   siteIntIdCrosswalkResponseSchema: object
   siteListItemSchema: object
   sitemapChangesCompletenessSchema: object
