@@ -25,9 +25,10 @@ import type {
   OpenWindow,
 } from './types'
 import { isGscdumpV1Error } from '../v1/http'
-import { rawPathOf } from './text'
+import { quoted, rawPathOf } from './text'
 import {
   fromAnswerDataState,
+  HOSTED_LIST_NOTE,
   hostOfSiteUrl,
   inclusiveDayCount,
   noticesFromSiteDataStates,
@@ -52,8 +53,11 @@ function toOpenFailure(error: unknown): OpenFailure {
   return new OpenFailure(error instanceof Error ? error.message : String(error))
 }
 
+/** The same path with or without its last slash. The query string stays as it is. */
 function otherSlash(path: string): string {
-  return path.endsWith('/') ? path.slice(0, -1) || '/' : `${path}/`
+  const query = path.indexOf('?')
+  const pathname = query < 0 ? path : path.slice(0, query)
+  return `${pathname.endsWith('/') ? pathname.slice(0, -1) || '/' : `${pathname}/`}${path.slice(pathname.length)}`
 }
 
 function formatDateValue(value: unknown): string {
@@ -232,10 +236,17 @@ function mergeLegacyHistory(
   }
 }
 
+/** A failed comparison leaves the current window readable, but the answer must say why it has no change. */
+function comparisonNotRead(error: unknown): { rows: null, dataState: null, warnings: string[], legacyHistory?: undefined } {
+  return { rows: null, dataState: null, warnings: [`The comparison window was not read. ${toOpenFailure(error).message}`] }
+}
+
 function canonicalHref(value: string): string {
   return URL.parse(value)?.href ?? value
 }
 
+/** The most rows that one read returns. */
+const ANALYTICS_ROWS_MAX = 25_000
 const INSPECTION_PAGE_LIMIT = 500
 const INSPECTION_MAX_PAGES = 5
 
@@ -426,12 +437,12 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
                 rowLimit: Math.min(25_000, span + 8),
                 orderBy: { column: 'date', dir: 'asc' },
                 signal,
-              }).catch(() => null)
+              }).catch(comparisonNotRead)
             : Promise.resolve(null),
         ])
         const daily = toDailyRows(current.rows)
         const totals = daily.length > 0 ? aggregateMetrics(current.rows) : null
-        const prevTotals = previous && previous.rows.length > 0 ? aggregateMetrics(previous.rows) : null
+        const prevTotals = previous?.rows?.length ? aggregateMetrics(previous.rows) : null
         const legacyHistory = mergeLegacyHistory(current.legacyHistory, previous?.legacyHistory)
         return {
           window,
@@ -455,7 +466,10 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
               ? 'country'
               : 'query'
       const orderBy = orderByForSort(query.sort)
-      const fetchLimit = Math.min(500, Math.max(query.limit ?? 25, query.sort === 'clicks-change' ? 500 : wantComparison ? 200 : 50))
+      // A page that lost its clicks is not in the top rows of the current window, so clicks-change needs all rows.
+      const fetchLimit = query.sort === 'clicks-change'
+        ? ANALYTICS_ROWS_MAX
+        : Math.min(500, Math.max(query.limit ?? 25, wantComparison ? 200 : 50))
       const [current, previous] = await Promise.all([
         queryRows(site, [dimension], window, searchType, {
           page,
@@ -471,13 +485,13 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
               rowLimit: fetchLimit,
               orderBy,
               signal,
-            }).catch(() => null)
+            }).catch(comparisonNotRead)
           : Promise.resolve(null),
       ])
 
       const currentTruncated = current.rows.length >= fetchLimit
-      const previousTruncated = Boolean(previous && previous.rows.length >= fetchLimit)
-      const rows = mergeDimensionRows(current.rows, previous?.rows, dimension, {
+      const previousTruncated = Boolean(previous?.rows && previous.rows.length >= fetchLimit)
+      const rows = mergeDimensionRows(current.rows, previous?.rows ?? undefined, dimension, {
         currentTruncated,
         previousTruncated,
       })
@@ -486,7 +500,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         window,
         coverage,
         totals: current.rows.length > 0 ? aggregateMetrics(current.rows) : null,
-        prevTotals: previous && previous.rows.length > 0 ? aggregateMetrics(previous.rows) : null,
+        prevTotals: previous?.rows?.length ? aggregateMetrics(previous.rows) : null,
         rows,
         totalRows: rows.length,
         rowsTruncated: currentTruncated || previousTruncated,
@@ -582,31 +596,36 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         let samePathMatch: UrlRow | undefined
         let altPathMatch: UrlRow | undefined
         const answerStates: (OpenDataStateNotice | null)[] = []
-        let offset = 0
-        let hasMore = false
 
-        for (let page = 0; page < INSPECTION_MAX_PAGES; page++) {
-          const response = await client.listSiteIndexingUrls(
-            {
-              params: { siteId: site.siteId },
-              query: { search: targetPath, limit: INSPECTION_PAGE_LIMIT, offset, count: 0 },
-            },
-            { signal: opts?.signal },
-          )
-          answerStates.push(fromAnswerDataState(response.meta.dataState))
-          const urls = response.data.urls
-          exactMatch ??= urls.find(row => row.url === url || canonicalHref(row.url) === targetHref)
-          if (exactMatch) {
-            hasMore = false
-            break
+        /** Read the URLs that contain `search`. The answer says if the list has more of them. */
+        const readUrls = async (search: string): Promise<boolean> => {
+          let offset = 0
+          for (let page = 0; page < INSPECTION_MAX_PAGES; page++) {
+            const response = await client.listSiteIndexingUrls(
+              {
+                params: { siteId: site.siteId },
+                query: { search, limit: INSPECTION_PAGE_LIMIT, offset, count: 0 },
+              },
+              { signal: opts?.signal },
+            )
+            answerStates.push(fromAnswerDataState(response.meta.dataState))
+            const urls = response.data.urls
+            exactMatch ??= urls.find(row => row.url === url || canonicalHref(row.url) === targetHref)
+            samePathMatch ??= urls.find(row => sameHost(row.url) && rawPathOf(row.url) === targetPath)
+            altPathMatch ??= urls.find(row => sameHost(row.url) && rawPathOf(row.url) === alternatePath)
+            if (exactMatch || !response.data.pagination.hasMore)
+              return false
+            if (urls.length === 0)
+              return true
+            offset += urls.length
           }
-          samePathMatch ??= urls.find(row => sameHost(row.url) && rawPathOf(row.url) === targetPath)
-          altPathMatch ??= urls.find(row => sameHost(row.url) && rawPathOf(row.url) === alternatePath)
-          hasMore = Boolean(response.data.pagination.hasMore)
-          if (!hasMore || urls.length === 0)
-            break
-          offset += urls.length
+          return true
         }
+
+        const hasMore = await readUrls(targetPath)
+        // `/docs` also finds `/docs/`, but `/docs/` does not find `/docs`.
+        const siblingCut = !hasMore && !exactMatch && !samePathMatch && !alternatePath.includes(targetPath)
+          && await readUrls(alternatePath)
 
         const dataStates = collectStates(site, ['indexing'], now(), answerStates)
         if (!exactMatch && hasMore) {
@@ -625,6 +644,9 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
             lastCrawlTime: null,
             lastCheckedAt: null,
             dataStates,
+            note: siblingCut
+              ? `The lookup of ${quoted(alternatePath)} stopped after ${INSPECTION_PAGE_LIMIT * INSPECTION_MAX_PAGES} URLs, so it can have a verdict. ${HOSTED_LIST_NOTE}`
+              : HOSTED_LIST_NOTE,
           }
         }
         return {

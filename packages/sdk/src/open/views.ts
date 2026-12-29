@@ -14,7 +14,7 @@ import type {
 } from './types'
 import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS, OPEN_TARGET_MAX_CHARS, parseOpenTarget } from '@gscdump/contracts'
 import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, table, visibleLine } from './text'
-import { domainPropertyHost, hostOfSiteUrl, inclusiveDayCount, noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
+import { domainPropertyHost, HOSTED_LIST_NOTE, hostOfSiteUrl, inclusiveDayCount, noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
 
 export interface ViewContext {
   adapter: OpenAdapter
@@ -278,6 +278,12 @@ function sortDimensionRows(rows: readonly OpenDimensionRow[], sort: OpenSortKey)
     default:
       return copy.sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions || a.key.localeCompare(b.key))
   }
+}
+
+function unusedChangeSort(rows: readonly OpenDimensionRow[], sort: OpenSortKey): string | null {
+  return sort === 'clicks-change' && rows.length > 0 && rows.every(row => row.prevClicks === undefined)
+    ? 'sort=clicks-change was not used, because no comparison window was read. Rows are in order of impressions.'
+    : null
 }
 
 function parseSortFilter(raw: string | undefined, fallback: OpenSortKey = 'clicks'): OpenSortKey {
@@ -680,6 +686,7 @@ async function renderPages(ctx: ViewContext): Promise<{ text: string, window: Op
     sorted.length > 0
       ? table(['page', 'clicks', 'impressions', 'ctr', 'pos'], sorted.map(row => [pathOf(row.key), ...dimensionCells(row, hasComp)]))
       : emptySearchNotice(ctx, data.coverage),
+    unusedChangeSort(sorted, sort),
     ...dedupeWarnings(data.warnings),
     'filters: days, startDate, endDate, searchType, limit, sort=clicks|impressions|clicks-change|position, page',
   )
@@ -728,6 +735,7 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
             ? `queries: unknown (${unavailableReason})`
             : 'No search queries reported for this page in this window. Google omits rare queries, so the page can still hold clicks.')
         : emptySearchNotice(ctx, data.coverage),
+    unusedChangeSort(sorted, sort),
     sorted.length > 0 && 'Google omits rare queries, so listed query clicks can be lower than Site or page totals.',
     ...dedupeWarnings(data.warnings),
     'filters: days, startDate, endDate, searchType, limit, sort=clicks|impressions|clicks-change|position, page, query',
@@ -756,7 +764,8 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
   // Exact-URL lookup mode: `--at example.com:indexing /a /b`
   if (ctx.items.length > 0) {
     const lookupHost = ctx.targetHost ?? host
-    const urls = ctx.items.map(item => HTTP_SCHEME_RE.test(item) ? item : `https://${lookupHost}${item.startsWith('/') ? item : `/${item}`}`)
+    const scheme = /^http:/i.test(ctx.site.siteUrl) ? 'http' : 'https'
+    const urls = ctx.items.map(item => HTTP_SCHEME_RE.test(item) ? item : `${scheme}://${lookupHost}${item.startsWith('/') ? item : `/${item}`}`)
     if (ctx.adapter.mode === 'hosted' && (lookupHost !== host || urls.some(url => hostOfSiteUrl(url) !== host)))
       throw new OpenFailure(`Use URLs on the registered host ${host} for this Site.`, 'invalid_target')
     const lookups = await mapParallel(urls, async (url) => {
@@ -791,7 +800,7 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
         inspection ? (inspection.verdict ?? 'unknown') : 'not_inspected',
         inspection ? quoted(inspection.coverageState ?? 'unknown', 60) : 'unknown',
         inspection ? day(inspection.lastCrawlTime) : '-',
-        inspection ? day(inspection.lastCheckedAt) : 'never',
+        inspection ? day(inspection.lastCheckedAt) : 'unknown',
       ]
     })
     return {
@@ -800,6 +809,7 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
         ...formatDataStates(ctx.dataStates),
         table(['url', 'verdict', 'coverage state', 'last crawl', 'checked'], rows),
         'not_inspected means no stored URL Inspection verdict was found; it does not mean excluded or indexed.',
+        ctx.adapter.mode === 'hosted' && lookups.some(entry => entry.status === 'read' && !entry.inspection) && HOSTED_LIST_NOTE,
       ),
     }
   }

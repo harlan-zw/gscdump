@@ -34,6 +34,8 @@ export interface LocalOpenAdapterOptions {
   now?: number
 }
 
+/** The most rows of one window that `sort=clicks-change` ranks. The Hosted API has the same limit. */
+const CHANGE_ROWS_MAX = 25_000
 const AGGREGATE_TABLES: readonly TableName[] = ['dates', 'pages', 'countries']
 
 function toOpenFailure(error: unknown, code = 'local_read_error'): OpenFailure {
@@ -181,8 +183,11 @@ function orderByForSort(sort: OpenAnalyticsQuery['sort']): { column: 'clicks' | 
   return { column: 'clicks', dir: 'desc' }
 }
 
+/** The same path with or without its last slash. The query string stays as it is. */
 function otherSlash(path: string): string {
-  return path.endsWith('/') ? path.slice(0, -1) || '/' : `${path}/`
+  const query = path.indexOf('?')
+  const pathname = query < 0 ? path : path.slice(0, query)
+  return `${pathname.endsWith('/') ? pathname.slice(0, -1) || '/' : `${pathname}/`}${path.slice(pathname.length)}`
 }
 
 function buildLocalFilter(range: { startDate: string, endDate: string }, page?: string, query?: string): Filter<any> {
@@ -475,7 +480,10 @@ export function createLocalOpenAdapter(options: LocalOpenAdapterOptions): OpenAd
               ? 'country'
               : 'query'
         const orderBy = orderByForSort(query.sort)
-        const rowLimit = Math.min(500, Math.max(query.limit ?? 25, query.sort === 'clicks-change' ? 500 : comparisonCovered ? 200 : 50))
+        // A page that lost its clicks is not in the top rows of the current window, so clicks-change needs all rows.
+        const rowLimit = query.sort === 'clicks-change'
+          ? CHANGE_ROWS_MAX
+          : Math.min(500, Math.max(query.limit ?? 25, comparisonCovered ? 200 : 50))
         const [currentRes, prevRes] = await Promise.all([
           currentOverlaps
             ? store.engine.query(tenant, {

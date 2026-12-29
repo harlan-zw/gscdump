@@ -130,16 +130,14 @@ export function fittedOpenText(opened: readonly OpenedTarget[], maxBytes = DEFAU
   const omitted: string[] = []
   for (let i = 0; i < opened.length; i++) {
     const entry = opened[i]!
-    const rest = opened.slice(i + 1).map(item => item.target)
-    const footer = rest.length > 0 ? makeOmittedTargetsFooter(rest) : undefined
+    // Keep room for a footer that names every other target.
+    const others = [...omitted, ...opened.slice(i + 1).map(item => item.target)]
+    const footer = others.length > 0 ? makeOmittedTargetsFooter(others) : undefined
     const candidateParts = [...shown.map(item => item.text), entry.text, ...(footer ? [footer] : [])]
-    if (wireBytes(candidateParts.join('\n\n')) <= maxBytes) {
+    if (wireBytes(candidateParts.join('\n\n')) <= maxBytes)
       shown.push(entry)
-    }
-    else {
-      omitted.push(...opened.slice(i).map(item => item.target))
-      break
-    }
+    else
+      omitted.push(entry.target)
   }
 
   if (shown.length === 0) {

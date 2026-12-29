@@ -30,6 +30,7 @@ describe('open target contracts', () => {
       _tag: 'Ok',
       value: { _tag: 'Site', site: 's_01abcXYZ', host: null },
     })
+    expect(parseOpenTarget('sc-creator-profile_ab12')).toMatchObject({ _tag: 'Ok', value: { _tag: 'Site', site: 'sc-creator-profile_ab12' } })
     expect(parseOpenTarget('d_example.com')).toEqual({
       _tag: 'Ok',
       value: { _tag: 'Site', site: 'd_example.com', host: null },
