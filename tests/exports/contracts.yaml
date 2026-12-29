@@ -444,6 +444,7 @@
   HTTP_V1_ERROR_CODES: object
   HTTP_V1_METHODS: object
   HTTP_V1_SCOPES: object
+  HTTP_V1_SPENDS: object
   HTTP_V1_SURFACES: object
   indexingApiGrantUpdateV1Schema: object
   indexingApiGrantV1Schema: object
@@ -622,6 +623,7 @@
   HTTP_V1_ERROR_CODES: object
   HTTP_V1_METHODS: object
   HTTP_V1_SCOPES: object
+  HTTP_V1_SPENDS: object
   HTTP_V1_SURFACES: object
   indexingApiGrantUpdateV1Schema: object
   indexingApiGrantV1Schema: object
