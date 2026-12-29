@@ -5,8 +5,8 @@ import type { BuilderState, GSCQueryBuilder } from 'gscdump/query'
 import type { PlannerCapabilities } from 'gscdump/query/plan'
 
 import { assertDimensionsSupported, getFilterDimensions, getInternalFilters } from '@gscdump/engine/resolver'
-import { extractMetricFilters, extractSpecialOperatorFilters, normalizeFilter, UnsupportedLogicalCapabilityError } from 'gscdump/query'
-import { applyBuilderStatePostProcessing } from './post-process'
+import { normalizeFilter, UnsupportedLogicalCapabilityError } from 'gscdump/query'
+import { applyBuilderStatePostProcessing, localFiltersOf } from './post-process'
 import { collectRows } from './rollup-synth'
 
 /**
@@ -33,12 +33,6 @@ function builderFromState(state: BuilderState): GSCQueryBuilder<any, any> {
   } as unknown as GSCQueryBuilder<any, any>
 }
 
-function canPushDownPagination(state: BuilderState): boolean {
-  return !state.orderBy
-    && extractMetricFilters(state.filter).length === 0
-    && extractSpecialOperatorFilters(state.filter).length === 0
-}
-
 export interface GscApiQuerySourceOptions {
   client: GoogleSearchConsoleClient
   siteUrl: string
@@ -63,7 +57,8 @@ export function createGscApiQuerySource(
       // The live source performs explicit ordering and metric/special filters
       // after row collection. Push pagination down only when those steps are not
       // present, so simple bounded queries do not page the whole GSC result set.
-      const pushDownPagination = canPushDownPagination(state)
+      const localFilters = localFiltersOf(state.filter)
+      const pushDownPagination = !state.orderBy && localFilters.length === 0
       const apiState: BuilderState = pushDownPagination
         ? state
         : { ...state, rowLimit: undefined, startRow: undefined }
@@ -71,7 +66,7 @@ export function createGscApiQuerySource(
       const postState = pushDownPagination
         ? { ...state, rowLimit: undefined, startRow: undefined }
         : state
-      return applyBuilderStatePostProcessing(rows as QueryRow[], postState)
+      return applyBuilderStatePostProcessing(rows as QueryRow[], localFilters, postState)
     },
   }
 }

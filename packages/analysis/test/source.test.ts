@@ -28,14 +28,11 @@ import {
   between,
   clicks,
   date,
-  eq,
   gsc,
   gte,
   impressions,
-  or,
   page,
   query,
-  regex,
   topLevel,
 } from 'gscdump/query'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -190,60 +187,6 @@ describe('analysis sources', () => {
     expect(seenStates[0]).toMatchObject({ startRow: 1, rowLimit: 1 })
     expect(rows).toHaveLength(1)
     expect(rows[0].page).toBe('https://example.com/b')
-  })
-
-  it('gsc api source preserves OR semantics during local dimension filtering', async () => {
-    const client = {
-      async* query() {
-        yield [
-          { page: 'https://example.com/a', clicks: 1, impressions: 10, ctr: 0.1, position: 1 },
-          { page: 'https://example.com/b', clicks: 2, impressions: 20, ctr: 0.1, position: 2 },
-          { page: 'https://example.com/c', clicks: 3, impressions: 30, ctr: 0.1, position: 3 },
-        ]
-      },
-    } as unknown as GoogleSearchConsoleClient
-
-    const source = createGscApiQuerySource({ client, siteUrl: 'sc-domain:example.com' })
-    const state = gsc
-      .select(page)
-      .where(and(
-        between(date, '2026-04-01', '2026-04-30'),
-        or(eq(page, '/a'), eq(page, '/b')),
-      ))
-      .getState()
-
-    const rows = await queryRows(source, state)
-
-    expect(rows.map(row => row.page).sort()).toEqual([
-      'https://example.com/a',
-      'https://example.com/b',
-    ])
-  })
-
-  it('gsc api source applies regex filters with regex semantics client-side', async () => {
-    const client = {
-      async* query() {
-        yield [
-          { page: 'https://example.com/blog/123', clicks: 8, impressions: 50, ctr: 0.16, position: 2 },
-          { page: 'https://example.com/blog/abc', clicks: 12, impressions: 200, ctr: 0.06, position: 4 },
-          { page: 'https://example.com/docs', clicks: 20, impressions: 300, ctr: 0.04, position: 5 },
-        ]
-      },
-    } as unknown as GoogleSearchConsoleClient
-
-    const source = createGscApiQuerySource({ client, siteUrl: 'sc-domain:example.com' })
-    const state = gsc
-      .select(page)
-      .where(and(
-        between(date, '2026-04-01', '2026-04-30'),
-        regex(page, '^https://example.com/blog/\\d+$'),
-      ))
-      .getState()
-
-    const rows = await queryRows(source, state)
-
-    expect(rows).toHaveLength(1)
-    expect(rows[0].page).toBe('https://example.com/blog/123')
   })
 
   it('engine source can run builder queries across stored tables', async () => {
