@@ -53,8 +53,11 @@ function toOpenFailure(error: unknown): OpenFailure {
   return new OpenFailure(error instanceof Error ? error.message : String(error))
 }
 
+/** The same path with or without its last slash. The query string stays as it is. */
 function otherSlash(path: string): string {
-  return path.endsWith('/') ? path.slice(0, -1) || '/' : `${path}/`
+  const query = path.indexOf('?')
+  const pathname = query < 0 ? path : path.slice(0, query)
+  return `${pathname.endsWith('/') ? pathname.slice(0, -1) || '/' : `${pathname}/`}${path.slice(pathname.length)}`
 }
 
 function formatDateValue(value: unknown): string {
@@ -588,39 +591,41 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         const alternatePath = otherSlash(targetPath)
         const sameHost = (candidateUrl: string): boolean => hostOfSiteUrl(candidateUrl) === targetHost
 
-        // Without its last slash, the text finds both spellings of a path.
-        const search = targetPath.replace(/\/$/, '') || '/'
-
         type UrlRow = Awaited<ReturnType<GscdumpV1Client['listSiteIndexingUrls']>>['data']['urls'][number]
         let exactMatch: UrlRow | undefined
         let samePathMatch: UrlRow | undefined
         let altPathMatch: UrlRow | undefined
         const answerStates: (OpenDataStateNotice | null)[] = []
-        let offset = 0
-        let hasMore = false
 
-        for (let page = 0; page < INSPECTION_MAX_PAGES; page++) {
-          const response = await client.listSiteIndexingUrls(
-            {
-              params: { siteId: site.siteId },
-              query: { search, limit: INSPECTION_PAGE_LIMIT, offset, count: 0 },
-            },
-            { signal: opts?.signal },
-          )
-          answerStates.push(fromAnswerDataState(response.meta.dataState))
-          const urls = response.data.urls
-          exactMatch ??= urls.find(row => row.url === url || canonicalHref(row.url) === targetHref)
-          if (exactMatch) {
-            hasMore = false
-            break
+        /** Read the URLs that contain `search`. The answer says if the list has more of them. */
+        const readUrls = async (search: string): Promise<boolean> => {
+          let offset = 0
+          for (let page = 0; page < INSPECTION_MAX_PAGES; page++) {
+            const response = await client.listSiteIndexingUrls(
+              {
+                params: { siteId: site.siteId },
+                query: { search, limit: INSPECTION_PAGE_LIMIT, offset, count: 0 },
+              },
+              { signal: opts?.signal },
+            )
+            answerStates.push(fromAnswerDataState(response.meta.dataState))
+            const urls = response.data.urls
+            exactMatch ??= urls.find(row => row.url === url || canonicalHref(row.url) === targetHref)
+            samePathMatch ??= urls.find(row => sameHost(row.url) && rawPathOf(row.url) === targetPath)
+            altPathMatch ??= urls.find(row => sameHost(row.url) && rawPathOf(row.url) === alternatePath)
+            if (exactMatch || !response.data.pagination.hasMore)
+              return false
+            if (urls.length === 0)
+              return true
+            offset += urls.length
           }
-          samePathMatch ??= urls.find(row => sameHost(row.url) && rawPathOf(row.url) === targetPath)
-          altPathMatch ??= urls.find(row => sameHost(row.url) && rawPathOf(row.url) === alternatePath)
-          hasMore = Boolean(response.data.pagination.hasMore)
-          if (!hasMore || urls.length === 0)
-            break
-          offset += urls.length
+          return true
         }
+
+        const hasMore = await readUrls(targetPath)
+        // `/docs` also finds `/docs/`, but `/docs/` does not find `/docs`.
+        if (!hasMore && !exactMatch && !samePathMatch && !alternatePath.includes(targetPath))
+          await readUrls(alternatePath)
 
         const dataStates = collectStates(site, ['indexing'], now(), answerStates)
         if (!exactMatch && hasMore) {

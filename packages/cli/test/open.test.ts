@@ -86,6 +86,12 @@ describe('gscdump open CLI command', () => {
         lastCrawlTime: '2026-04-09T00:00:00Z',
       },
       {
+        url: 'https://example.com/search?next=',
+        inspectedAt: '2026-04-10T10:00:00Z',
+        indexStatus: 'PASS',
+        coverageState: 'Submitted and indexed',
+      },
+      {
         url: 'https://example.com/draft',
         inspectedAt: '2026-04-10T10:00:00Z',
         indexStatus: 'NEUTRAL',
@@ -152,7 +158,7 @@ describe('gscdump open CLI command', () => {
     // Comparison window (Apr 7..8) is unsynced (store starts Apr 9), so no fabricated delta arrow appears for clicks
     expect(output).toContain('clicks 60, impressions 1200')
     expect(output).toContain('/docs')
-    expect(output).toContain('2 indexed, 1 not indexed, 0 pending of 3 checked URLs')
+    expect(output).toContain('3 indexed, 1 not indexed, 0 pending of 4 checked URLs')
     expect(output).toContain('/sitemap.xml')
     expect(output).toContain('pages(')
     expect(output).toContain('verdict PASS, coverage "Submitted and indexed"')
@@ -324,6 +330,8 @@ describe('gscdump open CLI command', () => {
     const domainSite = allSites.find(s => s.siteUrl === 'sc-domain:example.com')!
     const wwwLookupOnDomain = await localAdapter.readPageInspection(domainSite, 'https://www.example.com/docs')
     expect(wwwLookupOnDomain.found).toBe(false)
+    const queryLookup = await localAdapter.readPageInspection(domainSite, 'https://example.com/search?next=/')
+    expect(queryLookup.found).toBe(false)
     const apexLookupOnDomain = await localAdapter.readPageInspection(domainSite, 'https://example.com/docs')
     expect(apexLookupOnDomain.found).toBe(true)
 

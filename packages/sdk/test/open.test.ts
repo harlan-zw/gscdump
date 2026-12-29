@@ -1415,6 +1415,20 @@ describe('@gscdump/sdk/open', () => {
     expect(page?.text).toContain('(stored as "https://example.com/docs")')
   })
 
+  it('reads the asked spelling before the one without the slash, and keeps the query string', async () => {
+    const { adapter } = hostedUrls([...Array.from({ length: 3_000 }, (_, i) => `https://example.com/docs-old/${i}`), 'https://example.com/docs/'])
+    const [page] = await openTargets(adapter, { targets: ['https://example.com/docs/'], now: NOW })
+    expect(page?.text).toContain('indexing: verdict PASS')
+
+    const other = hostedUrls(['https://example.com/docs?next='])
+    const [query] = await openTargets(other.adapter, { targets: ['https://example.com/docs?next=/'], now: NOW })
+    expect(query?.text).toContain('no stored URL Inspection verdict')
+
+    const slash = hostedUrls(['https://example.com/docs?tab=1'])
+    const [tab] = await openTargets(slash.adapter, { targets: ['https://example.com/docs/?tab=1'], now: NOW })
+    expect(tab?.text).toContain('(stored as "https://example.com/docs?tab=1")')
+  })
+
   it('looks up a path with the scheme of the Site', async () => {
     const readPageInspection = vi.fn(async () => ({
       found: true,

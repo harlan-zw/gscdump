@@ -183,8 +183,11 @@ function orderByForSort(sort: OpenAnalyticsQuery['sort']): { column: 'clicks' | 
   return { column: 'clicks', dir: 'desc' }
 }
 
+/** The same path with or without its last slash. The query string stays as it is. */
 function otherSlash(path: string): string {
-  return path.endsWith('/') ? path.slice(0, -1) || '/' : `${path}/`
+  const query = path.indexOf('?')
+  const pathname = query < 0 ? path : path.slice(0, query)
+  return `${pathname.endsWith('/') ? pathname.slice(0, -1) || '/' : `${pathname}/`}${path.slice(pathname.length)}`
 }
 
 function buildLocalFilter(range: { startDate: string, endDate: string }, page?: string, query?: string): Filter<any> {
