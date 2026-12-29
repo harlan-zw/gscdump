@@ -3,14 +3,9 @@
  * both `.sql` and `.rows` variants, run the same fixture through both
  * paths and assert their results conform to the same shape.
  *
- * Strict deep-equal is intentionally NOT enforced: a few analyzers (e.g.
- * zero-click) deliberately diverge — SQL groups by query+page while the
- * row reducer dedupes to best page per query. Documented in PARITY.
- *
- * What we DO assert:
- *   - both paths return well-formed `{ results, meta }`
- *   - result row shapes (keys present) match between paths
- *   - row counts within tolerance per analyzer
+ * Both paths return the same rows with the same values. A few analyzers (e.g.
+ * zero-click) deliberately diverge: SQL groups by query+page while the row
+ * reducer dedupes to best page per query. Those only need well-formed results.
  */
 
 import type { Row, TableName } from '@gscdump/engine/contracts'
@@ -119,6 +114,11 @@ function rowsForState(state: BuilderState, aggregated: Row[]): Row[] {
   return aggregated
 }
 
+/** DuckDB and JavaScript add the same floats in another order. */
+function rounded(rows: Row[]): Row[] {
+  return JSON.parse(JSON.stringify(rows, (_key, value) => typeof value === 'number' ? Number(value.toPrecision(12)) : value))
+}
+
 interface ParityCase {
   id: string
   params: Record<string, unknown>
@@ -141,13 +141,22 @@ const SHARED_SEED: Seed[] = [
   },
 ]
 
+// Concentration reads the `pages` table, which `page_queries` rows never fill.
+const PAGES_SEED: Seed[] = [
+  {
+    table: 'pages',
+    date: '2026-04-10',
+    rows: SHARED_SEED[0]!.rows.map(({ query: _query, ...row }) => row),
+  },
+]
+
 const CASES: ParityCase[] = [
   { id: 'striking-distance', params: { type: 'striking-distance', startDate: '2026-04-10', endDate: '2026-04-10' }, seed: SHARED_SEED },
   { id: 'opportunity', params: { type: 'opportunity', startDate: '2026-04-10', endDate: '2026-04-10' }, seed: SHARED_SEED },
   { id: 'brand', params: { type: 'brand', startDate: '2026-04-10', endDate: '2026-04-10', brandTerms: ['brand'] }, seed: SHARED_SEED },
   { id: 'zero-click', params: { type: 'zero-click', startDate: '2026-04-10', endDate: '2026-04-10', minImpressions: 100 }, seed: SHARED_SEED, expectDivergence: true },
   { id: 'cannibalization', params: { type: 'cannibalization', startDate: '2026-04-10', endDate: '2026-04-10' }, seed: SHARED_SEED, expectDivergence: true },
-  { id: 'concentration', params: { type: 'concentration', startDate: '2026-04-10', endDate: '2026-04-10', dimension: 'pages' }, seed: SHARED_SEED },
+  { id: 'concentration', params: { type: 'concentration', startDate: '2026-04-10', endDate: '2026-04-10', dimension: 'pages' }, seed: PAGES_SEED },
   { id: 'clustering', params: { type: 'clustering', startDate: '2026-04-10', endDate: '2026-04-10' }, seed: SHARED_SEED, expectDivergence: true },
 ]
 
@@ -161,7 +170,7 @@ describe('analyzer parity (sql vs rows)', () => {
   })
 
   for (const c of CASES) {
-    it(`${c.id}: both paths execute and return well-formed results`, async () => {
+    it(`${c.id}: ${c.expectDivergence ? 'both paths return well-formed results' : 'both paths return the same values'}`, async () => {
       const variants = defaultAnalyzerRegistry.getAnalyzerVariants(c.id)
       expect(variants?.sql, `${c.id} missing sql variant`).toBeTruthy()
       expect(variants?.rows, `${c.id} missing rows variant`).toBeTruthy()
@@ -183,13 +192,12 @@ describe('analyzer parity (sql vs rows)', () => {
       expect(Array.isArray(sqlOut.results), `${c.id} sql.results should be array`).toBe(true)
       expect(Array.isArray(rowsOut.results), `${c.id} rows.results should be array`).toBe(true)
 
-      if (sqlOut.results.length > 0 && rowsOut.results.length > 0 && !c.expectDivergence) {
-        const sqlKeys = Object.keys(sqlOut.results[0]!).sort()
-        const rowKeys = Object.keys(rowsOut.results[0]!).sort()
-        // Allow row-side reducers to add 'segment' / 'direction' tags etc;
-        // assert the SQL keys are a subset.
-        for (const k of sqlKeys)
-          expect(rowKeys, `${c.id}: row result missing key "${k}" present in sql result`).toContain(k)
+      if (!c.expectDivergence) {
+        expect(sqlOut.results.length, `${c.id} sql.results should hold rows`).toBeGreaterThan(0)
+        // Row reducers can add tags such as 'segment'. Every SQL column must match.
+        const sqlKeys = Object.keys(sqlOut.results[0]!)
+        const shared = rowsOut.results.map(row => Object.fromEntries(sqlKeys.map(key => [key, row[key]])))
+        expect(rounded(shared)).toEqual(rounded(sqlOut.results as Row[]))
       }
     }, 30_000)
   }

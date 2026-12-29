@@ -10,6 +10,7 @@
  */
 
 import type { PackQueryRegex, PackRegexFilter, PreparedPackQueryValue } from './regex'
+import { isLostRow } from '../comparison-rows'
 import { toPath } from '../ingest'
 import { matchPreparedPackQueryRegex, preparePackQueryValue } from './regex'
 
@@ -652,52 +653,38 @@ export function queryColumnarReadPack(pack: DecodedColumnarReadPack, query: Colu
     }
   }
 
-  const curKept = metricFilters.length > 0 ? new Uint8Array(section.dictionary.length) : cur.seen
-  const curFilteredIndices: number[] = []
-  if (metricFilters.length > 0) {
-    for (const eIdx of cur.indices) {
-      if (matchesMetricFilters(metricsAt(cur, eIdx), metricFilters)) {
-        curKept[eIdx] = 1
-        curFilteredIndices.push(eIdx)
-      }
-    }
-  }
-
-  const currentMetricsAt = (eIdx: number) => {
-    if (!curKept[eIdx])
-      return { clicks: 0, impressions: 0, ctr: 0, position: 0 }
-    return metricsAt(cur, eIdx)
+  const isKept = (eIdx: number) => {
+    if (metricFilters.length === 0)
+      return true
+    const tested = prev && isLostRow(cur.impressions[eIdx]!, prev.impressions[eIdx]!) ? prev : cur
+    return matchesMetricFilters(metricsAt(tested, eIdx), metricFilters)
   }
 
   let activeIndices: number[]
   if (!prev) {
-    activeIndices = metricFilters.length > 0 ? curFilteredIndices : cur.indices
+    activeIndices = metricFilters.length > 0 ? cur.indices.filter(isKept) : cur.indices
   }
   else {
-    // Match SQL `WITH current AS (... HAVING <metricFilters>), previous AS (...)
-    // SELECT ... FROM current c FULL OUTER JOIN previous p`: metric filters prune
-    // `current` before the full outer join so previous-only / `lost` rows survive
-    // with zeroed current metrics.
-    const union: number[] = [...(metricFilters.length > 0 ? curFilteredIndices : cur.indices)]
-    for (const eIdx of prev.indices) {
-      if (!curKept[eIdx])
-        union.push(eIdx)
-    }
+    // The SQL twin is the FULL OUTER JOIN of `buildComparisonQueries`.
+    const union = [...cur.indices, ...prev.indices.filter(eIdx => !cur.seen[eIdx])]
     activeIndices = union.filter((eIdx) => {
+      if (!isKept(eIdx))
+        return false
       if (!query.comparisonFilter)
         return true
-      const c = currentMetricsAt(eIdx)
+      const cClicks = cur.clicks[eIdx]!
+      const cImp = cur.impressions[eIdx]!
       const prevClicks = prev.clicks[eIdx]!
       const prevImp = prev.impressions[eIdx]!
       switch (query.comparisonFilter) {
         case 'new':
-          return c.impressions > 0 && prevImp === 0
+          return cImp > 0 && prevImp === 0
         case 'lost':
-          return c.impressions === 0 && prevImp > 0
+          return isLostRow(cImp, prevImp)
         case 'improving':
-          return c.clicks > prevClicks
+          return cClicks > prevClicks
         case 'declining':
-          return c.clicks < prevClicks
+          return cClicks < prevClicks
         default:
           return true
       }
@@ -716,10 +703,9 @@ export function queryColumnarReadPack(pack: DecodedColumnarReadPack, query: Colu
     const sortKeys = new Float64Array(section.dictionary.length)
     for (let i = 0; i < activeIndices.length; i++) {
       const eIdx = activeIndices[i]!
-      const kept = curKept[eIdx] === 1
-      const cClicks = kept ? cur.clicks[eIdx]! : 0
-      const cImp = kept ? cur.impressions[eIdx]! : 0
-      const cSumPos = kept ? cur.sumPosition[eIdx]! : 0
+      const cClicks = cur.clicks[eIdx]!
+      const cImp = cur.impressions[eIdx]!
+      const cSumPos = cur.sumPosition[eIdx]!
       let key: number
       if (orderCol === 'clicks') {
         key = cClicks
@@ -752,10 +738,9 @@ export function queryColumnarReadPack(pack: DecodedColumnarReadPack, query: Colu
       if (diff !== 0)
         return dir * diff
       if (orderCol === 'clicks' && dir === -1) {
-        const impLeft = curKept[left] === 1 ? cur.impressions[left]! : 0
-        const impRight = curKept[right] === 1 ? cur.impressions[right]! : 0
-        if (impRight !== impLeft)
-          return impRight - impLeft
+        const impressionsDiff = cur.impressions[right]! - cur.impressions[left]!
+        if (impressionsDiff !== 0)
+          return impressionsDiff
       }
       return compareUtf8(section.dictionary[left]!, section.dictionary[right]!)
     })
@@ -763,7 +748,7 @@ export function queryColumnarReadPack(pack: DecodedColumnarReadPack, query: Colu
 
   const pageSlice = activeIndices.slice(query.offset, query.offset + query.limit)
   const rows: Record<string, unknown>[] = pageSlice.map((eIdx) => {
-    const c = currentMetricsAt(eIdx)
+    const c = metricsAt(cur, eIdx)
     if (!prev) {
       return {
         [dimKey]: section.dictionary[eIdx]!,

@@ -48,6 +48,7 @@ export {
   getDimensionFilters,
   getFilterDimensions,
   getInternalFilters,
+  matchesComparisonMetricFilters,
   matchesDimensionFilter,
   matchesMetricFilter,
   matchesTopLevelPage,

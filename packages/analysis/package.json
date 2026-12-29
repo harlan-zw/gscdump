@@ -79,6 +79,7 @@
     "pluralize": "catalog:"
   },
   "devDependencies": {
+    "@gscdump/engine-sqlite": "workspace:*",
     "vitest": "catalog:dev-test"
   }
 }

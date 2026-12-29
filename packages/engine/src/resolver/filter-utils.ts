@@ -5,6 +5,7 @@ import type {
   Metric,
 } from 'gscdump/query'
 import { normalizeUrl } from 'gscdump/normalize'
+import { isLostRow } from '../comparison-rows'
 
 function collectInternalFilters(filter: FilterInput | undefined): InternalFilter[] {
   if (!filter || !('_filters' in filter))
@@ -93,6 +94,21 @@ export function matchesMetricFilter(row: Record<string, unknown>, filter: Intern
     default:
       return true
   }
+}
+
+/**
+ * Whether a compared row meets every metric threshold. Metric filters test the
+ * current window, or the previous window when the row is lost. Rows that fail
+ * are left out of the answer. The SQL comparison and the columnar pack use the
+ * same rule.
+ */
+export function matchesComparisonMetricFilters(
+  current: Record<string, unknown>,
+  previous: Record<string, unknown>,
+  filters: readonly InternalFilter[],
+): boolean {
+  const tested = isLostRow(metricValue(current, 'impressions'), metricValue(previous, 'impressions')) ? previous : current
+  return filters.every(filter => matchesMetricFilter(tested, filter))
 }
 
 export function matchesTopLevelPage(row: Record<string, unknown>): boolean {

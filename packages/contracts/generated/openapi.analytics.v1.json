@@ -2406,7 +2406,7 @@
                 "properties": {
                   "comparison": {
                     "additionalProperties": {},
-                    "description": "The same query over an earlier window, as a whole query. It is not a name such as prev-period.",
+                    "description": "The same query over an earlier window, as a whole query. It is not a name such as prev-period. A metric condition in state tests the current window of a row, or the earlier window of a lost row.",
                     "properties": {
                       "dimensions": {
                         "description": "Dimensions to group rows by. The list Report refuses date, and the detail Report needs it.",
@@ -3072,7 +3072,7 @@
                 "properties": {
                   "comparison": {
                     "additionalProperties": {},
-                    "description": "The same query over an earlier window, as a whole query. It is not a name such as prev-period.",
+                    "description": "The same query over an earlier window, as a whole query. It is not a name such as prev-period. A metric condition in state tests the current window of a row, or the earlier window of a lost row.",
                     "properties": {
                       "dimensions": {
                         "description": "Dimensions to group rows by. The list Report refuses date, and the detail Report needs it.",

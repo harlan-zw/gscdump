@@ -262,6 +262,7 @@
   inferLogicalDataset: function
   isDatasetResolvable: function
   LOGICAL_DATASETS: object
+  matchesComparisonMetricFilters: function
   matchesDimensionFilter: function
   matchesMetricFilter: function
   matchesTopLevelPage: function

@@ -1,17 +1,19 @@
 import type { AnalysisParams } from '@gscdump/engine/analysis-types'
 import type { Row } from '@gscdump/engine/contracts'
 import type { ResolverOptions } from '@gscdump/engine/resolver'
-import type { BuilderState } from 'gscdump/query'
+import type { BuilderState, Filter } from 'gscdump/query'
 
+import { fetchBudgetOf } from '@gscdump/engine/analysis-types'
 import { padTimeseries } from '@gscdump/engine/period'
 import {
   buildExtrasQueries,
   buildTotalsSql,
+  matchesComparisonMetricFilters,
   mergeExtras,
   resolveComparisonSQL,
   resolveToSQLOptimized,
 } from '@gscdump/engine/resolver'
-import { extractDateRange } from 'gscdump/query'
+import { and, between, date, extractDateRange, extractMetricFilters, normalizeFilter } from 'gscdump/query'
 
 export interface QueryAnalyzerExtraQuery {
   name: string
@@ -199,18 +201,46 @@ function readTotals(row: Record<string, unknown> | undefined): { clicks: number,
   }
 }
 
+const DATE_RANGE_OPERATORS = new Set<string>(['gte', 'gt', 'lte', 'lt', 'between'])
+
+/** The filter without its date range and metric thresholds. */
+function rowConditions(filter: Filter<any>): Filter<any> {
+  return {
+    ...filter,
+    _filters: filter._filters.filter(leaf => !DATE_RANGE_OPERATORS.has(leaf.operator) && !leaf.operator.startsWith('metric')),
+    _nestedGroups: filter._nestedGroups?.map(rowConditions).filter(group => group._filters.length > 0 || group._nestedGroups?.length),
+  }
+}
+
+/**
+ * One window of a row comparison. Both windows take their row conditions from
+ * the current state. The threshold, order, and row cap wait for the join: a row
+ * that they remove from one window looks new or lost.
+ */
+function comparedWindowState(current: BuilderState, window: BuilderState, params: AnalysisParams): BuilderState {
+  const { startDate, endDate } = extractDateRange(window.filter)
+  const conditions = normalizeFilter(current.filter)
+  const range = startDate && endDate ? [between(date, startDate, endDate)] : []
+  return {
+    ...current,
+    filter: and(...range, ...(conditions ? [rowConditions(conditions)] : [])),
+    orderBy: undefined,
+    rowLimit: fetchBudgetOf(params),
+    startRow: undefined,
+  }
+}
+
 /** Row-query plan for `data-query`. Comparison (`qc`) joins two periods. */
 export function buildDataQueryRows(params: AnalysisParams): Record<string, BuilderState> {
   const state = requireBuilderState(params.q, 'data-query')
   if (state.dimensions.includes('date'))
     throw new Error('data-query: date dimension not supported; use data-detail')
-  const queries: Record<string, BuilderState> = { main: state, totals: totalsState(state) }
   const prev = optionalBuilderState(params.qc, 'data-query', 'qc')
-  if (prev) {
-    queries.prevMain = prev
-    queries.prevTotals = totalsState(prev)
-  }
-  return queries
+  if (!prev)
+    return { main: state, totals: totalsState(state) }
+  const main = comparedWindowState(state, state, params)
+  const prevMain = comparedWindowState(state, prev, params)
+  return { main, totals: totalsState(main), prevMain, prevTotals: totalsState(prevMain) }
 }
 
 /** Post-processing for `data-query` row results. Mirrors `shapeDataQuery`. */
@@ -227,12 +257,13 @@ export function shapeDataQueryRowResults(
   // Comparison: join current + previous breakdowns on their dimension values.
   const state = requireBuilderState(params.q, 'data-query')
   const dims = state.dimensions
-  const keyOf = (row: Record<string, unknown>): string => dims.map(d => String(row[d] ?? '')).join('')
+  const keyOf = (row: Record<string, unknown>): string => dims.map(d => String(row[d] ?? '')).join('\0')
   const prevByKey = new Map<string, Record<string, unknown>>()
   for (const r of rowMap.prevMain ?? [])
     prevByKey.set(keyOf(r as Record<string, unknown>), r as Record<string, unknown>)
 
   const filter = params.comparisonFilter
+  const thresholds = extractMetricFilters(state.filter)
   const merged: Record<string, unknown>[] = []
   const seen = new Set<string>()
   for (const cur of main) {
@@ -246,8 +277,10 @@ export function shapeDataQueryRowResults(
       prevCtr: Number(prev?.ctr ?? 0),
       prevPosition: Number(prev?.position ?? 0),
     }
-    if (passesComparisonFilter(filter, { isNew: !prev, isLost: false, clicksChange: Number(cur.clicks ?? 0) - Number(prev?.clicks ?? 0) }))
+    if (matchesComparisonMetricFilters(cur, prev ?? {}, thresholds)
+      && passesComparisonFilter(filter, { isNew: !prev, isLost: false, clicksChange: Number(cur.clicks ?? 0) - Number(prev?.clicks ?? 0) })) {
       merged.push(row)
+    }
   }
   // `lost` rows exist in the previous period only.
   for (const prev of rowMap.prevMain ?? []) {
@@ -266,8 +299,10 @@ export function shapeDataQueryRowResults(
       prevCtr: Number(p.ctr ?? 0),
       prevPosition: Number(p.position ?? 0),
     }
-    if (passesComparisonFilter(filter, { isNew: false, isLost: true, clicksChange: -Number(p.clicks ?? 0) }))
+    if (matchesComparisonMetricFilters({}, p, thresholds)
+      && passesComparisonFilter(filter, { isNew: false, isLost: true, clicksChange: -Number(p.clicks ?? 0) })) {
       merged.push(row)
+    }
   }
 
   // Parity with the SQL path: a change order projects `clicksChange` and ranks
@@ -277,17 +312,15 @@ export function shapeDataQueryRowResults(
     for (const row of merged)
       row.clicksChange = Number(row.clicks ?? 0) - Number(row.prevClicks ?? 0)
   }
-  const order = changeOrder ?? state.orderBy
-  if (order) {
-    const { column, dir } = order
-    merged.sort((a, b) => {
-      const av = Number(a[column]) || 0
-      const bv = Number(b[column]) || 0
-      return dir === 'asc' ? av - bv : bv - av
-    })
-  }
+  const { column, dir } = changeOrder ?? state.orderBy ?? { column: 'clicks', dir: 'desc' }
+  const difference = (a: Record<string, unknown>, b: Record<string, unknown>, metric: string): number => (Number(a[metric]) || 0) - (Number(b[metric]) || 0)
+  merged.sort((a, b) => (dir === 'asc' ? difference(a, b, column) : difference(b, a, column))
+    || (column === 'clicks' && dir === 'desc' ? difference(b, a, 'impressions') : 0)
+    || (keyOf(a) < keyOf(b) ? -1 : 1))
+  const offset = state.startRow ?? 0
+  const page = merged.slice(offset, state.rowLimit === undefined ? undefined : offset + state.rowLimit)
   return {
-    results: merged.map(r => coerceNumericCols(r)) as unknown as Row[],
+    results: page.map(r => coerceNumericCols(r)) as unknown as Row[],
     meta: { totalCount: merged.length, totals },
   }
 }
