@@ -182,7 +182,7 @@ export const watchedUrlsResponseSchema = z.object({
 }).loose()
 
 export const watchedUrlsChangeRequestSchema = z.strictObject({
-  urls: z.array(z.string().url()).min(1).max(WATCHED_URL_LIMIT),
+  urls: z.array(z.string().url()).min(1).max(WATCHED_URL_LIMIT).describe(`1 to ${WATCHED_URL_LIMIT} Page URLs on the Site host, without a fragment. A Site watches at most ${WATCHED_URL_LIMIT} URLs in all. A URL that does not fit comes back in skipped.`),
 })
 
 export const watchedUrlSkipReasonSchema = z.enum(['domain_mismatch', 'fragment', 'limit_reached', 'inspection_disabled'])

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { legacyHistoryNoticeSchema } from '../legacy-history'
 import { searchTypeSchema } from '../schemas'
 import { defineResponseObject } from './http-core'
+import { COMPARISON, SEARCH_TYPE } from './input-words'
 
 export const FLEET_SUMMARY_MAX_SITES = 50
 
@@ -42,18 +43,18 @@ export function fleetSummarySortFormula(
 }
 
 export const fleetSummaryV1RequestSchema = z.strictObject({
-  period: z.enum(FLEET_SUMMARY_PERIODS).default('last-28d'),
-  comparison: z.enum(['none', 'prev-period', 'yoy']).default('prev-period'),
-  startDate: z.iso.date().optional(),
-  endDate: z.iso.date().optional(),
-  searchType: searchTypeSchema.default('web'),
-  siteIds: z.array(z.string().min(1).max(128)).min(1).max(FLEET_SUMMARY_MAX_SITES).optional(),
+  period: z.enum(FLEET_SUMMARY_PERIODS).default('last-28d').describe('Window up to the newest synced day of these Sites (default: last-28d). Use custom with startDate and endDate.'),
+  comparison: z.enum(['none', 'prev-period', 'yoy']).default('prev-period').describe(`${COMPARISON} Defaults to prev-period.`),
+  startDate: z.iso.date().optional().describe('First day, YYYY-MM-DD. Pass with endDate and period: custom.'),
+  endDate: z.iso.date().optional().describe('Last day, YYYY-MM-DD. Pass with startDate and period: custom.'),
+  searchType: searchTypeSchema.default('web').describe(SEARCH_TYPE),
+  siteIds: z.array(z.string().min(1).max(128)).min(1).max(FLEET_SUMMARY_MAX_SITES).optional().describe(`Up to ${FLEET_SUMMARY_MAX_SITES} public Site IDs (s_...). Omit to read the first ${FLEET_SUMMARY_MAX_SITES} Sites by URL. An ID that you cannot see is left out without an error.`),
   include: z.strictObject({
-    indexing: z.boolean().default(false),
-    trajectory: z.boolean().default(false),
-  }).optional(),
-  sortBy: z.enum(FLEET_SUMMARY_SORT_FIELDS).default('clicks'),
-  sortDir: z.enum(['asc', 'desc']).default('desc'),
+    indexing: z.boolean().default(false).describe('Include stored URL Inspection counts for each Site (default: false).'),
+    trajectory: z.boolean().default(false).describe('Include the Trajectory of each Site over its whole record, not over the window (default: false).'),
+  }).optional().describe('More evidence for each Site.'),
+  sortBy: z.enum(FLEET_SUMMARY_SORT_FIELDS).default('clicks').describe('Metric to order Sites by (default: clicks). Use clicksDelta with sortDir asc for the largest drops first.'),
+  sortDir: z.enum(['asc', 'desc']).default('desc').describe('Sort direction: desc (default, largest first) or asc. For a change in clicks or impressions, asc puts the largest drop first. A positive positionDelta is a worse position.'),
 }).superRefine((value, context) => {
   if (Boolean(value.startDate) !== Boolean(value.endDate) || (value.period === 'custom' && !value.startDate))
     context.addIssue({ code: 'custom', path: ['startDate'], message: 'Custom windows require both startDate and endDate.' })

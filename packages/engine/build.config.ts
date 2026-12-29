@@ -3,10 +3,9 @@ import { defineBuildConfig } from '../../scripts/build-config'
 
 // Pure-JS `hysnappy` shim. `icebird`'s metadata path pulls in
 // `hyparquet-compressors`, which instantiates a WASM snappy module at import
-// time — banned by `workerd`. Aliasing `hysnappy` to this shim swaps the WASM
-// codec for `hyparquet`'s pure-JS snappy. Inert while `icebird` is externalized
-// (the default), but keeps the engine bundle Worker-safe if it is ever inlined.
-// The gscdump.com Worker bundle applies the same alias via `nuxt.config.ts`.
+// time. `workerd` blocks this. Aliasing `hysnappy` to this shim swaps the WASM
+// codec for the pure JS implementation in the bundled Engine. The gscdump.com
+// Worker applies the same alias via nuxt.config.ts.
 const hysnappyShim = fileURLToPath(new URL('./src/vendor/hysnappy-purejs.ts', import.meta.url))
 
 // Single bundle entry with all inputs. Previously each subpath ran its own
@@ -18,6 +17,8 @@ export default defineBuildConfig({
   entries: [
     {
       type: 'bundle',
+      // Compact the emitted modules without renaming identifiers or rewriting expressions.
+      minify: { compress: false, mangle: false, codegen: true },
       input: [
         './src/index.ts',
         './src/errors.ts',

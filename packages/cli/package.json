@@ -1,7 +1,7 @@
 {
   "name": "@gscdump/cli",
   "type": "module",
-  "version": "9.5.3",
+  "version": "10.0.0",
   "description": "Read Google Search Console and Bing Webmaster Tools data from your terminal, in Local or Hosted mode. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
@@ -46,6 +46,7 @@
     "build": "obuild",
     "dev": "obuild --stub",
     "test": "vitest",
+    "generate": "vitest run test/hosted-commands.test.ts --update",
     "typecheck": "tsc --noEmit",
     "prepack": "pnpm run build"
   },

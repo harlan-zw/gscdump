@@ -3,6 +3,7 @@
 import { z } from 'zod'
 import { defineResponseObject } from './http-core'
 import { indexNowConnectionV1Schemas, indexNowSubmissionTriggerV1Schema } from './indexnow'
+import { TEAM_FILTER } from './input-words'
 
 const isoDateTime = z.iso.datetime()
 const calendarDate = z.iso.date()
@@ -12,7 +13,7 @@ const count = z.number().int().nonnegative()
 
 /** The query of `partner.users.indexing.indexnow.sites.list`. */
 export const indexNowSitesQueryV1Schema = z.strictObject({
-  teamId: publicTeamId.optional(),
+  teamId: publicTeamId.optional().describe(TEAM_FILTER),
 })
 
 /** Compact latest Submission Receipt for fleet cards without full URL arrays. */

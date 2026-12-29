@@ -472,19 +472,25 @@ export const gscdumpDataDetailResponseSchema = z.object({
   meta: gscdumpMetaSchema,
 })
 
+// The server takes its own access token with the refresh token, so it does not
+// use these two. Released clients send them.
+const unusedAccessToken = z.string().min(1).describe('Required, but not used: gscdump gets its own access token with refreshToken.')
+const unusedTokenExpiry = z.number().optional().describe('Not used: gscdump gets the expiry with its own access token.')
+const googleRefreshToken = z.string().min(1).describe('Google refresh token of the user, from the OAuth client of the partner. gscdump checks it with Google at once.')
+
 export const registerPartnerUserSchema = z.object({
-  userGoogleId: z.string().min(1),
-  userEmail: z.email(),
-  userName: z.string().optional(),
-  accessToken: z.string().min(1),
-  refreshToken: z.string().min(1),
-  tokenExpiresAt: z.number().optional(),
+  userGoogleId: z.string().min(1).describe('Google account ID (sub) of the user. The refresh token must belong to it.'),
+  userEmail: z.email().describe('Email address of the same Google account.'),
+  userName: z.string().optional().describe('Name to show for the user.'),
+  accessToken: unusedAccessToken,
+  refreshToken: googleRefreshToken,
+  tokenExpiresAt: unusedTokenExpiry,
 })
 
 export const updatePartnerUserTokensSchema = z.object({
-  accessToken: z.string().min(1),
-  refreshToken: z.string().min(1),
-  tokenExpiresAt: z.number().optional(),
+  accessToken: unusedAccessToken,
+  refreshToken: googleRefreshToken,
+  tokenExpiresAt: unusedTokenExpiry,
 })
 
 export const gscdumpUserRegistrationSchema = z.object({
@@ -528,13 +534,12 @@ export const partnerLifecycleAccountSchema = z.object({
 
 export const partnerLifecycleSiteSchema = z.object({
   siteId: z.string(),
-  // Integer alias (`user_sites.int_id`) — the int JOIN key partners denormalize
-  // into their own catalog namespaces. Nullable only for pre-0029 unbackfilled rows.
-  intId: z.number().nullable(),
+  // Older hosts include integer aliases. The public Site ID identifies the Site.
+  intId: z.number().nullable().optional(),
   // Team-scoped catalog identifier (`user_sites.catalog_site_id`, migration
   // 0032). Caller-supplied at registration or defaults to `intId`. See
   // `registerPartnerSiteSchema.catalogSiteId`.
-  catalogSiteId: z.number().nullable(),
+  catalogSiteId: z.number().nullable().optional(),
   externalSiteId: z.string().nullable(),
   requestedUrl: z.string(),
   gscPropertyUrl: z.string().nullable(),
@@ -634,24 +639,24 @@ export const gscdumpSiteRegistrationSchema = z.object({
 
 export const registerPartnerSiteSchema = z.object({
   userId: z.string(),
-  siteUrl: z.string().min(1),
-  requestedUrl: z.string().optional(),
-  gscPropertyUrl: z.string().optional(),
-  externalSiteId: z.string().optional(),
-  externalSiteUrl: z.string().optional(),
-  webhookUrl: z.url().optional(),
-  webhookEvents: z.array(z.enum(CANONICAL_WEBHOOK_EVENTS)).optional(),
-  teamId: z.string().optional(),
+  siteUrl: z.string().min(1).describe('Host to connect, as a URL such as https://www.example.com/. For a Site that you registered before, only externalSiteId changes.'),
+  requestedUrl: z.string().optional().describe('Not used: siteUrl is required, and it wins.'),
+  gscPropertyUrl: z.string().optional().describe('Search Console property to read, such as sc-domain:example.com. Omit it, and gscdump finds the property that fits siteUrl.'),
+  externalSiteId: z.string().optional().describe('Your own ID for the Site. Lifecycle answers and webhooks carry it.'),
+  externalSiteUrl: z.string().optional().describe('Used as externalSiteId when you do not send that one. It does nothing else.'),
+  webhookUrl: z.url().optional().describe('Where to send the webhooks of this Site. Omit to use the URL of the partner. Without a partner, no webhook is sent.'),
+  webhookEvents: z.array(z.enum(CANONICAL_WEBHOOK_EVENTS)).optional().describe('Events to send webhooks for. For a Site of the partner itself, it limits only site.analytics.ready, site.indexing.ready and some site.auth.failed webhooks: the others are always sent.'),
+  teamId: z.string().optional().describe('Team to put the Site in.'),
   // GSC slices the partner wants to sync for this site. Server-side validation
   // (validateEnabledSearchTypes) always implies 'web'; missing field defaults
   // to ['web']. Invalid slices are rejected with 400.
-  enabledSearchTypes: z.array(searchTypeSchema).optional(),
+  enabledSearchTypes: z.array(searchTypeSchema).optional().describe('Search types to sync. gscdump always adds web. Omit for web only.'),
   // Team-scoped catalog identifier (R2-FIXES E5). Optional — when supplied,
   // the server validates it is unique within the target team (409 on
   // conflict) and stores it on `user_sites.catalog_site_id`; when absent it
   // defaults to the site's global `int_id`. Distinct from `int_id`, which is
   // a GLOBAL atomic sequence and cannot be caller-supplied without colliding.
-  catalogSiteId: z.number().int().positive().optional(),
+  catalogSiteId: z.number().int().positive().optional().describe('Your own number for the Site in the catalog of the Team. It must be free in that Team. Omit to get one.'),
 })
 
 export const bulkRegisterPartnerSitesSchema = z.object({
@@ -709,10 +714,10 @@ export const teamCatalogRefSchema = z.object({
 }).loose()
 
 export const bindPartnerTeamCatalogSchema = z.object({
-  catalogUri: z.string().min(1),
-  warehouse: z.string().min(1),
-  namespace: z.string().min(1).optional(),
-  bucket: z.string().min(1).optional(),
+  catalogUri: z.string().min(1).describe('Iceberg catalog URI. It must be the one of this warehouse.'),
+  warehouse: z.string().min(1).describe('Iceberg warehouse of this Team. The warehouse of another Team is refused.'),
+  namespace: z.string().min(1).optional().describe('Iceberg namespace of the tables (default: gsc).'),
+  bucket: z.string().min(1).optional().describe('Only a check: the call fails when it is not the bucket of the warehouse.'),
 })
 
 export const bindPartnerTeamCatalogResponseSchema = z.object({
@@ -925,8 +930,8 @@ const indexingSitemapFeedpathsSchema = z.union([
  * read, so a filtered count never exceeds the unfiltered count.
  */
 export const indexingSitemapFilterShape = {
-  feedpath: indexingSitemapFeedpathsSchema.optional(),
-  excludeFeedpath: indexingSitemapFeedpathsSchema.optional(),
+  feedpath: indexingSitemapFeedpathsSchema.optional().describe('Only URLs that these Sitemaps list: 1 to 50 Sitemap URLs, or paths on the Site host. Not together with excludeFeedpath.'),
+  excludeFeedpath: indexingSitemapFeedpathsSchema.optional().describe('Leave out these Sitemaps, and keep only URLs that some other Sitemap lists. 1 to 50 Sitemap URLs or paths. Not together with feedpath.'),
 }
 
 /** Refuse a read that names both `feedpath` and `excludeFeedpath`. */
@@ -1372,7 +1377,7 @@ export const gscdumpIndexPercentResponseSchema = z.object({
     isIndex: z.boolean(),
   }).loose()),
   summary: z.object({
-    currentPercent: z.number(),
+    currentPercent: z.number().nullable(),
     totalSitemapUrls: z.number(),
     visibleUrls: z.number(),
     change7d: z.number().nullable(),
@@ -1383,6 +1388,8 @@ export const gscdumpIndexPercentResponseSchema = z.object({
     siteUrl: z.string(),
     syncStatus: z.string().nullable(),
     newestDateSynced: z.string().nullable(),
+    visibilityState: z.string().optional(),
+    visibilityMessage: z.string().optional(),
   }).loose(),
 }).loose()
 
@@ -1424,7 +1431,7 @@ export const gscdumpTeamRowSchema = z.object({
 }).loose()
 
 export const gscdumpTeamMemberRowSchema = z.object({
-  userId: z.number(),
+  userId: z.number().optional(),
   publicId: z.string(),
   name: z.string().nullable(),
   email: z.email(),
@@ -1434,22 +1441,22 @@ export const gscdumpTeamMemberRowSchema = z.object({
 }).loose()
 
 export const createPartnerTeamSchema = z.object({
-  ownerUserId: z.string(),
-  name: z.string().min(2).max(60),
-  personalTeam: z.boolean().optional(),
+  ownerUserId: z.string().describe('Public user ID (u_...) of the owner. The user must belong to the partner.'),
+  name: z.string().min(2).max(60).describe('Name of the Team (2 to 60 characters).'),
+  personalTeam: z.boolean().optional().describe('When true, returns the personal Team of the owner if there is one, and ignores name (default: false).'),
 })
 
 export const renamePartnerTeamSchema = z.object({
-  name: z.string().min(2).max(60),
+  name: z.string().min(2).max(60).describe('New name of the Team (2 to 60 characters). A personal Team keeps its name.'),
 })
 
 export const addPartnerTeamMemberSchema = z.object({
-  userId: z.string(),
-  role: gscdumpTeamRoleSchema,
+  userId: z.string().describe('Public user ID (u_...) of the new member. Not the owner, who is in the Team already.'),
+  role: gscdumpTeamRoleSchema.describe('Role: admin manages the Team and its Sites, editor manages Sites, viewer only reads. A user who is a member already keeps the old role.'),
 })
 
 export const bindPartnerSiteTeamSchema = z.object({
-  teamId: z.string().nullable(),
+  teamId: z.string().nullable().describe('UUID of the Team, as partner.teams.create returns it. A t_ ID fails with 409. null takes the Site out of its Team.'),
 })
 
 export const partnerTeamCreatedResponseSchema = z.object({ team: gscdumpTeamRowSchema }).loose()
@@ -1564,10 +1571,16 @@ export const analyticsEndpointSchemas = {
  * `refresh` re-fetches the GSC sitemap index and records health.
  */
 export const partnerSitemapActionSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('submit'), sitemapUrl: z.string().min(1) }),
-  z.object({ action: z.literal('delete'), sitemapUrl: z.string().min(1) }),
-  z.object({ action: z.literal('refresh') }),
-  z.object({ action: z.literal('auto-discover') }),
+  z.object({
+    action: z.literal('submit').describe('Send this Sitemap to Google.'),
+    sitemapUrl: z.string().min(1).describe('Full URL of the Sitemap.'),
+  }),
+  z.object({
+    action: z.literal('delete').describe('Remove this Sitemap from Search Console.'),
+    sitemapUrl: z.string().min(1).describe('Full URL of the Sitemap.'),
+  }),
+  z.object({ action: z.literal('refresh').describe('Read the Sitemap list of Google again, and send nothing.') }),
+  z.object({ action: z.literal('auto-discover').describe('Find a Sitemap on the Site, and send it to Google too.') }),
 ])
 
 export const partnerSitemapActionResponseSchema = z.discriminatedUnion('action', [
@@ -1592,9 +1605,11 @@ export const partnerSitemapActionResponseSchema = z.discriminatedUnion('action',
   }).loose(),
 ])
 
+const storedSitemapRead = z.string().min(1).optional().describe('Which stored read of the Sitemaps to use, as generationId in an earlier answer. Omit for the newest one.')
+
 export const gscdumpSitemapMembershipParamsSchema = z.object({
-  urls: z.array(z.string().min(1).max(2048)).max(500),
-  generationId: z.string().min(1).optional(),
+  urls: z.array(z.string().min(1).max(2048)).max(500).describe('Up to 500 full URLs to look up. They must be the same as in the Sitemap to the letter, so a final slash counts.'),
+  generationId: storedSitemapRead,
 }).strict()
 
 export const gscdumpSitemapMembershipEvidenceSchema = z.discriminatedUnion('_tag', [
@@ -1634,11 +1649,13 @@ export const gscdumpSitemapMembershipResponseSchema = z.object({
   }).strict(),
 }).strict()
 
+const oneSitemap = z.string().min(1).optional().describe('Only URLs of this Sitemap, as its full URL. Omit for all Sitemaps.')
+
 export const gscdumpSitemapUrlsQuerySchema = z.object({
-  generationId: z.string().min(1).optional(),
-  feedpath: z.string().min(1).optional(),
-  cursor: z.string().min(1).optional(),
-  limit: z.coerce.number().int().min(1).max(10_000).optional(),
+  generationId: storedSitemapRead,
+  feedpath: oneSitemap,
+  cursor: z.string().min(1).optional().describe('The nextCursor of the page before. Keep generationId and feedpath as they were.'),
+  limit: z.coerce.number().int().min(1).max(10_000).optional().describe('Maximum URLs to return (1 to 10000, default 500).'),
 }).strict()
 
 export const gscdumpSitemapUrlsResponseSchema = z.object({
@@ -1657,8 +1674,8 @@ export const gscdumpSitemapUrlsResponseSchema = z.object({
 }).strict()
 
 export const gscdumpSitemapExportQuerySchema = z.object({
-  generationId: z.string().min(1).optional(),
-  feedpath: z.string().min(1).optional(),
+  generationId: storedSitemapRead,
+  feedpath: oneSitemap,
 }).strict()
 
 export const gscdumpSitemapExportResponseSchema = z.object({

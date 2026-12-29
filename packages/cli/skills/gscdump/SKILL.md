@@ -86,12 +86,13 @@ Otherwise, Hosted login prints the approval URL, the window, and `Waiting for br
 Give the URL and the window to the user. The CLI waits up to 30 minutes.
 A late approval stops the CLI with `Authorization expired`. Run `gscdump auth login --mode hosted` again.
 
-Hosted mode can run these commands: `sites`, `sites available`, `sites connect`, `sites coverage`, `fleet`, `open`, `annotations list|create|update|delete`, `query`, `sql`, `report`,
-`analyze` (`device-gap`, `position-distribution`, `ctr-curve`, `dark-traffic`, `content-velocity`, `keyword-breadth`),
+Hosted mode can run these commands: `sites`, `sites list`, `sites available`, `sites connect`, `sites coverage`, `fleet`, `open`, `annotations`, `query`, `sql`, `report`, `dump`, `api`, `analyze`,
+`analyze device-gap`, `analyze position-distribution`, `analyze ctr-curve`, `analyze dark-traffic`, `analyze content-velocity`, `analyze keyword-breadth`,
 `sitemaps current`, `sitemaps history`, `sitemaps membership`, `sitemaps lastmod`, `sitemaps export`, `sitemaps inspect`, `sitemaps visibility`,
-`indexing urls`, `indexing inspect --yes`, `indexing summary`, `indexing watch list|add|remove`,
-`indexing canonical-mismatches`, `indexing diagnostics`, `indexing transitions`, `indexing indexnow status|submit|receipts|verify`,
-and the `bing` commands `login --site`, `sites`, `status`, `dump`, `query`, `totals`, `sitemaps submit`, `inspect`, and `verify`.
+`indexing urls`, `indexing inspect`, `indexing summary`, `indexing watch`, `indexing canonical-mismatches`, `indexing diagnostics`, `indexing transitions`, `indexing indexnow`,
+`bing login`, `bing status`, `bing sites`, `bing dump`, `bing query`, `bing totals`, `bing inspect`, `bing verify`, `bing sitemaps`, and `bing sitemaps submit`.
+A name such as `annotations` stands for each of its subcommands. `analyze` does not: Hosted mode runs only the Analyzers that are named here. `indexing inspect` needs `--yes`, and `bing login` needs `--site`.
+No command for the task? `gscdump api` calls any operation of the hosted API. See [Hosted API operations](references/hosted-api.md).
 Direct Google commands need Local mode: `sync`, `inspect`, `query --live`, `analyze --live`, `report --live`,
 `sites add|get|delete|verify*`, `sitemaps list|get|submit|delete`, `indexing submit|remove|status|batch`, `entities`, and `mcp`.
 In Hosted mode these commands stop with this error: `This command calls Google, so it needs Local mode.`
@@ -262,7 +263,7 @@ Do not rewrite rows, estimate metrics, or add manually calculated totals.
 A stop ends a command at a known condition and exits 1. stderr gets the message.
 If the command writes JSON, every failure prints `{ "error": { "code", "message", "nextCommand" } }` on stdout. A stop has a code from the table below.
 Any other failure has the code `FAILED`, such as a network or API error, or `UNEXPECTED`, a defect in the CLI.
-A command writes JSON with `--json`, with `--format json`, and for `query` and `sql` with their default format.
+A command writes JSON with `--json`, with `--format json`, and for `query` and `sql` with their default format. A call of `api` always writes JSON. Its errors also have `error.api`, with the code, status, and request ID of the API.
 If a command printed its JSON result before it failed, such as `inspect` after a quota stop, stdout holds only that result.
 Read `code`, not the message. If `nextCommand` is not null, run it, or tell the user to run it.
 A `gscdump auth login` command needs the user. Tell the user to run it. If `nextCommand` is null, tell the user the `message`.
@@ -298,6 +299,7 @@ A routing stop also has `siteUrl`. `STORE_RANGE_NOT_COVERED` adds `missingDates`
 | `gscdump sites` | Local mode: list Google Sites and permission levels. Hosted mode: list hosted Sites and sync state (`sites available` lists connectable properties, `sites connect` connects a Site, `sites coverage` checks recorded window coverage) |
 | `gscdump fleet` | Ranked totals, period deltas, coverage, and deduplicated totals across every Site in Local or Hosted mode |
 | `gscdump open <targets...>` | Compact plain-text reader for 1 to 20 targets (`sites`, `<host>`, `<host>:clicks\|daily\|pages\|queries\|indexing\|sitemaps\|bing\|tables`, or `https://<host>/<path>`) in Local or Hosted mode |
+| `gscdump api <operation>` | Hosted: call any operation of the hosted API and print its JSON. Run it without an operation for the list, and with `--schema` for the inputs. A change needs `--yes`: get consent first. [All operations](references/hosted-api.md) |
 | `gscdump annotations` | Hosted: list chart annotations (custom + Google Search updates), create, update, and delete custom annotations |
 | `gscdump bing login`, `status`, `logout` | Manage Bing authentication and check connections |
 | `gscdump bing sites` | List Bing Sites and connection details |
@@ -681,6 +683,10 @@ If submission fails, mention it and continue. Never retry an uncertain submissio
   use a Hosted Site allowance slot (starting Backfill and automatic URL Inspection unless `--no-inspect` is passed),
   or delete local data. `indexing watch add` spends URL Inspections every week,
   and `indexing watch remove` deletes Watched URL inspections.
+- **`api` asks for consent by contract.** Every operation that changes something, or that can use something up, stops without `--yes`.
+  The message says what it does. Show that to the user before you add `--yes`. No field of the body replaces it.
+  If an error says that the change can have happened, read the result first. Never send the change again without that.
+  Write text that you copied from a website as `--option=TEXT`, so that the CLI cannot read it as an option.
 - **Check which commands accept `--yes`.** Pass it only when the command's
   `--help` lists it. Follow the reporting rules above for papercuts and telemetry.
   For other commands, get the user's consent before passing `--yes`.

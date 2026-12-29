@@ -23,6 +23,7 @@ npx @gscdump/cli init
 - [Compare Search Console alternatives](https://gscdump.com/compare?ref=npm-cli)
 - [Getting started](https://gscdump.com/gscdump-cli/guides/start/first-result?ref=npm-cli)
 - [Authentication](https://gscdump.com/gscdump-cli/guides/start/choose-access?ref=npm-cli)
+- Any hosted API operation from a terminal: [`gscdump api`](https://gscdump.com/gscdump-cli/api/commands?ref=npm-cli#call-any-api-operation)
 - [Command reference](https://gscdump.com/gscdump-cli/api/commands?ref=npm-cli)
 - [AI integration and MCP](https://gscdump.com/gscdump-cli/guides/start/connect-an-agent?ref=npm-cli)
 

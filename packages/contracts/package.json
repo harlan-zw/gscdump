@@ -1,7 +1,7 @@
 {
   "name": "@gscdump/contracts",
   "type": "module",
-  "version": "9.5.3",
+  "version": "10.0.0",
   "description": "Define the gscdump.com API, webhook, realtime, and lifecycle contracts. Part of gscdump: Google Search Console data for agents.",
   "author": {
     "name": "Harlan Wilton",
@@ -88,7 +88,8 @@
   "scripts": {
     "build": "obuild",
     "dev": "obuild --stub",
-    "generate:v1-contracts": "pnpm run build && node scripts/generate-v1-contracts.mjs",
+    "generate:v1-contracts": "node scripts/generate-v1-contracts.mjs",
+    "check:v1-contracts": "node scripts/generate-v1-contracts.mjs --check",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "prepack": "pnpm run build"

@@ -202,6 +202,7 @@
         "operationId": "realtime.stream.head.get",
         "parameters": [
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -391,6 +392,7 @@
         "operationId": "realtime.tickets.create",
         "parameters": [
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -407,6 +409,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "origin": {
+                    "description": "Origin of the browser that opens the socket, such as https://app.example.com. A partner must have registered it. Omit it outside a browser.",
                     "format": "uri",
                     "type": "string"
                   }

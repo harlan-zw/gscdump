@@ -9251,6 +9251,7 @@
         "operationId": "partner.sites.delete",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -9260,6 +9261,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -9566,6 +9568,7 @@
         "operationId": "partner.sites.analysis.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -9575,6 +9578,7 @@
             }
           },
           {
+            "description": "Comma-separated brand terms. The presets non-brand and brand-only require them. The others ignore them.",
             "in": "query",
             "name": "brandTerms",
             "required": false,
@@ -9583,6 +9587,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -9592,6 +9597,7 @@
             }
           },
           {
+            "description": "Maximum rows for each preset (1 to 1000, default 100).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -9610,6 +9616,7 @@
             }
           },
           {
+            "description": "Highest CTR to include, as a fraction from 0 to 1, so 0.05 is 5%. Only striking-distance (default 0.05) and zero-click (default 0.01) use it.",
             "in": "query",
             "name": "maxCtr",
             "required": false,
@@ -9626,6 +9633,7 @@
             }
           },
           {
+            "description": "Worst average position to include (default 20). Only striking-distance uses it. The preset zero-click always stops at 10.",
             "in": "query",
             "name": "maxPosition",
             "required": false,
@@ -9642,6 +9650,7 @@
             }
           },
           {
+            "description": "Fewest impressions of a search query. Only striking-distance (default 10), opportunity (default 50) and zero-click (default 100) use it.",
             "in": "query",
             "name": "minImpressions",
             "required": false,
@@ -9658,6 +9667,7 @@
             }
           },
           {
+            "description": "Best average position to include (default 4). Only striking-distance uses it.",
             "in": "query",
             "name": "minPosition",
             "required": false,
@@ -9674,6 +9684,7 @@
             }
           },
           {
+            "description": "Zero-based row offset for paging (default 0).",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -9692,6 +9703,7 @@
             }
           },
           {
+            "description": "Analysis to run. The brand presets need brandTerms. The movers presets and decay need prevStartDate and prevEndDate.",
             "in": "query",
             "name": "preset",
             "required": true,
@@ -9710,6 +9722,7 @@
             }
           },
           {
+            "description": "Last day of the comparison window, YYYY-MM-DD. The presets movers-rising, movers-declining and decay require it. The others ignore it.",
             "in": "query",
             "name": "prevEndDate",
             "required": false,
@@ -9719,6 +9732,7 @@
             }
           },
           {
+            "description": "First day of the comparison window, YYYY-MM-DD. The presets movers-rising, movers-declining and decay require it. The others ignore it.",
             "in": "query",
             "name": "prevStartDate",
             "required": false,
@@ -9728,6 +9742,7 @@
             }
           },
           {
+            "description": "Only search queries that contain this text. Upper and lower case are the same.",
             "in": "query",
             "name": "search",
             "required": false,
@@ -9736,6 +9751,7 @@
             }
           },
           {
+            "description": "Search type to read (default: web).",
             "in": "query",
             "name": "searchType",
             "required": false,
@@ -9753,6 +9769,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -9762,6 +9779,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -10140,6 +10158,7 @@
         "operationId": "partner.sites.analysis.bundle.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -10149,6 +10168,7 @@
             }
           },
           {
+            "description": "Comma-separated brand terms. The presets non-brand and brand-only require them. The others ignore them.",
             "in": "query",
             "name": "brandTerms",
             "required": false,
@@ -10157,6 +10177,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -10166,6 +10187,7 @@
             }
           },
           {
+            "description": "Maximum rows for each preset (1 to 1000, default 100).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -10184,6 +10206,7 @@
             }
           },
           {
+            "description": "Highest CTR to include, as a fraction from 0 to 1, so 0.05 is 5%. Only striking-distance (default 0.05) and zero-click (default 0.01) use it.",
             "in": "query",
             "name": "maxCtr",
             "required": false,
@@ -10200,6 +10223,7 @@
             }
           },
           {
+            "description": "Worst average position to include (default 20). Only striking-distance uses it. The preset zero-click always stops at 10.",
             "in": "query",
             "name": "maxPosition",
             "required": false,
@@ -10216,6 +10240,7 @@
             }
           },
           {
+            "description": "Fewest impressions of a search query. Only striking-distance (default 10), opportunity (default 50) and zero-click (default 100) use it.",
             "in": "query",
             "name": "minImpressions",
             "required": false,
@@ -10232,6 +10257,7 @@
             }
           },
           {
+            "description": "Best average position to include (default 4). Only striking-distance uses it.",
             "in": "query",
             "name": "minPosition",
             "required": false,
@@ -10248,6 +10274,7 @@
             }
           },
           {
+            "description": "Zero-based row offset for paging (default 0).",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -10266,6 +10293,7 @@
             }
           },
           {
+            "description": "1 to 8 analyses to run in one call, as a list or separated by commas. The other inputs apply to all of them.",
             "in": "query",
             "name": "presets",
             "required": true,
@@ -10297,6 +10325,7 @@
             }
           },
           {
+            "description": "Last day of the comparison window, YYYY-MM-DD. The presets movers-rising, movers-declining and decay require it. The others ignore it.",
             "in": "query",
             "name": "prevEndDate",
             "required": false,
@@ -10306,6 +10335,7 @@
             }
           },
           {
+            "description": "First day of the comparison window, YYYY-MM-DD. The presets movers-rising, movers-declining and decay require it. The others ignore it.",
             "in": "query",
             "name": "prevStartDate",
             "required": false,
@@ -10315,6 +10345,7 @@
             }
           },
           {
+            "description": "Only search queries that contain this text. Upper and lower case are the same.",
             "in": "query",
             "name": "search",
             "required": false,
@@ -10323,6 +10354,7 @@
             }
           },
           {
+            "description": "Search type to read (default: web).",
             "in": "query",
             "name": "searchType",
             "required": false,
@@ -10340,6 +10372,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -10349,6 +10382,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -10732,6 +10766,7 @@
         "operationId": "partner.sites.analytics.coverage.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -10741,6 +10776,7 @@
             }
           },
           {
+            "description": "Last day of the comparison window, YYYY-MM-DD. Must be paired with comparisonStartDate.",
             "in": "query",
             "name": "comparisonEndDate",
             "required": false,
@@ -10751,6 +10787,7 @@
             }
           },
           {
+            "description": "First day of the comparison window, YYYY-MM-DD. Must be paired with comparisonEndDate.",
             "in": "query",
             "name": "comparisonStartDate",
             "required": false,
@@ -10761,6 +10798,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -10771,6 +10809,7 @@
             }
           },
           {
+            "description": "Search type to check coverage for (default: web).",
             "in": "query",
             "name": "searchType",
             "required": false,
@@ -10789,6 +10828,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -10799,6 +10839,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -11160,6 +11201,7 @@
         "operationId": "partner.sites.annotations.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -11169,6 +11211,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -11508,6 +11551,7 @@
         "operationId": "partner.sites.annotations.create",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -11517,6 +11561,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -11533,20 +11578,24 @@
                 "additionalProperties": false,
                 "properties": {
                   "date": {
+                    "description": "Calendar day of the marker, YYYY-MM-DD.",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string"
                   },
                   "note": {
+                    "description": "Optional popover note (up to 1000 characters).",
                     "maxLength": 1000,
                     "type": "string"
                   },
                   "title": {
+                    "description": "Short marker label (1 to 120 characters).",
                     "maxLength": 120,
                     "minLength": 1,
                     "type": "string"
                   },
                   "url": {
+                    "description": "Optional http or https link.",
                     "format": "uri",
                     "maxLength": 500,
                     "type": "string"
@@ -11901,6 +11950,7 @@
         "operationId": "partner.sites.annotations.delete",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -11910,6 +11960,7 @@
             }
           },
           {
+            "description": "ID of a custom annotation, from partner.sites.annotations.list.",
             "in": "path",
             "name": "annotationId",
             "required": true,
@@ -11921,6 +11972,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -12214,6 +12266,7 @@
         "operationId": "partner.sites.annotations.update",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -12223,6 +12276,7 @@
             }
           },
           {
+            "description": "ID of a custom annotation, from partner.sites.annotations.list.",
             "in": "path",
             "name": "annotationId",
             "required": true,
@@ -12234,6 +12288,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -12250,6 +12305,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "date": {
+                    "description": "New calendar day of the marker, YYYY-MM-DD.",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string"
@@ -12263,9 +12319,11 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "New popover note (up to 1000 characters). Pass null to clear it."
                   },
                   "title": {
+                    "description": "New marker label (1 to 120 characters).",
                     "maxLength": 120,
                     "minLength": 1,
                     "type": "string"
@@ -12280,7 +12338,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "New http or https link. Pass null to clear it."
                   }
                 },
                 "type": "object"
@@ -12625,6 +12684,7 @@
         "operationId": "partner.sites.bing.data.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -12634,6 +12694,7 @@
             }
           },
           {
+            "description": "Bing dataset to read: traffic, pages, keywords, or crawl.",
             "in": "query",
             "name": "dataset",
             "required": true,
@@ -12648,6 +12709,7 @@
             }
           },
           {
+            "description": "Last date to include, YYYY-MM-DD. Must be on or after startDate and within 366 days.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -12658,6 +12720,7 @@
             }
           },
           {
+            "description": "Maximum rows to return (1 to 500, default 100). Rows come by date, oldest first, so this is not a top list.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -12669,6 +12732,7 @@
             }
           },
           {
+            "description": "Zero-based row offset for paging (default 0).",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -12680,6 +12744,7 @@
             }
           },
           {
+            "description": "First date to include, YYYY-MM-DD. Range can span at most 366 days.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -12690,6 +12755,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -13983,6 +14049,7 @@
         "operationId": "partner.sites.bing.data.totals.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -13992,6 +14059,7 @@
             }
           },
           {
+            "description": "Last day of the comparison window, YYYY-MM-DD. Must be paired with compareStartDate.",
             "in": "query",
             "name": "compareEndDate",
             "required": false,
@@ -14002,6 +14070,7 @@
             }
           },
           {
+            "description": "First day of the comparison window, YYYY-MM-DD. Must be paired with compareEndDate.",
             "in": "query",
             "name": "compareStartDate",
             "required": false,
@@ -14012,6 +14081,7 @@
             }
           },
           {
+            "description": "Bing dataset to aggregate: pages or keywords.",
             "in": "query",
             "name": "dataset",
             "required": true,
@@ -14024,6 +14094,7 @@
             }
           },
           {
+            "description": "Sort direction (defaults to asc for position, desc otherwise).",
             "in": "query",
             "name": "direction",
             "required": false,
@@ -14036,6 +14107,7 @@
             }
           },
           {
+            "description": "Last date to include, YYYY-MM-DD. Must be on or after startDate and within 366 days.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -14046,6 +14118,7 @@
             }
           },
           {
+            "description": "Up to 10 regex filters as JSON text, such as [{\"op\":\"regex\",\"value\":\"blog\"}]. Use notRegex to exclude. A row must pass all of them.",
             "in": "query",
             "name": "facets",
             "required": false,
@@ -14056,6 +14129,7 @@
             }
           },
           {
+            "description": "Maximum ranked rows to return (1 to 500, default 100).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -14067,6 +14141,7 @@
             }
           },
           {
+            "description": "Zero-based row offset for paging (default 0).",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -14078,6 +14153,7 @@
             }
           },
           {
+            "description": "Only keywords or Page URLs that contain this text. Upper and lower case are the same. The totals follow it too.",
             "in": "query",
             "name": "search",
             "required": false,
@@ -14088,6 +14164,7 @@
             }
           },
           {
+            "description": "Metric to rank rows by (default clicks). For position it is the average position of impressions.",
             "in": "query",
             "name": "sort",
             "required": false,
@@ -14102,6 +14179,7 @@
             }
           },
           {
+            "description": "First date to include, YYYY-MM-DD. Range can span at most 366 days.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -14112,6 +14190,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -15017,6 +15096,7 @@
         "operationId": "partner.sites.canonical.mismatches.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -15026,6 +15106,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -15437,6 +15518,7 @@
         "operationId": "partner.sites.chart_annotations.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -15446,6 +15528,7 @@
             }
           },
           {
+            "description": "Last day to include, YYYY-MM-DD. Omit for no upper date bound.",
             "in": "query",
             "name": "endDate",
             "required": false,
@@ -15456,6 +15539,7 @@
             }
           },
           {
+            "description": "First day to include, YYYY-MM-DD. Omit for no lower date bound.",
             "in": "query",
             "name": "startDate",
             "required": false,
@@ -15466,6 +15550,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -15818,6 +15903,7 @@
         "operationId": "partner.sites.content.velocity.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -15827,6 +15913,7 @@
             }
           },
           {
+            "description": "Days to look back from today in UTC (1 to 365, default 90).",
             "in": "query",
             "name": "days",
             "required": false,
@@ -15837,6 +15924,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -16209,6 +16297,7 @@
         "operationId": "partner.sites.ctr.curve.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -16218,6 +16307,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -16227,6 +16317,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -16236,6 +16327,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -16665,6 +16757,7 @@
         "operationId": "partner.sites.dark.traffic.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -16674,6 +16767,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -16683,6 +16777,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -16692,6 +16787,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -17080,6 +17176,7 @@
         "operationId": "partner.sites.device.gap.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -17089,6 +17186,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -17098,6 +17196,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -17107,6 +17206,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -17544,6 +17644,7 @@
         "operationId": "partner.sites.generative_ai.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -17553,6 +17654,7 @@
             }
           },
           {
+            "description": "Comma-separated 3-letter country codes in lower case, such as usa,gbr.",
             "in": "query",
             "name": "country",
             "required": false,
@@ -17562,6 +17664,7 @@
             }
           },
           {
+            "description": "Comma-separated device filter: DESKTOP, MOBILE, or TABLET.",
             "in": "query",
             "name": "device",
             "required": false,
@@ -17571,6 +17674,7 @@
             }
           },
           {
+            "description": "Breakdown dimension: date, page, country, or device. Omit for one row with the totals. Discover does not support device.",
             "in": "query",
             "name": "dimension",
             "required": false,
@@ -17585,6 +17689,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. Google needs 2 to 3 days to finish a day, and an unfinished day has no rows.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -17595,6 +17700,7 @@
             }
           },
           {
+            "description": "Maximum rows to return (1 to 25000, default 200).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -17605,6 +17711,7 @@
             }
           },
           {
+            "description": "Exact Page URL on the Site host to filter by.",
             "in": "query",
             "name": "page",
             "required": false,
@@ -17614,6 +17721,7 @@
             }
           },
           {
+            "description": "Search type: web, webMultimodal, or discover (default: web).",
             "in": "query",
             "name": "searchType",
             "required": false,
@@ -17627,6 +17735,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD. Google has this report from 2026-05-18.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -17637,6 +17746,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -18019,6 +18129,7 @@
         "operationId": "partner.sites.generative_ai.coverage.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -18028,6 +18139,7 @@
             }
           },
           {
+            "description": "Search type: web, webMultimodal, or discover (default: web).",
             "in": "query",
             "name": "searchType",
             "required": false,
@@ -18042,6 +18154,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -18388,10 +18501,11 @@
     },
     "/api/partner/v1/sites/{siteId}/index-percent": {
       "get": {
-        "description": "Returns the sitemap visibility trend, invisible URLs, orphan pages, and per-sitemap counts.",
+        "description": "Returns the Sitemap visibility trend, invisible URLs, orphan pages, and per-Sitemap counts. A null currentPercent means no measurement. Older hosts can send zero with no Sitemap URLs.",
         "operationId": "partner.sites.index.percent.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -18401,6 +18515,7 @@
             }
           },
           {
+            "description": "Maximum sitemap URLs without impressions to return (1 to 500, default 100).",
             "in": "query",
             "name": "invisibleLimit",
             "required": false,
@@ -18411,6 +18526,7 @@
             }
           },
           {
+            "description": "Zero-based offset for paging invisible sitemap URLs (0 to 1000000, default 0).",
             "in": "query",
             "name": "invisibleOffset",
             "required": false,
@@ -18421,6 +18537,7 @@
             }
           },
           {
+            "description": "Maximum ranking Pages absent from sitemaps to return, ordered by impressions descending (1 to 500, default 100).",
             "in": "query",
             "name": "orphanLimit",
             "required": false,
@@ -18431,6 +18548,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -18495,6 +18613,12 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "visibilityMessage": {
+                              "type": "string"
+                            },
+                            "visibilityState": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -18575,7 +18699,10 @@
                               ]
                             },
                             "currentPercent": {
-                              "type": "number"
+                              "type": [
+                                "number",
+                                "null"
+                              ]
                             },
                             "dataDate": {
                               "type": "string"
@@ -18873,7 +19000,7 @@
               "summary": {
                 "change28d": null,
                 "change7d": null,
-                "currentPercent": 0,
+                "currentPercent": null,
                 "dataDate": "2026-06-28",
                 "totalSitemapUrls": 0,
                 "visibleUrls": 0
@@ -18932,6 +19059,7 @@
         "operationId": "partner.sites.indexing.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -18941,6 +19069,7 @@
             }
           },
           {
+            "description": "Trend days to return, newest last (1 to 90, default 28). It does not change the summary.",
             "in": "query",
             "name": "days",
             "required": false,
@@ -18959,6 +19088,7 @@
             }
           },
           {
+            "description": "Leave out these Sitemaps, and keep only URLs that some other Sitemap lists. 1 to 50 Sitemap URLs or paths. Not together with feedpath.",
             "in": "query",
             "name": "excludeFeedpath",
             "required": false,
@@ -18983,6 +19113,7 @@
             }
           },
           {
+            "description": "Only URLs that these Sitemaps list: 1 to 50 Sitemap URLs, or paths on the Site host. Not together with excludeFeedpath.",
             "in": "query",
             "name": "feedpath",
             "required": false,
@@ -19007,6 +19138,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -20008,6 +20140,7 @@
         "operationId": "partner.sites.indexing.bing.authorization.create",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -20017,6 +20150,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -20033,10 +20167,12 @@
                 "additionalProperties": false,
                 "properties": {
                   "browserChallenge": {
+                    "description": "Base64url SHA-256 of a new random verifier that the browser session keeps. For a partner server only, and then returnUrl must be on its own origin.",
                     "pattern": "^[\\w-]{42}[AEIMQUYcgkosw048]$",
                     "type": "string"
                   },
                   "returnUrl": {
+                    "description": "Where the browser goes after the consent: a gscdump.com path, or an https URL on an allowed origin of the partner. Omit for a gscdump page.",
                     "maxLength": 2048,
                     "minLength": 1,
                     "type": "string"
@@ -20335,6 +20471,7 @@
         "operationId": "partner.sites.indexing.bing.authorization.confirm",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -20344,6 +20481,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -20360,16 +20498,19 @@
                 "additionalProperties": false,
                 "properties": {
                   "browserVerifier": {
+                    "description": "The verifier from the browser session that started the consent. Its SHA-256 is the browserChallenge.",
                     "pattern": "^[\\w.~-]{43,128}$",
                     "type": "string"
                   },
                   "handoff": {
+                    "description": "The handoff query value that the return URL received. It works once.",
                     "maxLength": 128,
                     "minLength": 1,
                     "type": "string"
                   },
                   "reportAccountMismatch": {
                     "const": true,
+                    "description": "Pass true to get the reason account-mismatch. Without it, the same refusal comes back as sites-forbidden.",
                     "type": "boolean",
                     "x-gscdump-introduced": "8.1.0"
                   }
@@ -21487,6 +21628,7 @@
         "operationId": "partner.sites.indexing.bing.connection.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -21496,6 +21638,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -22039,6 +22182,7 @@
         "operationId": "partner.sites.indexing.bing.connection.verify",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -22048,6 +22192,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -22603,6 +22748,7 @@
         "operationId": "partner.sites.indexing.bing.evidence.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -22612,6 +22758,7 @@
             }
           },
           {
+            "description": "Maximum rows to return (1 to 500, default 100).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -22630,6 +22777,7 @@
             }
           },
           {
+            "description": "Zero-based row offset for paging (default 0).",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -22648,6 +22796,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -23185,6 +23334,7 @@
         "operationId": "partner.sites.indexing.bing.link.create",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -23194,6 +23344,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -24296,6 +24447,7 @@
         "operationId": "partner.sites.indexing.bing.sitemaps.submit",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -24305,6 +24457,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -24321,6 +24474,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "url": {
+                    "description": "Sitemap URL on the Site host. Omit to send the Sitemap that gscdump finds on the Site.",
                     "format": "uri",
                     "maxLength": 2048,
                     "type": "string"
@@ -24851,6 +25005,7 @@
         "operationId": "partner.sites.indexing.diagnostics.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -24860,6 +25015,7 @@
             }
           },
           {
+            "description": "Leave out these Sitemaps, and keep only URLs that some other Sitemap lists. 1 to 50 Sitemap URLs or paths. Not together with feedpath.",
             "in": "query",
             "name": "excludeFeedpath",
             "required": false,
@@ -24884,6 +25040,7 @@
             }
           },
           {
+            "description": "Only URLs that these Sitemaps list: 1 to 50 Sitemap URLs, or paths on the Site host. Not together with excludeFeedpath.",
             "in": "query",
             "name": "feedpath",
             "required": false,
@@ -24908,6 +25065,7 @@
             }
           },
           {
+            "description": "Issue types to return sample URLs for, as a list or separated by commas, such as noindex,soft_404. An unknown name gives no sample and no error.",
             "in": "query",
             "name": "sampleIssues",
             "required": false,
@@ -24926,6 +25084,7 @@
             }
           },
           {
+            "description": "Sample URLs for each issue type (1 to 25, default 5). Without sampleIssues it does nothing.",
             "in": "query",
             "name": "sampleLimit",
             "required": false,
@@ -24944,6 +25103,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -25651,6 +25811,7 @@
         "operationId": "partner.sites.indexing.google.grant.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -25660,6 +25821,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -25988,6 +26150,7 @@
         "operationId": "partner.sites.indexing.google.submissions.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -25997,6 +26160,7 @@
             }
           },
           {
+            "description": "Maximum rows to return (1 to 100, default 25).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -26008,6 +26172,7 @@
             }
           },
           {
+            "description": "Zero-based row offset for paging (default 0).",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -26019,6 +26184,7 @@
             }
           },
           {
+            "description": "Only receipts created at or after this ISO 8601 time in UTC, such as 2026-11-01T00:00:00Z.",
             "in": "query",
             "name": "since",
             "required": false,
@@ -26029,6 +26195,7 @@
             }
           },
           {
+            "description": "Only receipts in this delivery state. accepted means that Google got the URL, not that it indexed it.",
             "in": "query",
             "name": "state",
             "required": false,
@@ -26042,6 +26209,7 @@
             }
           },
           {
+            "description": "Only receipts that contain this exact URL.",
             "in": "query",
             "name": "url",
             "required": false,
@@ -26051,6 +26219,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -26551,6 +26720,7 @@
         "operationId": "partner.sites.indexing.google.submissions.create",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -26560,6 +26730,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -26576,11 +26747,13 @@
                 "additionalProperties": false,
                 "properties": {
                   "idempotencyKey": {
+                    "description": "Unique key for this URL (1 to 128 characters, such as a UUID). Reuse only with the same URL to check or retry the same send.",
                     "maxLength": 128,
                     "minLength": 1,
                     "type": "string"
                   },
                   "url": {
+                    "description": "One Page URL on the Site host. A Site can send 5 in a Pacific day, and an accepted URL again only after 7 days.",
                     "format": "uri",
                     "type": "string"
                   }
@@ -27046,6 +27219,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "google-submissions",
         "x-gscdump-visibility": "public"
       }
     },
@@ -27055,6 +27229,7 @@
         "operationId": "partner.sites.indexing.indexnow.automatic_sending.update",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -27064,6 +27239,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -27080,6 +27256,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "automaticSending": {
+                    "description": "With on, gscdump sends new and changed Sitemap URLs after each Sitemap update. It needs a verified key.",
                     "enum": [
                       "on",
                       "off"
@@ -27719,6 +27896,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "indexnow-urls",
         "x-gscdump-visibility": "public"
       }
     },
@@ -27728,6 +27906,7 @@
         "operationId": "partner.sites.indexing.indexnow.connection.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -27737,6 +27916,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -28361,6 +28541,7 @@
         "operationId": "partner.sites.indexing.indexnow.connection.configure",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -28370,6 +28551,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -28386,12 +28568,14 @@
                 "additionalProperties": false,
                 "properties": {
                   "key": {
+                    "description": "IndexNow key of the Site: 8 to 128 letters, digits, and hyphens. You must verify a new key before the next send.",
                     "maxLength": 128,
                     "minLength": 8,
                     "pattern": "^[a-z0-9-]+$",
                     "type": "string"
                   },
                   "keyLocation": {
+                    "description": "HTTPS URL of the key file on the Site host. Defaults to https://<host>/<key>.txt. You can send only URLs in the directory of this file.",
                     "format": "uri",
                     "type": "string"
                   }
@@ -29035,6 +29219,7 @@
         "operationId": "partner.sites.indexing.indexnow.connection.switch_host",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -29044,6 +29229,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -29060,6 +29246,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "host": {
+                    "description": "Host name to send for, such as www.example.com. It must belong to this Site, and must serve the key file too.",
                     "maxLength": 255,
                     "minLength": 1,
                     "type": "string"
@@ -29695,6 +29882,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "indexnow-urls",
         "x-gscdump-visibility": "public"
       }
     },
@@ -29704,6 +29892,7 @@
         "operationId": "partner.sites.indexing.indexnow.connection.verify",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -29713,6 +29902,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -30340,6 +30530,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "indexnow-urls",
         "x-gscdump-visibility": "public"
       }
     },
@@ -30349,6 +30540,7 @@
         "operationId": "partner.sites.indexing.indexnow.submissions.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -30358,6 +30550,7 @@
             }
           },
           {
+            "description": "Maximum rows to return (1 to 100, default 25).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -30369,6 +30562,7 @@
             }
           },
           {
+            "description": "Zero-based row offset for paging (default 0).",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -30380,6 +30574,7 @@
             }
           },
           {
+            "description": "Only receipts created at or after this ISO 8601 time in UTC, such as 2026-11-01T00:00:00Z.",
             "in": "query",
             "name": "since",
             "required": false,
@@ -30390,6 +30585,7 @@
             }
           },
           {
+            "description": "Only receipts in this delivery state. pending means that IndexNow has the URLs and still checks the key.",
             "in": "query",
             "name": "state",
             "required": false,
@@ -30406,6 +30602,7 @@
             }
           },
           {
+            "description": "Only sends by a call (manual), or only sends by Automatic sending (automatic).",
             "in": "query",
             "name": "trigger",
             "required": false,
@@ -30418,6 +30615,7 @@
             }
           },
           {
+            "description": "Only receipts that contain this exact URL.",
             "in": "query",
             "name": "url",
             "required": false,
@@ -30427,6 +30625,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -31189,6 +31388,7 @@
         "operationId": "partner.sites.indexing.indexnow.submissions.create",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -31198,6 +31398,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -31214,11 +31415,13 @@
                 "additionalProperties": false,
                 "properties": {
                   "idempotencyKey": {
+                    "description": "Unique key for this batch (1 to 128 characters, such as a UUID). Reuse only with identical URLs to check or retry the same batch.",
                     "maxLength": 128,
                     "minLength": 1,
                     "type": "string"
                   },
                   "urls": {
+                    "description": "1 to 1000 new or changed URLs on the Site host, inside the directory of the IndexNow key file. One URL outside it refuses the whole call.",
                     "items": {
                       "format": "uri",
                       "type": "string"
@@ -31964,6 +32167,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "indexnow-urls",
         "x-gscdump-visibility": "public"
       }
     },
@@ -31973,6 +32177,7 @@
         "operationId": "partner.sites.indexing.inspect.create",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -31982,6 +32187,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -31998,6 +32204,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "urls": {
+                    "description": "1 to 10 Page URLs on the Site host. Each one uses a URL Inspection. One URL with a fragment (#) refuses the whole call.",
                     "items": {
                       "format": "uri",
                       "type": "string"
@@ -32556,6 +32763,7 @@
           "retry": "never",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "url-inspections",
         "x-gscdump-visibility": "public"
       }
     },
@@ -32565,6 +32773,7 @@
         "operationId": "partner.sites.indexing.submissions.outcomes.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -32574,6 +32783,7 @@
             }
           },
           {
+            "description": "Only sends to indexnow, or only sends to google. Omit to include both channels.",
             "in": "query",
             "name": "channel",
             "required": false,
@@ -32586,6 +32796,7 @@
             }
           },
           {
+            "description": "Window length in days, back from now (1 to 90, default 30).",
             "in": "query",
             "name": "days",
             "required": false,
@@ -32597,6 +32808,7 @@
             }
           },
           {
+            "description": "Maximum rows to return (1 to 50, default 25).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -32608,6 +32820,7 @@
             }
           },
           {
+            "description": "Zero-based row offset for paging (default 0).",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -32619,6 +32832,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -33213,6 +33427,7 @@
         "operationId": "partner.sites.indexing.submissions.summary.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -33222,6 +33437,7 @@
             }
           },
           {
+            "description": "Window length in days, back from now (1 to 90, default 30).",
             "in": "query",
             "name": "days",
             "required": false,
@@ -33233,6 +33449,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -33700,6 +33917,7 @@
         "operationId": "partner.sites.indexing.transitions.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -33709,6 +33927,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. Pass it with startDate. Omit both for the last 90 days.",
             "in": "query",
             "name": "endDate",
             "required": false,
@@ -33718,6 +33937,7 @@
             }
           },
           {
+            "description": "Only changes of this field of the URL Inspection. Omit for all six fields.",
             "in": "query",
             "name": "field",
             "required": false,
@@ -33734,6 +33954,7 @@
             }
           },
           {
+            "description": "Only changes away from this exact value, in the words of Google, such as Crawled - currently not indexed.",
             "in": "query",
             "name": "fromValue",
             "required": false,
@@ -33744,6 +33965,7 @@
             }
           },
           {
+            "description": "Maximum rows to return (1 to 500, default 100).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -33762,6 +33984,7 @@
             }
           },
           {
+            "description": "Zero-based row offset for paging (default 0).",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -33780,6 +34003,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD. Pass it with endDate, at most 730 days apart. Omit both for the last 90 days.",
             "in": "query",
             "name": "startDate",
             "required": false,
@@ -33789,6 +34013,7 @@
             }
           },
           {
+            "description": "Only changes to this exact value, in the words of Google, such as Submitted and indexed.",
             "in": "query",
             "name": "toValue",
             "required": false,
@@ -33799,6 +34024,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -34274,6 +34500,7 @@
         "operationId": "partner.sites.indexing.urls.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -34283,6 +34510,7 @@
             }
           },
           {
+            "description": "Pass 0 or false to skip the exact count, which is faster. pagination.total is then not the real total, so use hasMore.",
             "in": "query",
             "name": "count",
             "required": false,
@@ -34308,6 +34536,7 @@
             }
           },
           {
+            "description": "Leave out these Sitemaps, and keep only URLs that some other Sitemap lists. 1 to 50 Sitemap URLs or paths. Not together with feedpath.",
             "in": "query",
             "name": "excludeFeedpath",
             "required": false,
@@ -34332,6 +34561,7 @@
             }
           },
           {
+            "description": "Only URLs that these Sitemaps list: 1 to 50 Sitemap URLs, or paths on the Site host. Not together with excludeFeedpath.",
             "in": "query",
             "name": "feedpath",
             "required": false,
@@ -34356,6 +34586,7 @@
             }
           },
           {
+            "description": "Only URLs with this issue type, as partner.sites.indexing.diagnostics.get names it. An unknown name gives 400 with the names to use.",
             "in": "query",
             "name": "issue",
             "required": false,
@@ -34364,6 +34595,7 @@
             }
           },
           {
+            "description": "Maximum rows to return (1 to 500, default 100).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -34382,6 +34614,7 @@
             }
           },
           {
+            "description": "Zero-based row offset for paging (default 0).",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -34400,6 +34633,7 @@
             }
           },
           {
+            "description": "Only URLs that contain this text. Upper and lower case are different.",
             "in": "query",
             "name": "search",
             "required": false,
@@ -34408,6 +34642,7 @@
             }
           },
           {
+            "description": "Verdict filter: indexed (PASS), not_indexed (FAIL, PARTIAL, or NEUTRAL), or pending (no verdict yet).",
             "in": "query",
             "name": "status",
             "required": false,
@@ -34421,6 +34656,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -34948,6 +35184,7 @@
         "operationId": "partner.sites.indexing.watched.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -34957,6 +35194,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -35368,6 +35606,7 @@
         "operationId": "partner.sites.indexing.watched.add",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -35377,6 +35616,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -35393,6 +35633,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "urls": {
+                    "description": "1 to 50 Page URLs on the Site host, without a fragment. A Site watches at most 50 URLs in all. A URL that does not fit comes back in skipped.",
                     "items": {
                       "format": "uri",
                       "type": "string"
@@ -35741,6 +35982,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "url-inspections",
         "x-gscdump-visibility": "public"
       }
     },
@@ -35750,6 +35992,7 @@
         "operationId": "partner.sites.indexing.watched.remove",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -35759,6 +36002,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -35775,6 +36019,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "urls": {
+                    "description": "1 to 50 Page URLs on the Site host, without a fragment. A Site watches at most 50 URLs in all. A URL that does not fit comes back in skipped.",
                     "items": {
                       "format": "uri",
                       "type": "string"
@@ -36132,6 +36377,7 @@
         "operationId": "partner.sites.keyword.breadth.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -36141,6 +36387,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -36150,6 +36397,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -36159,6 +36407,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -36579,6 +36828,7 @@
         "operationId": "partner.sites.keyword.sparklines.query",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -36588,6 +36838,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -36604,10 +36855,12 @@
                 "additionalProperties": false,
                 "properties": {
                   "endDate": {
+                    "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                     "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                     "type": "string"
                   },
                   "keywords": {
+                    "description": "1 to 20 exact search queries, as Google writes them (lower case).",
                     "items": {
                       "minLength": 1,
                       "type": "string"
@@ -36617,6 +36870,7 @@
                     "type": "array"
                   },
                   "searchType": {
+                    "description": "Search type to read (default: web).",
                     "enum": [
                       "web",
                       "image",
@@ -36629,6 +36883,7 @@
                     "type": "string"
                   },
                   "startDate": {
+                    "description": "First day of the window, YYYY-MM-DD.",
                     "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                     "type": "string"
                   }
@@ -36941,6 +37196,7 @@
         "operationId": "partner.sites.page.trend.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -36950,6 +37206,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -36959,6 +37216,7 @@
             }
           },
           {
+            "description": "Last day of the comparison window, YYYY-MM-DD, for previousTotal. Without prevStartDate it does nothing.",
             "in": "query",
             "name": "prevEndDate",
             "required": false,
@@ -36968,6 +37226,7 @@
             }
           },
           {
+            "description": "First day of the comparison window, YYYY-MM-DD, for previousTotal. Without prevEndDate it does nothing.",
             "in": "query",
             "name": "prevStartDate",
             "required": false,
@@ -36977,6 +37236,7 @@
             }
           },
           {
+            "description": "Search type to read (default: web).",
             "in": "query",
             "name": "searchType",
             "required": false,
@@ -36994,6 +37254,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -37003,6 +37264,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -37339,6 +37601,7 @@
         "operationId": "partner.sites.permission.recover",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -37348,6 +37611,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -37662,6 +37926,7 @@
         "operationId": "partner.sites.platform_properties.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -37671,6 +37936,7 @@
             }
           },
           {
+            "description": "ID of the Team that the Site is in now (t_... or UUID). For another Team the call gives 404, so you cannot act on a Site that moved.",
             "in": "header",
             "name": "x-gscdump-site-team",
             "required": true,
@@ -37689,6 +37955,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -38004,6 +38271,7 @@
         "operationId": "partner.sites.platform_properties.attach",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -38013,6 +38281,7 @@
             }
           },
           {
+            "description": "ID of the Team that the Site is in now (t_... or UUID). For another Team the call gives 404, so you cannot act on a Site that moved.",
             "in": "header",
             "name": "x-gscdump-site-team",
             "required": true,
@@ -38031,6 +38300,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -38047,6 +38317,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "property": {
+                    "description": "Exact platform property ID from partner.sites.platform_properties.available.list (starts with sc-creator-profile:).",
                     "format": "starts_with",
                     "maxLength": 2048,
                     "minLength": 20,
@@ -38367,6 +38638,7 @@
         "operationId": "partner.sites.platform_properties.available.list",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -38376,6 +38648,7 @@
             }
           },
           {
+            "description": "ID of the Team that the Site is in now (t_... or UUID). For another Team the call gives 404, so you cannot act on a Site that moved.",
             "in": "header",
             "name": "x-gscdump-site-team",
             "required": true,
@@ -38394,6 +38667,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -38692,6 +38966,7 @@
         "operationId": "partner.sites.platform_properties.detach",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -38701,6 +38976,7 @@
             }
           },
           {
+            "description": "Binding ID (UUID) from partner.sites.platform_properties.list. It is not the platform property ID.",
             "in": "path",
             "name": "bindingId",
             "required": true,
@@ -38711,6 +38987,7 @@
             }
           },
           {
+            "description": "ID of the Team that the Site is in now (t_... or UUID). For another Team the call gives 404, so you cannot act on a Site that moved.",
             "in": "header",
             "name": "x-gscdump-site-team",
             "required": true,
@@ -38729,6 +39006,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -39023,6 +39301,7 @@
         "operationId": "partner.sites.platform_properties.update",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -39032,6 +39311,7 @@
             }
           },
           {
+            "description": "Binding ID (UUID) from partner.sites.platform_properties.list. It is not the platform property ID.",
             "in": "path",
             "name": "bindingId",
             "required": true,
@@ -39042,6 +39322,7 @@
             }
           },
           {
+            "description": "ID of the Team that the Site is in now (t_... or UUID). For another Team the call gives 404, so you cannot act on a Site that moved.",
             "in": "header",
             "name": "x-gscdump-site-team",
             "required": true,
@@ -39060,6 +39341,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -39076,6 +39358,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "enabled": {
+                    "description": "Pass false to pause the daily capture. With true, a paused property needs the Site owner: the call fails with a path where they approve it.",
                     "type": "boolean"
                   }
                 },
@@ -39400,6 +39683,7 @@
         "operationId": "partner.sites.platform_properties.coverage.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -39409,6 +39693,7 @@
             }
           },
           {
+            "description": "Binding ID (UUID) from partner.sites.platform_properties.list. It is not the platform property ID.",
             "in": "path",
             "name": "bindingId",
             "required": true,
@@ -39419,6 +39704,7 @@
             }
           },
           {
+            "description": "ID of the Team that the Site is in now (t_... or UUID). For another Team the call gives 404, so you cannot act on a Site that moved.",
             "in": "header",
             "name": "x-gscdump-site-team",
             "required": true,
@@ -39437,6 +39723,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -39822,6 +40109,7 @@
         "operationId": "partner.sites.platform_properties.performance.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -39831,6 +40119,7 @@
             }
           },
           {
+            "description": "Binding ID (UUID) from partner.sites.platform_properties.list. It is not the platform property ID.",
             "in": "path",
             "name": "bindingId",
             "required": true,
@@ -39841,6 +40130,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -39851,6 +40141,7 @@
             }
           },
           {
+            "description": "Use all for overall Search Console discovery, or generativeAi for AI Overviews and AI Mode.",
             "in": "query",
             "name": "scope",
             "required": true,
@@ -39863,6 +40154,7 @@
             }
           },
           {
+            "description": "Search type to read. For generative AI, choose web, webMultimodal, or discover.",
             "in": "query",
             "name": "searchType",
             "required": true,
@@ -39880,6 +40172,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -39890,6 +40183,7 @@
             }
           },
           {
+            "description": "ID of the Team that the Site is in now (t_... or UUID). For another Team the call gives 404, so you cannot act on a Site that moved.",
             "in": "header",
             "name": "x-gscdump-site-team",
             "required": true,
@@ -39908,6 +40202,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -40243,6 +40538,7 @@
         "operationId": "partner.sites.platform_properties.sql.query",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -40252,6 +40548,7 @@
             }
           },
           {
+            "description": "Binding ID (UUID) from partner.sites.platform_properties.list. It is not the platform property ID.",
             "in": "path",
             "name": "bindingId",
             "required": true,
@@ -40262,6 +40559,7 @@
             }
           },
           {
+            "description": "ID of the Team that the Site is in now (t_... or UUID). For another Team the call gives 404, so you cannot act on a Site that moved.",
             "in": "header",
             "name": "x-gscdump-site-team",
             "required": true,
@@ -40280,6 +40578,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -40296,11 +40595,13 @@
                 "additionalProperties": false,
                 "properties": {
                   "endDate": {
+                    "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string"
                   },
                   "searchType": {
+                    "description": "Search type to read. For generative AI, choose web, webMultimodal, or discover.",
                     "enum": [
                       "web",
                       "image",
@@ -40313,11 +40614,13 @@
                     "type": "string"
                   },
                   "sql": {
+                    "description": "Read-only DuckDB SELECT or WITH query over the tables dates and generative_ai_dates. Returns at most 1000 rows.",
                     "maxLength": 16384,
                     "minLength": 1,
                     "type": "string"
                   },
                   "startDate": {
+                    "description": "First day of the window, YYYY-MM-DD.",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                     "type": "string"
@@ -40659,6 +40962,7 @@
         "operationId": "partner.sites.position.distribution.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -40668,6 +40972,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -40677,6 +40982,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -40686,6 +40992,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -41033,6 +41340,7 @@
         "operationId": "partner.sites.query.trend.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -41042,6 +41350,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -41051,6 +41360,7 @@
             }
           },
           {
+            "description": "Last day of the comparison window, YYYY-MM-DD, for previousTotal. Without prevStartDate it does nothing.",
             "in": "query",
             "name": "prevEndDate",
             "required": false,
@@ -41060,6 +41370,7 @@
             }
           },
           {
+            "description": "First day of the comparison window, YYYY-MM-DD, for previousTotal. Without prevEndDate it does nothing.",
             "in": "query",
             "name": "prevStartDate",
             "required": false,
@@ -41069,6 +41380,7 @@
             }
           },
           {
+            "description": "Search type to read (default: web).",
             "in": "query",
             "name": "searchType",
             "required": false,
@@ -41086,6 +41398,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -41095,6 +41408,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -41431,6 +41745,7 @@
         "operationId": "partner.sites.record_export.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -41440,6 +41755,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -41821,6 +42137,7 @@
         "operationId": "partner.sites.record_export.file.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -41830,6 +42147,7 @@
             }
           },
           {
+            "description": "File name from partner.sites.record_export.get, such as google_dates.parquet.",
             "in": "path",
             "name": "file",
             "required": true,
@@ -41840,6 +42158,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -41975,6 +42294,7 @@
         "operationId": "partner.sites.registered_host.identity.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -41984,6 +42304,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -42029,11 +42350,13 @@
                                   "additionalProperties": false,
                                   "properties": {
                                     "endDate": {
+                                      "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                       "format": "date",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                       "type": "string"
                                     },
                                     "startDate": {
+                                      "description": "First day of the window, YYYY-MM-DD.",
                                       "format": "date",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                       "type": "string"
@@ -42404,6 +42727,7 @@
         "operationId": "partner.sites.registered_host.abort",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -42413,6 +42737,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -42430,6 +42755,7 @@
                 "properties": {
                   "identity": {
                     "additionalProperties": false,
+                    "description": "The identity from the preview. Change nothing in it. The call is refused when the Site changed since then.",
                     "properties": {
                       "catalogRevision": {
                         "maximum": 9007199254740991,
@@ -42506,6 +42832,7 @@
                     "type": "object"
                   },
                   "version": {
+                    "description": "Version of the candidate, as partner.sites.registered_host.begin returned it.",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
                     "type": "integer"
@@ -42595,11 +42922,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -42687,11 +43016,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -42779,11 +43110,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -42871,11 +43204,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -42978,11 +43313,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -43293,6 +43630,7 @@
         "operationId": "partner.sites.registered_host.begin",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -43302,6 +43640,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -43319,6 +43658,7 @@
                 "properties": {
                   "preview": {
                     "additionalProperties": false,
+                    "description": "The data of the answer of partner.sites.registered_host.preview, without its meta, when the _tag is eligible. Change nothing in it.",
                     "properties": {
                       "_tag": {
                         "const": "eligible",
@@ -43459,11 +43799,13 @@
                         "additionalProperties": false,
                         "properties": {
                           "endDate": {
+                            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                             "format": "date",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                             "type": "string"
                           },
                           "startDate": {
+                            "description": "First day of the window, YYYY-MM-DD.",
                             "format": "date",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                             "type": "string"
@@ -43571,11 +43913,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -43663,11 +44007,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -43755,11 +44101,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -43847,11 +44195,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -43954,11 +44304,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -44284,6 +44636,7 @@
         "operationId": "partner.sites.registered_host.preview",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -44293,6 +44646,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -44309,23 +44663,28 @@
                 "additionalProperties": false,
                 "properties": {
                   "catalogSiteId": {
+                    "description": "The catalogSiteId that the Site has now. Another number blocks the change.",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
                     "type": "integer"
                   },
                   "requestedUrl": {
+                    "description": "URL of the new host, without a path, such as https://www.example.com/.",
                     "format": "uri",
                     "type": "string"
                   },
                   "window": {
                     "additionalProperties": false,
+                    "description": "The 28 days that the new host must hold before it can take over. gscdump also collects the 28 days before them.",
                     "properties": {
                       "endDate": {
+                        "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                         "format": "date",
                         "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                         "type": "string"
                       },
                       "startDate": {
+                        "description": "First day of the window, YYYY-MM-DD.",
                         "format": "date",
                         "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                         "type": "string"
@@ -44500,11 +44859,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -44844,6 +45205,7 @@
         "operationId": "partner.sites.registered_host.promote",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -44853,6 +45215,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -44870,6 +45233,7 @@
                 "properties": {
                   "identity": {
                     "additionalProperties": false,
+                    "description": "The identity from the preview. Change nothing in it. The call is refused when the Site changed since then.",
                     "properties": {
                       "catalogRevision": {
                         "maximum": 9007199254740991,
@@ -44946,6 +45310,7 @@
                     "type": "object"
                   },
                   "version": {
+                    "description": "Version of the candidate, as partner.sites.registered_host.begin returned it.",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
                     "type": "integer"
@@ -45035,11 +45400,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -45127,11 +45494,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -45219,11 +45588,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -45311,11 +45682,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -45418,11 +45791,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -45737,6 +46112,7 @@
         "operationId": "partner.sites.registered_host.rollback",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -45746,6 +46122,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -45763,6 +46140,7 @@
                 "properties": {
                   "identity": {
                     "additionalProperties": false,
+                    "description": "The identity from the preview. Change nothing in it. The call is refused when the Site changed since then.",
                     "properties": {
                       "catalogRevision": {
                         "maximum": 9007199254740991,
@@ -45839,6 +46217,7 @@
                     "type": "object"
                   },
                   "version": {
+                    "description": "Version of the candidate, as partner.sites.registered_host.begin returned it.",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
                     "type": "integer"
@@ -45928,11 +46307,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -46020,11 +46401,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -46112,11 +46495,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -46204,11 +46589,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -46311,11 +46698,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -46630,6 +47019,7 @@
         "operationId": "partner.sites.registered_host.verify",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -46639,6 +47029,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -46656,6 +47047,7 @@
                 "properties": {
                   "identity": {
                     "additionalProperties": false,
+                    "description": "The identity from the preview. Change nothing in it. The call is refused when the Site changed since then.",
                     "properties": {
                       "catalogRevision": {
                         "maximum": 9007199254740991,
@@ -46732,6 +47124,7 @@
                     "type": "object"
                   },
                   "version": {
+                    "description": "Version of the candidate, as partner.sites.registered_host.begin returned it.",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
                     "type": "integer"
@@ -46821,11 +47214,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -46913,11 +47308,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -47005,11 +47402,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -47097,11 +47496,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -47204,11 +47605,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "endDate": {
+                                  "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
                                 },
                                 "startDate": {
+                                  "description": "First day of the window, YYYY-MM-DD.",
                                   "format": "date",
                                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                   "type": "string"
@@ -47519,6 +47922,7 @@
         "operationId": "partner.sites.sitemaps.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -47528,6 +47932,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -48145,6 +48550,7 @@
         "operationId": "partner.sites.sitemaps.action.create",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -48154,6 +48560,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -48173,9 +48580,11 @@
                     "properties": {
                       "action": {
                         "const": "submit",
+                        "description": "Send this Sitemap to Google.",
                         "type": "string"
                       },
                       "sitemapUrl": {
+                        "description": "Full URL of the Sitemap.",
                         "minLength": 1,
                         "type": "string"
                       }
@@ -48191,9 +48600,11 @@
                     "properties": {
                       "action": {
                         "const": "delete",
+                        "description": "Remove this Sitemap from Search Console.",
                         "type": "string"
                       },
                       "sitemapUrl": {
+                        "description": "Full URL of the Sitemap.",
                         "minLength": 1,
                         "type": "string"
                       }
@@ -48209,6 +48620,7 @@
                     "properties": {
                       "action": {
                         "const": "refresh",
+                        "description": "Read the Sitemap list of Google again, and send nothing.",
                         "type": "string"
                       }
                     },
@@ -48222,6 +48634,7 @@
                     "properties": {
                       "action": {
                         "const": "auto-discover",
+                        "description": "Find a Sitemap on the Site, and send it to Google too.",
                         "type": "string"
                       }
                     },
@@ -48609,6 +49022,7 @@
         "operationId": "partner.sites.sitemaps.changes.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -48618,6 +49032,7 @@
             }
           },
           {
+            "description": "Days to look back from now (1 to 90, default 28).",
             "in": "query",
             "name": "days",
             "required": false,
@@ -48636,6 +49051,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -49262,6 +49678,7 @@
         "operationId": "partner.sites.sitemaps.export.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -49271,6 +49688,7 @@
             }
           },
           {
+            "description": "Only URLs of this Sitemap, as its full URL. Omit for all Sitemaps.",
             "in": "query",
             "name": "feedpath",
             "required": false,
@@ -49280,6 +49698,7 @@
             }
           },
           {
+            "description": "Which stored read of the Sitemaps to use, as generationId in an earlier answer. Omit for the newest one.",
             "in": "query",
             "name": "generationId",
             "required": false,
@@ -49289,6 +49708,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -49748,6 +50168,7 @@
         "operationId": "partner.sites.sitemaps.inspect",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -49757,6 +50178,7 @@
             }
           },
           {
+            "description": "Search Engine to inspect: google (live Search Console read) or bing (dated stored evidence).",
             "in": "query",
             "name": "searchEngine",
             "required": true,
@@ -49769,6 +50191,7 @@
             }
           },
           {
+            "description": "Exact HTTP or HTTPS Sitemap URL on the Site host, without credentials or a fragment. For google, must also belong to the linked GSC Property.",
             "in": "query",
             "name": "url",
             "required": true,
@@ -49779,6 +50202,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -50396,6 +50820,7 @@
         "operationId": "partner.sites.sitemaps.membership.query",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -50405,6 +50830,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -50421,10 +50847,12 @@
                 "additionalProperties": false,
                 "properties": {
                   "generationId": {
+                    "description": "Which stored read of the Sitemaps to use, as generationId in an earlier answer. Omit for the newest one.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "urls": {
+                    "description": "Up to 500 full URLs to look up. They must be the same as in the Sitemap to the letter, so a final slash counts.",
                     "items": {
                       "maxLength": 2048,
                       "minLength": 1,
@@ -50965,6 +51393,7 @@
         "operationId": "partner.sites.sitemaps.submission.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -50974,6 +51403,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -51568,6 +51998,7 @@
         "operationId": "partner.sites.sitemaps.submission.create",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -51577,6 +52008,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -51927,6 +52359,7 @@
         "operationId": "partner.sites.sitemaps.urls.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -51936,6 +52369,7 @@
             }
           },
           {
+            "description": "The nextCursor of the page before. Keep generationId and feedpath as they were.",
             "in": "query",
             "name": "cursor",
             "required": false,
@@ -51945,6 +52379,7 @@
             }
           },
           {
+            "description": "Only URLs of this Sitemap, as its full URL. Omit for all Sitemaps.",
             "in": "query",
             "name": "feedpath",
             "required": false,
@@ -51954,6 +52389,7 @@
             }
           },
           {
+            "description": "Which stored read of the Sitemaps to use, as generationId in an earlier answer. Omit for the newest one.",
             "in": "query",
             "name": "generationId",
             "required": false,
@@ -51963,6 +52399,7 @@
             }
           },
           {
+            "description": "Maximum URLs to return (1 to 10000, default 500).",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -51973,6 +52410,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -52434,6 +52872,7 @@
         "operationId": "partner.sites.team.update",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -52443,6 +52882,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -52459,6 +52899,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "teamId": {
+                    "description": "UUID of the Team, as partner.teams.create returns it. A t_ ID fails with 409. null takes the Site out of its Team.",
                     "type": [
                       "string",
                       "null"
@@ -52699,7 +53140,7 @@
         "x-gscdump-examples": {
           "request": {
             "body": {
-              "teamId": "t_01"
+              "teamId": "11111111-1111-4111-8111-111111111111"
             },
             "params": {
               "siteId": "s_01"
@@ -52708,7 +53149,7 @@
           "response": {
             "data": {
               "ok": true,
-              "teamId": "t_01"
+              "teamId": "11111111-1111-4111-8111-111111111111"
             },
             "meta": {
               "requestId": "req_01",
@@ -52750,6 +53191,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "sites",
         "x-gscdump-visibility": "public"
       }
     },
@@ -52759,6 +53201,7 @@
         "operationId": "partner.sites.top.association.get",
         "parameters": [
           {
+            "description": "Public Site ID (s_...). A Site URL does not work here.",
             "in": "path",
             "name": "siteId",
             "required": true,
@@ -52768,6 +53211,7 @@
             }
           },
           {
+            "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
             "in": "query",
             "name": "endDate",
             "required": true,
@@ -52777,6 +53221,7 @@
             }
           },
           {
+            "description": "With topPage, the exact search query. With topKeyword, the full URL of the Page. A path such as /docs finds nothing.",
             "in": "query",
             "name": "identifier",
             "required": true,
@@ -52786,6 +53231,7 @@
             }
           },
           {
+            "description": "First day of the window, YYYY-MM-DD.",
             "in": "query",
             "name": "startDate",
             "required": true,
@@ -52795,6 +53241,7 @@
             }
           },
           {
+            "description": "Use topPage for the Page with the most clicks for a search query, or topKeyword for the search query with the most clicks for a Page.",
             "in": "query",
             "name": "type",
             "required": true,
@@ -52807,6 +53254,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -53043,14 +53491,14 @@
             },
             "query": {
               "endDate": "2026-06-28",
-              "identifier": "/docs",
+              "identifier": "https://example.com/docs",
               "startDate": "2026-06-01",
               "type": "topKeyword"
             }
           },
           "response": {
             "data": {
-              "value": null
+              "value": "example docs"
             },
             "meta": {
               "requestId": "req_01",
@@ -53100,6 +53548,7 @@
         "operationId": "partner.teams.create",
         "parameters": [
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -53116,14 +53565,17 @@
                 "additionalProperties": false,
                 "properties": {
                   "name": {
+                    "description": "Name of the Team (2 to 60 characters).",
                     "maxLength": 60,
                     "minLength": 2,
                     "type": "string"
                   },
                   "ownerUserId": {
+                    "description": "Public user ID (u_...) of the owner. The user must belong to the partner.",
                     "type": "string"
                   },
                   "personalTeam": {
+                    "description": "When true, returns the personal Team of the owner if there is one, and ignores name (default: false).",
                     "type": "boolean"
                   }
                 },
@@ -53442,6 +53894,7 @@
         "operationId": "partner.teams.delete",
         "parameters": [
           {
+            "description": "ID of the Team: the UUID that partner.teams.create returns as team.id, or its t_ ID.",
             "in": "path",
             "name": "teamId",
             "required": true,
@@ -53460,6 +53913,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -53741,6 +54195,7 @@
         "operationId": "partner.teams.rename",
         "parameters": [
           {
+            "description": "ID of the Team: the UUID that partner.teams.create returns as team.id, or its t_ ID.",
             "in": "path",
             "name": "teamId",
             "required": true,
@@ -53759,6 +54214,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -53775,6 +54231,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "name": {
+                    "description": "New name of the Team (2 to 60 characters). A personal Team keeps its name.",
                     "maxLength": 60,
                     "minLength": 2,
                     "type": "string"
@@ -54071,6 +54528,7 @@
         "operationId": "partner.teams.catalog.get",
         "parameters": [
           {
+            "description": "ID of the Team: the UUID that partner.teams.create returns as team.id, or its t_ ID.",
             "in": "path",
             "name": "teamId",
             "required": true,
@@ -54089,6 +54547,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -54422,6 +54881,7 @@
         "operationId": "partner.teams.catalog.bind",
         "parameters": [
           {
+            "description": "ID of the Team: the UUID that partner.teams.create returns as team.id, or its t_ ID.",
             "in": "path",
             "name": "teamId",
             "required": true,
@@ -54440,6 +54900,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -54456,18 +54917,22 @@
                 "additionalProperties": false,
                 "properties": {
                   "bucket": {
+                    "description": "Only a check: the call fails when it is not the bucket of the warehouse.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "catalogUri": {
+                    "description": "Iceberg catalog URI. It must be the one of this warehouse.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "namespace": {
+                    "description": "Iceberg namespace of the tables (default: gsc).",
                     "minLength": 1,
                     "type": "string"
                   },
                   "warehouse": {
+                    "description": "Iceberg warehouse of this Team. The warehouse of another Team is refused.",
                     "minLength": 1,
                     "type": "string"
                   }
@@ -54791,6 +55256,7 @@
         "operationId": "partner.teams.members.list",
         "parameters": [
           {
+            "description": "ID of the Team: the UUID that partner.teams.create returns as team.id, or its t_ ID.",
             "in": "path",
             "name": "teamId",
             "required": true,
@@ -54809,6 +55275,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -54868,7 +55335,6 @@
                               }
                             },
                             "required": [
-                              "userId",
                               "publicId",
                               "name",
                               "email",
@@ -55133,6 +55599,7 @@
         "operationId": "partner.teams.members.add",
         "parameters": [
           {
+            "description": "ID of the Team: the UUID that partner.teams.create returns as team.id, or its t_ ID.",
             "in": "path",
             "name": "teamId",
             "required": true,
@@ -55151,6 +55618,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -55167,6 +55635,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "role": {
+                    "description": "Role: admin manages the Team and its Sites, editor manages Sites, viewer only reads. A user who is a member already keeps the old role.",
                     "enum": [
                       "admin",
                       "editor",
@@ -55175,6 +55644,7 @@
                     "type": "string"
                   },
                   "userId": {
+                    "description": "Public user ID (u_...) of the new member. Not the owner, who is in the Team already.",
                     "type": "string"
                   }
                 },
@@ -55479,6 +55949,7 @@
         "operationId": "partner.teams.members.remove",
         "parameters": [
           {
+            "description": "ID of the Team: the UUID that partner.teams.create returns as team.id, or its t_ ID.",
             "in": "path",
             "name": "teamId",
             "required": true,
@@ -55497,6 +55968,7 @@
             }
           },
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -55506,6 +55978,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -55796,6 +56269,7 @@
         "operationId": "partner.teams.members.role.update",
         "parameters": [
           {
+            "description": "ID of the Team: the UUID that partner.teams.create returns as team.id, or its t_ ID.",
             "in": "path",
             "name": "teamId",
             "required": true,
@@ -55814,6 +56288,7 @@
             }
           },
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -55823,6 +56298,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -55839,6 +56315,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "role": {
+                    "description": "New role: admin manages the Team and its Sites, editor manages Sites, viewer only reads.",
                     "enum": [
                       "admin",
                       "editor",
@@ -56152,6 +56629,7 @@
         "operationId": "partner.users.create",
         "parameters": [
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -56168,26 +56646,32 @@
                 "additionalProperties": false,
                 "properties": {
                   "accessToken": {
+                    "description": "Required, but not used: gscdump gets its own access token with refreshToken.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "refreshToken": {
+                    "description": "Google refresh token of the user, from the OAuth client of the partner. gscdump checks it with Google at once.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "tokenExpiresAt": {
+                    "description": "Not used: gscdump gets the expiry with its own access token.",
                     "type": "number"
                   },
                   "userEmail": {
+                    "description": "Email address of the same Google account.",
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
                     "type": "string"
                   },
                   "userGoogleId": {
+                    "description": "Google account ID (sub) of the user. The refresh token must belong to it.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "userName": {
+                    "description": "Name to show for the user.",
                     "type": "string"
                   }
                 },
@@ -56488,6 +56972,7 @@
         "operationId": "partner.users.delete",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -56497,6 +56982,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -56874,6 +57360,7 @@
         "operationId": "partner.users.api_keys.list",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -56883,6 +57370,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -57209,6 +57697,7 @@
         "operationId": "partner.users.api_keys.create",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -57218,6 +57707,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -57234,6 +57724,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "label": {
+                    "description": "Name for the key, so that a person can tell it from others (1 to 64 characters).",
                     "maxLength": 64,
                     "minLength": 1,
                     "type": "string"
@@ -57552,6 +58043,7 @@
         "operationId": "partner.users.api_keys.revoke",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -57561,6 +58053,7 @@
             }
           },
           {
+            "description": "ID of the API key (ak_...), from partner.users.api_keys.list. Not the key itself.",
             "in": "path",
             "name": "keyId",
             "required": true,
@@ -57570,6 +58063,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -57861,6 +58355,7 @@
         "operationId": "partner.users.sites.available.list",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -57870,6 +58365,7 @@
             }
           },
           {
+            "description": "Pass 1 or true to read the list from Google now. Omit it for the stored list: 0 and false are refused.",
             "in": "query",
             "name": "refresh",
             "required": false,
@@ -57895,6 +58391,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -58272,6 +58769,7 @@
         "operationId": "partner.users.entitlements.get",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -58281,6 +58779,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -58743,6 +59242,7 @@
         "operationId": "partner.users.indexing.bing.sites.list",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -58752,6 +59252,7 @@
             }
           },
           {
+            "description": "Only Sites of this Team (t_...). Omit for every Site that the user can see.",
             "in": "query",
             "name": "teamId",
             "required": false,
@@ -58761,6 +59262,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -59885,6 +60387,7 @@
         "operationId": "partner.users.indexing.google.grant.revoke",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -59894,6 +60397,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -60225,6 +60729,7 @@
         "operationId": "partner.users.indexing.google.grant.get",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -60234,6 +60739,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -60560,6 +61066,7 @@
         "operationId": "partner.users.indexing.google.grant.update",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -60569,6 +61076,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -60594,13 +61102,16 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "Google account that gave the grant, or null when you do not know it. Stored and shown, but not checked."
                   },
                   "refreshToken": {
+                    "description": "Google refresh token from the consent of the Indexing API client of the partner.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "scope": {
+                    "description": "Scopes that Google granted, separated by spaces. Must include https://www.googleapis.com/auth/indexing.",
                     "minLength": 1,
                     "type": "string"
                   }
@@ -60947,6 +61458,7 @@
         "operationId": "partner.users.indexing.indexnow.sites.list",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -60956,6 +61468,7 @@
             }
           },
           {
+            "description": "Only Sites of this Team (t_...). Omit for every Site that the user can see.",
             "in": "query",
             "name": "teamId",
             "required": false,
@@ -60965,6 +61478,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -61780,6 +62294,7 @@
         "operationId": "partner.users.integration_activity.get",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -61789,6 +62304,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -62397,6 +62913,7 @@
         "operationId": "partner.users.lifecycle.get",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -62406,6 +62923,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -65239,11 +65757,13 @@
                                             "additionalProperties": false,
                                             "properties": {
                                               "endDate": {
+                                                "description": "Last day of the window, YYYY-MM-DD. The window includes this day.",
                                                 "format": "date",
                                                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                                 "type": "string"
                                               },
                                               "startDate": {
+                                                "description": "First day of the window, YYYY-MM-DD.",
                                                 "format": "date",
                                                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                                                 "type": "string"
@@ -65590,6 +66110,7 @@
         "operationId": "partner.users.sites.create",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -65599,6 +66120,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -65615,11 +66137,13 @@
                 "additionalProperties": false,
                 "properties": {
                   "catalogSiteId": {
+                    "description": "Your own number for the Site in the catalog of the Team. It must be free in that Team. Omit to get one.",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991,
                     "type": "integer"
                   },
                   "enabledSearchTypes": {
+                    "description": "Search types to sync. gscdump always adds web. Omit for web only.",
                     "items": {
                       "enum": [
                         "web",
@@ -65635,18 +66159,23 @@
                     "type": "array"
                   },
                   "externalSiteId": {
+                    "description": "Your own ID for the Site. Lifecycle answers and webhooks carry it.",
                     "type": "string"
                   },
                   "externalSiteUrl": {
+                    "description": "Used as externalSiteId when you do not send that one. It does nothing else.",
                     "type": "string"
                   },
                   "gscPropertyUrl": {
+                    "description": "Search Console property to read, such as sc-domain:example.com. Omit it, and gscdump finds the property that fits siteUrl.",
                     "type": "string"
                   },
                   "requestedUrl": {
+                    "description": "Not used: siteUrl is required, and it wins.",
                     "type": "string"
                   },
                   "siteUrl": {
+                    "description": "Host to connect, as a URL such as https://www.example.com/. For a Site that you registered before, only externalSiteId changes.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -65661,9 +66190,11 @@
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                         "type": "string"
                       }
-                    ]
+                    ],
+                    "description": "Team to put the Site in (t_... or UUID). Only a partner key can choose: with a user key, the Site goes to the current Team of the user."
                   },
                   "webhookEvents": {
+                    "description": "Events to send webhooks for. For a Site of the partner itself, it limits only site.analytics.ready, site.indexing.ready and some site.auth.failed webhooks: the others are always sent.",
                     "items": {
                       "enum": [
                         "user.lifecycle.changed",
@@ -65679,6 +66210,7 @@
                     "type": "array"
                   },
                   "webhookUrl": {
+                    "description": "Where to send the webhooks of this Site. Omit to use the URL of the partner. Without a partner, no webhook is sent.",
                     "format": "uri",
                     "type": "string"
                   }
@@ -66083,8 +66615,6 @@
                               },
                               "required": [
                                 "siteId",
-                                "intId",
-                                "catalogSiteId",
                                 "externalSiteId",
                                 "requestedUrl",
                                 "gscPropertyUrl",
@@ -66382,6 +66912,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "sites",
         "x-gscdump-visibility": "public"
       }
     },
@@ -66391,6 +66922,7 @@
         "operationId": "partner.users.sites.crosswalk.get",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -66400,6 +66932,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -66723,6 +67256,7 @@
         "operationId": "partner.users.sites.verify.create",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -66732,6 +67266,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -66748,6 +67283,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "method": {
+                    "description": "How to prove ownership. Defaults to DNS_TXT for a domain property and META for a URL. A domain property accepts only DNS: the others turn into DNS_TXT.",
                     "enum": [
                       "META",
                       "FILE",
@@ -66759,6 +67295,7 @@
                     "type": "string"
                   },
                   "siteUrl": {
+                    "description": "Search Console property: sc-domain:example.com, or a URL such as https://example.com/.",
                     "minLength": 1,
                     "type": "string"
                   }
@@ -67097,6 +67634,7 @@
         "operationId": "partner.users.tokens.update",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -67106,6 +67644,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -67122,14 +67661,17 @@
                 "additionalProperties": false,
                 "properties": {
                   "accessToken": {
+                    "description": "Required, but not used: gscdump gets its own access token with refreshToken.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "refreshToken": {
+                    "description": "Google refresh token of the user, from the OAuth client of the partner. gscdump checks it with Google at once.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "tokenExpiresAt": {
+                    "description": "Not used: gscdump gets the expiry with its own access token.",
                     "type": "number"
                   }
                 },
@@ -67519,6 +68061,7 @@
         "operationId": "partner.users.verification.token.create",
         "parameters": [
           {
+            "description": "Public user ID (u_...). A user key works only for its own user.",
             "in": "path",
             "name": "userId",
             "required": true,
@@ -67528,6 +68071,7 @@
             }
           },
           {
+            "description": "Your own ID for this request (req_...). The answer returns it. Omit it to get a new one.",
             "in": "header",
             "name": "x-request-id",
             "required": false,
@@ -67544,6 +68088,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "method": {
+                    "description": "How to prove ownership. Defaults to DNS_TXT for a domain property and META for a URL. A domain property accepts only DNS: the others turn into DNS_TXT.",
                     "enum": [
                       "META",
                       "FILE",
@@ -67555,6 +68100,7 @@
                     "type": "string"
                   },
                   "siteUrl": {
+                    "description": "Search Console property: sc-domain:example.com, or a URL such as https://example.com/.",
                     "minLength": 1,
                     "type": "string"
                   }

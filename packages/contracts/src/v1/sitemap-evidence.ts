@@ -7,8 +7,8 @@ const sitemapUrl = z.url({ protocol: /^https?$/ }).max(2_048).refine((value) => 
 }, 'Use a Sitemap URL without credentials or a fragment.')
 
 export const sitemapInspectQueryV1Schema = z.strictObject({
-  searchEngine: z.enum(['google', 'bing']),
-  url: sitemapUrl,
+  searchEngine: z.enum(['google', 'bing']).describe('Search Engine to inspect: google (live Search Console read) or bing (dated stored evidence).'),
+  url: sitemapUrl.describe('Exact HTTP or HTTPS Sitemap URL on the Site host, without credentials or a fragment. For google, must also belong to the linked GSC Property.'),
 })
 
 const captured = defineResponseObject({

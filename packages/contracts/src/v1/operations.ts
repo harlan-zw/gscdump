@@ -1,11 +1,9 @@
-import type { HttpV1ErrorCode, HttpV1ProtocolOperation } from './http-core'
-import type { RealtimeV1Schemas } from './realtime'
+import type { HttpV1ProtocolOperation } from './http-core'
 import { z } from 'zod'
 import { siteHoldReasonSchema } from '../entitlements'
 import {
   watchedUrlsChangeRequestSchema,
   watchedUrlsChangeResponseSchema,
-  watchedUrlsResponseSchema,
 } from '../indexing-coverage'
 import {
   addPartnerTeamMemberSchema,
@@ -16,35 +14,17 @@ import {
   createPartnerTeamSchema,
   gscComparisonFilterSchema,
   gscComparisonOrderBySchema,
-  gscdumpAnalysisBundleResponseSchema,
-  gscdumpAnalysisPresetSchema,
-  gscdumpAnalysisResponseSchema,
   gscdumpAvailableSiteSchema,
-  gscdumpCanonicalMismatchesResponseSchema,
   gscdumpDataDetailResponseSchema,
   gscdumpDataResponseSchema,
   gscdumpDeletePartnerUserResponseSchema,
-  gscdumpIndexingDiagnosticsResponseSchema,
-  gscdumpIndexingResponseSchema,
-  gscdumpIndexingTransitionFieldSchema,
   gscdumpIndexPercentResponseSchema,
   gscdumpKeywordSparklinesResponseSchema,
-  gscdumpPageTrendResponseSchema,
-  gscdumpQueryTrendResponseSchema,
-  gscdumpSitemapChangesResponseSchema,
-  gscdumpSitemapExportQuerySchema,
-  gscdumpSitemapExportResponseSchema,
   gscdumpSitemapMembershipParamsSchema,
   gscdumpSitemapMembershipResponseSchema,
-  gscdumpSitemapsResponseSchema,
-  gscdumpSitemapUrlsQuerySchema,
-  gscdumpSitemapUrlsResponseSchema,
   gscdumpSiteRegistrationSchema,
   gscdumpTeamRoleSchema,
-  gscdumpTopAssociationResponseSchema,
   gscdumpUserRegistrationSchema,
-  indexingSitemapFilterShape,
-  indexingUrlsResponseSchema,
   partnerSitemapActionResponseSchema,
   partnerSitemapActionSchema,
   partnerSiteTeamBindingResponseSchema,
@@ -55,13 +35,10 @@ import {
   partnerTeamMemberRoleResponseSchema,
   partnerTeamMembersResponseSchema,
   partnerTeamRenamedResponseSchema,
-  refineIndexingSitemapFilter,
   registerPartnerSiteSchema,
   registerPartnerUserSchema,
   renamePartnerTeamSchema,
-  searchTypeSchema,
   siteIntIdCrosswalkResponseSchema,
-  sitemapChangesTruncationReasonSchema,
   teamCatalogRefSchema,
   updatePartnerUserTokensSchema,
 } from '../schemas'
@@ -74,19 +51,14 @@ import {
   siteVersionPreviewSchema,
 } from '../site-version'
 import { userIntegrationActivityV1Schemas } from './agent-usage'
-import { analyticsCoverageQueryV1Schema, analyticsCoverageV1Schemas } from './analytics-coverage'
 import {
   annotationIdV1Schema,
-  chartAnnotationsQueryV1Schema,
-  chartAnnotationsV1Schemas,
   createSiteAnnotationV1Schema,
   siteAnnotationDeleteV1Schemas,
-  siteAnnotationListV1Schemas,
   siteAnnotationMutationV1Schemas,
   updateSiteAnnotationV1Schema,
 } from './annotations'
 import { bingConnectionV1Schemas } from './bing'
-import { bingDataQueryV1Schema, bingDataTotalsQueryV1Schema, bingDataTotalsV1Schemas, bingDataV1Schemas } from './bing-data'
 import {
   bingAuthorizationConfirmRequestV1Schema,
   bingAuthorizationConfirmResultV1Schemas,
@@ -113,8 +85,23 @@ import {
   defineSuccessResponse,
   HTTP_V1_ERROR_CODES,
 } from './http-core'
-import { indexNowAutomaticSendingUpdateV1Schema, indexNowConfigureV1Schema, indexNowConnectionV1Schemas, indexNowSubmissionReceiptV1Schemas, indexNowSubmitV1Schema, indexNowSwitchHostV1Schema } from './indexnow'
+import { indexNowAutomaticSendingUpdateV1Schema, indexNowConfigureV1Schema, indexNowSubmissionReceiptV1Schemas, indexNowSubmitV1Schema, indexNowSwitchHostV1Schema } from './indexnow'
 import { indexNowSitesQueryV1Schema, indexNowSitesV1Schemas } from './indexnow-sites'
+import { OFFSET, SEARCH_TYPE } from './input-words'
+import {
+  describeInputs,
+  errorEnvelopeSchemas,
+  partnerResponseMeta,
+  partnerSiteErrors,
+  realtimeSchemas,
+  requestHeaders,
+  searchTypeInput,
+  siteParams,
+  userIdInput,
+  userParams,
+  windowShape,
+} from './operation-parts'
+import { siteReads } from './operations/index.generated'
 import {
   attachPlatformPropertyV1Schema,
   platformPropertyBindingIdV1Schema,
@@ -128,7 +115,6 @@ import {
   updatePlatformPropertyV1Schema,
 } from './platform-properties'
 import {
-  createRealtimeV1Schemas,
   GSCDUMP_REALTIME_ACK_POLICY,
   GSCDUMP_REALTIME_CLOSE_CODES,
   GSCDUMP_REALTIME_CONNECTION_POLICY,
@@ -148,46 +134,19 @@ import {
 } from './realtime'
 import { recordExportFileV1Schema, recordExportManifestV1Schemas, recordExportParquetV1Response } from './record-export'
 import { runReportV1DataSchemas, runReportV1RequestSchema } from './report'
-import { gscdumpV1OperationRoute, gscdumpV1Surface } from './route-catalog'
-import { sitemapEvidenceV1Schemas, sitemapInspectQueryV1Schema } from './sitemap-evidence'
-import { sitemapSubmissionV1Schemas, sitemapSubmitResultV1Schemas } from './sitemap-submission'
+import { GSCDUMP_V1_ROUTE_SURFACES } from './route-surfaces'
+import { sitemapSubmitResultV1Schemas } from './sitemap-submission'
 import {
   analyticsSqlDataV1Schemas,
   analyticsSqlRequestV1Schema,
   analyticsSqlSchemaDataV1Schemas,
   analyticsSqlSchemaQueryV1Schema,
 } from './sql'
-import { googleReceiptListQueryV1Schema, indexNowReceiptListQueryV1Schema, submissionOutcomesQueryV1Schema, submissionOutcomesV1Schemas, submissionSummaryQueryV1Schema, submissionSummaryV1Schemas } from './submissions'
 import { GSCDUMP_HTTP_V1_VERSION } from './version'
-
-// The inferred enum tuple keeps each operation's error DTO closed to its own codes.
-// eslint-disable-next-line ts/explicit-function-return-type
-function errorEnvelopeSchemas<const TCodes extends readonly [HttpV1ErrorCode, ...HttpV1ErrorCode[]]>(
-  codes: TCodes,
-  publicRequestId: RealtimeV1Schemas['publicRequestId'],
-) {
-  const errorDetails = z.record(z.string(), z.json())
-  const producer = z.strictObject({
-    code: z.enum(codes),
-    message: z.string().min(1),
-    requestId: publicRequestId,
-    retryable: z.boolean(),
-    details: errorDetails,
-  })
-  const client = z.looseObject({
-    code: z.enum(codes),
-    message: z.string().min(1),
-    requestId: publicRequestId,
-    retryable: z.boolean(),
-    details: errorDetails,
-  })
-  return defineResponseObject({ error: producer }, { error: client })
-}
 
 // The exact inferred return is the source for all exported schema-derived DTO types.
 // eslint-disable-next-line ts/explicit-function-return-type
 export function createGscdumpV1Protocol() {
-  const realtimeSchemas = createRealtimeV1Schemas()
   const browserSchemas = createGscdumpV1BrowserSchemas(realtimeSchemas)
   const surfaceSchema = z.enum(['partner', 'analytics', 'realtime'])
   // `teams` carries two identifiers: `id` (raw uuid primary key) and
@@ -202,14 +161,10 @@ export function createGscdumpV1Protocol() {
   // (create returning `publicId`, handlers resolving it, partners backfilled).
   // The two shapes are disjoint, so accepting both is unambiguous.
   const partnerTeamPathId = z.union([realtimeSchemas.publicTeamId, z.uuid()])
+  const teamParams = z.strictObject({ teamId: partnerTeamPathId.describe('ID of the Team: the UUID that partner.teams.create returns as team.id, or its t_ ID.') })
   const responseMeta = defineAnswerMeta({
     requestId: realtimeSchemas.publicRequestId,
     surface: surfaceSchema,
-    version: z.literal(GSCDUMP_HTTP_V1_VERSION),
-  })
-  const partnerResponseMeta = defineAnswerMeta({
-    requestId: realtimeSchemas.publicRequestId,
-    surface: z.literal('partner'),
     version: z.literal(GSCDUMP_HTTP_V1_VERSION),
   })
   const userIntegrationActivityResponse = defineSuccessResponse(userIntegrationActivityV1Schemas, partnerResponseMeta)
@@ -228,9 +183,6 @@ export function createGscdumpV1Protocol() {
     surface: surfaceSchema,
     version: z.literal(GSCDUMP_HTTP_V1_VERSION),
   })
-  const requestHeaders = z.strictObject({
-    'x-request-id': realtimeSchemas.publicRequestId.optional(),
-  })
 
   const errorEnvelope = errorEnvelopeSchemas(HTTP_V1_ERROR_CODES, realtimeSchemas.publicRequestId)
 
@@ -239,6 +191,24 @@ export function createGscdumpV1Protocol() {
     analyticsRowsResponse,
     lifecycleResponse,
   } = browserSchemas
+  // The browser entry makes this request and must stay small, so its words are here.
+  describeInputs(analyticsRowsRequest, {
+    source: 'Pass live to ask Google now. Omit to read the record of the Site.',
+    dimensions: 'Dimensions to group rows by.',
+    metrics: 'Metrics to return. Omit for all four.',
+    filter: 'Which rows to return, in the form that gscdump/query writes. Without a date range, the read covers all synced days.',
+    prefilter: 'Metric conditions on stored rows before they are added up. Rows that fail are missing from the sums. A live read refuses it.',
+    orderBy: 'Order of the rows. Defaults to clicks, highest first.',
+    rowLimit: 'Maximum rows to return (1 to 25000). Defaults to 100, or to 1000 for a live read.',
+    startRow: OFFSET,
+    dataState: 'Days that Google may answer with: final, all (unfinished days too), or hourly_all (needs the dimension hour). Only a live read uses it.',
+    aggregationType: 'How Google adds up rows. Only a live read uses it.',
+    searchType: SEARCH_TYPE,
+  })
+  describeInputs(analyticsRowsRequest.shape.orderBy.unwrap(), {
+    column: 'Metric or date to order by.',
+    dir: 'Sort direction.',
+  })
   const dimensions = GSCDUMP_V1_ANALYTICS_DIMENSIONS
   const analyticsMeta = {
     producer: analyticsRowsResponse.producer.shape.meta,
@@ -250,8 +220,11 @@ export function createGscdumpV1Protocol() {
   // The request envelope is closed while BuilderState remains intentionally
   // extensible, matching the query package's versioned grammar.
   const analyticsReportState = builderStateSchema.extend({
-    dimensions: z.array(z.enum(dimensions)).min(1),
+    dimensions: z.array(z.enum(dimensions)).min(1).describe('Dimensions to group rows by. The list Report refuses date, and the detail Report needs it.'),
+    searchType: searchTypeInput,
   })
+  const reportState = 'The query, in the form that gscdump/query writes: dimensions, filter, orderBy, rowLimit, startRow, searchType. The filter must hold a date range. All four metrics always come back.'
+  const reportComparison = 'The same query over an earlier window, as a whole query. It is not a name such as prev-period.'
   const analyticsListReportState = analyticsReportState.refine(
     state => !state.dimensions.includes('date'),
     { message: 'List reports do not accept the date dimension.', path: ['dimensions'] },
@@ -261,318 +234,52 @@ export function createGscdumpV1Protocol() {
     { message: 'Detail reports require the date dimension.', path: ['dimensions'] },
   )
   const analyticsReportRequest = z.strictObject({
-    state: analyticsListReportState,
-    comparison: analyticsListReportState.optional(),
-    filter: gscComparisonFilterSchema.optional(),
-    comparisonOrderBy: gscComparisonOrderBySchema.optional(),
+    state: analyticsListReportState.describe(reportState),
+    comparison: analyticsListReportState.optional().describe(reportComparison),
+    filter: gscComparisonFilterSchema.optional().describe('Only rows that are new or lost by impressions, or improving or declining by clicks, against comparison. Without comparison it does nothing.'),
+    comparisonOrderBy: gscComparisonOrderBySchema.extend({
+      column: gscComparisonOrderBySchema.shape.column.describe('Order by clicksChange: the clicks now minus the clicks before.'),
+      dir: gscComparisonOrderBySchema.shape.dir.describe('Use asc for the largest losses first, or desc for the largest gains.'),
+    }).optional().describe('Order rows by their change before rowLimit cuts them. Needs comparison.'),
   }).refine(
     request => request.comparisonOrderBy === undefined || request.comparison !== undefined,
     { message: 'comparisonOrderBy requires a comparison window.', path: ['comparisonOrderBy'] },
   )
   const analyticsReportDetailRequest = z.strictObject({
-    state: analyticsDetailReportState,
-    comparison: analyticsDetailReportState.optional(),
+    state: analyticsDetailReportState.describe(reportState),
+    comparison: analyticsDetailReportState.optional().describe(reportComparison),
   })
   const analyticsReportData = defineResponseObject(gscdumpDataResponseSchema.shape)
   const analyticsReportDetailData = defineResponseObject(gscdumpDataDetailResponseSchema.shape)
   const analyticsReportResponse = defineSuccessResponse(analyticsReportData, analyticsMeta)
   const analyticsReportDetailResponse = defineSuccessResponse(analyticsReportDetailData, analyticsMeta)
-
-  const integerQuery = (number: z.ZodNumber, wirePattern: RegExp): z.ZodType<number | string> => z.union([
-    number,
-    z.string().regex(wirePattern),
-  ])
-  const numericQuery = z.union([
-    z.number(),
-    z.string().regex(/^-?(?:\d+(?:\.\d+)?|\.\d+)$/),
-  ])
-  const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD')
-  const indexingSummaryQuery = z.strictObject({
-    days: integerQuery(z.number().int().min(1).max(90), /^(?:[1-9]|[1-8]\d|90)$/).optional(),
-    ...indexingSitemapFilterShape,
-  }).superRefine(refineIndexingSitemapFilter)
-  const indexingUrlsQuery = z.strictObject({
-    limit: integerQuery(z.number().int().min(1).max(500), /^(?:[1-9]|[1-9]\d|[1-4]\d{2}|500)$/).optional(),
-    offset: integerQuery(z.number().int().min(0), /^(?:0|[1-9]\d*)$/).optional(),
-    status: z.enum(['indexed', 'not_indexed', 'pending']).optional(),
-    issue: z.string().optional(),
-    search: z.string().optional(),
-    count: z.union([
-      z.literal(0),
-      z.literal(false),
-      z.literal('0'),
-      z.literal('false'),
-    ]).optional(),
-    ...indexingSitemapFilterShape,
-  }).superRefine(refineIndexingSitemapFilter)
-  const bingIndexingEvidenceQuery = z.strictObject({
-    limit: integerQuery(z.number().int().min(1).max(500), /^(?:[1-9]|[1-9]\d|[1-4]\d{2}|500)$/).optional(),
-    offset: integerQuery(z.number().int().min(0), /^(?:0|[1-9]\d*)$/).optional(),
-  })
-  const indexingTransitionsQuery = z.strictObject({
-    startDate: calendarDate.optional(),
-    endDate: calendarDate.optional(),
-    field: gscdumpIndexingTransitionFieldSchema.optional(),
-    fromValue: z.string().min(1).max(2048).optional(),
-    toValue: z.string().min(1).max(2048).optional(),
-    limit: integerQuery(z.number().int().min(1).max(500), /^(?:[1-9]|[1-9]\d|[1-4]\d{2}|500)$/).optional(),
-    offset: integerQuery(z.number().int().min(0), /^(?:0|[1-9]\d*)$/).optional(),
-  }).superRefine((value, ctx) => {
-    if ((value.startDate === undefined) !== (value.endDate === undefined)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: [value.startDate === undefined ? 'startDate' : 'endDate'],
-        message: 'startDate and endDate must be supplied together',
-      })
-    }
-    if (value.startDate && value.endDate && value.startDate > value.endDate)
-      ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'endDate must not precede startDate' })
-  })
-  const indexingDiagnosticsQuery = z.strictObject({
-    sampleIssues: z.union([z.string(), z.array(z.string())]).optional(),
-    sampleLimit: integerQuery(z.number().int().min(1).max(25), /^(?:[1-9]|1\d|2[0-5])$/).optional(),
-    ...indexingSitemapFilterShape,
-  }).superRefine(refineIndexingSitemapFilter)
-  const sitemapChangesQuery = z.strictObject({
-    days: integerQuery(z.number().int().min(1).max(90), /^(?:[1-9]|[1-8]\d|90)$/).optional(),
-  })
-  const analysisBaseQueryShape = {
-    startDate: z.string().min(1),
-    endDate: z.string().min(1),
-    prevStartDate: z.string().min(1).optional(),
-    prevEndDate: z.string().min(1).optional(),
-    brandTerms: z.string().optional(),
-    limit: integerQuery(z.number().int().min(1).max(1000), /^(?:[1-9]|[1-9]\d|[1-9]\d{2}|1000)$/).optional(),
-    offset: integerQuery(z.number().int().min(0), /^(?:0|[1-9]\d*)$/).optional(),
-    search: z.string().optional(),
-    minImpressions: numericQuery.optional(),
-    minPosition: numericQuery.optional(),
-    maxPosition: numericQuery.optional(),
-    maxCtr: numericQuery.optional(),
-    searchType: searchTypeSchema.optional(),
-  }
-  const analysisQuery = z.strictObject({
-    ...analysisBaseQueryShape,
-    preset: gscdumpAnalysisPresetSchema,
-  }).superRefine((value, ctx) => {
-    if ((value.preset === 'brand-only' || value.preset === 'non-brand') && !value.brandTerms?.trim()) {
-      ctx.addIssue({ code: 'custom', path: ['brandTerms'], message: 'brandTerms is required for brand/non-brand presets' })
-    }
-  })
-  const analysisBundleQuery = z.strictObject({
-    ...analysisBaseQueryShape,
-    presets: z.union([
-      z.array(gscdumpAnalysisPresetSchema).min(1).max(8),
-      z.string().min(1),
-    ]),
-  }).superRefine((value, ctx) => {
-    const presets = typeof value.presets === 'string'
-      ? value.presets.split(',').map(preset => preset.trim()).filter(Boolean)
-      : value.presets
-    if (presets.length < 1 || presets.length > 8 || presets.some(preset => !gscdumpAnalysisPresetSchema.safeParse(preset).success)) {
-      ctx.addIssue({ code: 'custom', path: ['presets'], message: 'presets must contain 1 to 8 supported presets' })
-    }
-    if (presets.some(preset => preset === 'brand-only' || preset === 'non-brand') && !value.brandTerms?.trim()) {
-      ctx.addIssue({ code: 'custom', path: ['brandTerms'], message: 'brandTerms is required for brand/non-brand presets' })
-    }
-    if (presets.some(preset => preset === 'movers-rising' || preset === 'movers-declining' || preset === 'decay')
-      && (!value.prevStartDate || !value.prevEndDate)) {
-      ctx.addIssue({ code: 'custom', path: ['prevStartDate'], message: 'Comparison presets require both previous-period dates' })
-    }
-  })
   const availableSitesQuery = z.strictObject({
     refresh: z.union([
       z.literal(true),
       z.literal(1),
       z.literal('true'),
       z.literal('1'),
-    ]).optional(),
+    ]).optional().describe('Pass 1 or true to read the list from Google now. Omit it for the stored list: 0 and false are refused.'),
   })
   // A partner names the Team a new Site lands in, so a workspace member's
   // Site joins the workspace Team instead of that member's personal Team.
   const registerSiteRequest = registerPartnerSiteSchema
     .omit({ userId: true, teamId: true })
-    .extend({ teamId: partnerTeamPathId.optional() })
+    .extend({ teamId: partnerTeamPathId.optional().describe('Team to put the Site in (t_... or UUID). Only a partner key can choose: with a user key, the Site goes to the current Team of the user.') })
     .strict()
-  const indexingSummaryResponse = defineSuccessResponse(defineResponseObject(gscdumpIndexingResponseSchema.shape), partnerResponseMeta)
-  const indexingUrlsResponse = defineSuccessResponse(defineResponseObject(indexingUrlsResponseSchema.shape), partnerResponseMeta)
-  const observedBingIndexingEvidence = defineResponseObject({
-    _tag: z.literal('observed'),
-    searchEngine: z.literal('bing'),
-    url: z.url(),
-    observedAt: z.iso.datetime(),
-    providerEvidenceAt: z.iso.datetime(),
-    freshness: z.enum(['current', 'stale']),
-    discoveryTime: z.iso.datetime().nullable(),
-    lastCrawlTime: z.iso.datetime().nullable(),
-    originHttpStatus: z.number().int().min(100).max(599).nullable(),
-    documentSize: z.number().int().nonnegative(),
-    anchorCount: z.number().int().nonnegative(),
-    totalChildUrlCount: z.number().int().nonnegative(),
-    uncertaintyReason: z.literal('indexed-verdict-unavailable'),
-  })
-  const unknownBingIndexingEvidence = defineResponseObject({
-    _tag: z.literal('unknown'),
-    searchEngine: z.literal('bing'),
-    url: z.url(),
-    observedAt: z.iso.datetime(),
-    reason: z.enum(['not-discovered', 'not-observed']),
-  })
-  const unavailableBingIndexingEvidence = defineResponseObject({
-    _tag: z.literal('unavailable'),
-    searchEngine: z.literal('bing'),
-    url: z.url(),
-    observedAt: z.iso.datetime(),
-    reason: z.enum([
-      'authentication-required',
-      'permission-denied',
-      'site-unverified',
-      'throttled',
-      'quota-unavailable',
-      'provider-error',
-    ]),
-    retryAt: z.iso.datetime().nullable(),
-  })
-  const bingIndexingEvidencePagination = defineResponseObject({
-    total: z.number().int().nonnegative(),
-    limit: z.number().int().positive(),
-    offset: z.number().int().nonnegative(),
-    hasMore: z.boolean(),
-  })
-  const bingIndexingEvidenceResponse = defineSuccessResponse(defineResponseObject({
-    searchEngine: z.literal('bing'),
-    siteUrl: z.url(),
-    indexingEvidence: z.array(z.discriminatedUnion('_tag', [
-      observedBingIndexingEvidence.producer,
-      unknownBingIndexingEvidence.producer,
-      unavailableBingIndexingEvidence.producer,
-    ])),
-    pagination: bingIndexingEvidencePagination.producer,
-  }, {
-    searchEngine: z.literal('bing'),
-    siteUrl: z.url(),
-    indexingEvidence: z.array(z.discriminatedUnion('_tag', [
-      observedBingIndexingEvidence.client,
-      unknownBingIndexingEvidence.client,
-      unavailableBingIndexingEvidence.client,
-    ])),
-    pagination: bingIndexingEvidencePagination.client,
-  }), partnerResponseMeta)
+  const indexNowConnectionResponse = siteReads.getSiteIndexNowConnection.responses[200]
   const bingConnectionResponse = defineSuccessResponse(bingConnectionV1Schemas, partnerResponseMeta)
-  const indexNowConnectionResponse = defineSuccessResponse(indexNowConnectionV1Schemas, partnerResponseMeta)
   const indexNowSubmissionResponse = defineSuccessResponse(defineResponseObject({ submissionReceipt: indexNowSubmissionReceiptV1Schemas.producer }, { submissionReceipt: indexNowSubmissionReceiptV1Schemas.client }), partnerResponseMeta)
-  const indexNowSubmissionReceiptsResponse = defineSuccessResponse(defineResponseObject({ submissionReceipts: z.array(indexNowSubmissionReceiptV1Schemas.producer), pagination: bingIndexingEvidencePagination.producer }, { submissionReceipts: z.array(indexNowSubmissionReceiptV1Schemas.client), pagination: bingIndexingEvidencePagination.client }), partnerResponseMeta)
   const indexingApiGrantResponse = defineSuccessResponse(indexingApiGrantV1Schemas, partnerResponseMeta)
-  const submissionSummaryResponse = defineSuccessResponse(submissionSummaryV1Schemas, partnerResponseMeta)
-  const submissionOutcomesResponse = defineSuccessResponse(submissionOutcomesV1Schemas, partnerResponseMeta)
   const siteIndexingApiGrantResponse = defineSuccessResponse(siteIndexingApiGrantV1Schemas, partnerResponseMeta)
   const googleSubmissionResponse = defineSuccessResponse(defineResponseObject({ submissionReceipt: googleSubmissionReceiptV1Schemas.producer }, { submissionReceipt: googleSubmissionReceiptV1Schemas.client }), partnerResponseMeta)
-  const googleSubmissionReceiptsResponse = defineSuccessResponse(defineResponseObject({ submissionReceipts: z.array(googleSubmissionReceiptV1Schemas.producer), pagination: bingIndexingEvidencePagination.producer }, { submissionReceipts: z.array(googleSubmissionReceiptV1Schemas.client), pagination: bingIndexingEvidencePagination.client }), partnerResponseMeta)
   const bingSitesResponse = defineSuccessResponse(bingSitesV1Schemas, partnerResponseMeta)
   const indexNowSitesResponse = defineSuccessResponse(indexNowSitesV1Schemas, partnerResponseMeta)
   const bingLinkResponse = defineSuccessResponse(bingLinkResultV1Schemas, partnerResponseMeta)
   const bingAuthorizationResponse = defineSuccessResponse(bingAuthorizationV1Schemas, partnerResponseMeta)
   const bingAuthorizationConfirmResponse = defineSuccessResponse(bingAuthorizationConfirmResultV1Schemas, partnerResponseMeta)
   const bingSitemapSubmitResponse = defineSuccessResponse(bingSitemapSubmitResultV1Schemas, partnerResponseMeta)
-  const sitemapEvidenceResponse = defineSuccessResponse(sitemapEvidenceV1Schemas, partnerResponseMeta)
-  const sitemapSubmissionResponse = defineSuccessResponse(sitemapSubmissionV1Schemas, partnerResponseMeta)
   const sitemapSubmitResponse = defineSuccessResponse(sitemapSubmitResultV1Schemas, partnerResponseMeta)
-  const indexingTransition = defineResponseObject({
-    url: z.string(),
-    field: gscdumpIndexingTransitionFieldSchema,
-    fromValue: z.string().nullable(),
-    toValue: z.string().nullable(),
-    changedAfter: z.string(),
-    changedBefore: z.string(),
-    detectedAt: z.string(),
-    observationGapDays: z.number().nonnegative(),
-  })
-  const emptyObservationWindow = defineResponseObject({
-    _tag: z.literal('empty'),
-    gapDaysMedian: z.null(),
-    gapDaysP90: z.null(),
-    sampleSize: z.literal(0),
-  })
-  const sampledObservationWindow = defineResponseObject({
-    _tag: z.literal('sampled'),
-    gapDaysMedian: z.number().nonnegative(),
-    gapDaysP90: z.number().nonnegative(),
-    sampleSize: z.number().int().positive(),
-  })
-  const indexingTransitionsPagination = defineResponseObject({
-    total: z.number().int().nonnegative(),
-    limit: z.number().int().positive(),
-    offset: z.number().int().nonnegative(),
-    hasMore: z.boolean(),
-  })
-  const indexingTransitionsMeta = defineResponseObject({
-    siteUrl: z.string(),
-    startDate: calendarDate,
-    endDate: calendarDate,
-  })
-  const indexingTransitionsResponse = defineSuccessResponse(defineResponseObject({
-    transitions: z.array(indexingTransition.producer),
-    observationWindow: z.discriminatedUnion('_tag', [
-      emptyObservationWindow.producer,
-      sampledObservationWindow.producer,
-    ]),
-    pagination: indexingTransitionsPagination.producer,
-    meta: indexingTransitionsMeta.producer,
-  }, {
-    transitions: z.array(indexingTransition.client),
-    observationWindow: z.discriminatedUnion('_tag', [
-      emptyObservationWindow.client,
-      sampledObservationWindow.client,
-    ]),
-    pagination: indexingTransitionsPagination.client,
-    meta: indexingTransitionsMeta.client,
-  }), partnerResponseMeta)
-  const indexingDiagnosticsStages = defineResponseObject(gscdumpIndexingDiagnosticsResponseSchema.shape.stages.unwrap().shape)
-  const indexingDiagnosticsResponse = defineSuccessResponse(defineResponseObject({
-    ...gscdumpIndexingDiagnosticsResponseSchema.shape,
-    stages: indexingDiagnosticsStages.producer.optional(),
-  }, {
-    ...gscdumpIndexingDiagnosticsResponseSchema.shape,
-    stages: indexingDiagnosticsStages.client.optional(),
-  }), partnerResponseMeta)
-  const sitemapsResponse = defineSuccessResponse(defineResponseObject(gscdumpSitemapsResponseSchema.shape), partnerResponseMeta)
-  const completeSitemapChangesShape = {
-    _tag: z.literal('complete'),
-    scannedUrls: z.number().int().nonnegative(),
-  }
-  const truncatedSitemapChangesShape = {
-    _tag: z.literal('truncated'),
-    scannedUrls: z.number().int().nonnegative(),
-    reasons: z.array(sitemapChangesTruncationReasonSchema).min(1),
-    historyAvailableFrom: z.number().int().nonnegative().optional(),
-    timed_out: z.literal(true).optional(),
-    limits: z.strictObject({
-      scannedUrls: z.number().int().positive(),
-      added: z.number().int().positive(),
-      removed: z.number().int().positive(),
-      updated: z.number().int().positive(),
-    }),
-  }
-  const sitemapChangesResponse = defineSuccessResponse(defineResponseObject({
-    ...gscdumpSitemapChangesResponseSchema.shape,
-    summary: gscdumpSitemapChangesResponseSchema.shape.summary.unwrap(),
-    completeness: z.discriminatedUnion('_tag', [
-      z.strictObject(completeSitemapChangesShape),
-      z.strictObject(truncatedSitemapChangesShape),
-    ]),
-  }, {
-    ...gscdumpSitemapChangesResponseSchema.shape,
-    summary: gscdumpSitemapChangesResponseSchema.shape.summary.unwrap(),
-    completeness: z.discriminatedUnion('_tag', [
-      z.looseObject(completeSitemapChangesShape),
-      z.looseObject({
-        ...truncatedSitemapChangesShape,
-        limits: z.looseObject(truncatedSitemapChangesShape.limits.shape),
-      }),
-    ]),
-  }), partnerResponseMeta)
-  const analysisResponse = defineSuccessResponse(defineResponseObject(gscdumpAnalysisResponseSchema.shape), partnerResponseMeta)
-  const analysisBundleResponse = defineSuccessResponse(defineResponseObject(gscdumpAnalysisBundleResponseSchema.shape), partnerResponseMeta)
   const availableSitesResponse = defineSuccessResponse(defineResponseObject({ sites: z.array(gscdumpAvailableSiteSchema) }), partnerResponseMeta)
   const siteRegistrationResponse = defineSuccessResponse(defineResponseObject(gscdumpSiteRegistrationSchema.shape), partnerResponseMeta)
   const siteDeletionResponse = defineSuccessResponse(defineResponseObject({
@@ -591,12 +298,11 @@ export function createGscdumpV1Protocol() {
   // breaking the partner. The raw key appears only in the create response.
   const partnerUserApiKeyLabel = z.string().min(1).max(64)
   const partnerUserApiKeyId = z.string().regex(/^ak_[\w-]+$/)
-  const partnerUserApiKeyParams = z.strictObject({
-    userId: realtimeSchemas.publicUserId,
-    keyId: partnerUserApiKeyId,
+  const partnerUserApiKeyParams = userParams.extend({
+    keyId: partnerUserApiKeyId.describe('ID of the API key (ak_...), from partner.users.api_keys.list. Not the key itself.'),
   })
   const createUserApiKeyRequest = z.strictObject({
-    label: z.string().trim().min(1).max(64),
+    label: z.string().trim().min(1).max(64).describe('Name for the key, so that a person can tell it from others (1 to 64 characters).'),
   })
   const partnerUserApiKeyCreatedAt = z.number().int().nonnegative()
   const createUserApiKeyResponse = defineSuccessResponse(defineResponseObject({
@@ -660,30 +366,15 @@ export function createGscdumpV1Protocol() {
     producer: z.discriminatedUnion('mode', [exemptEntitlements.producer, meteredEntitlements.producer]),
     client: z.discriminatedUnion('mode', [exemptEntitlements.client, meteredEntitlements.client]),
   }, partnerResponseMeta)
-
-  // ── 1.1.0 promotions (2026-07-22 full train, tranche A) ────────────────────
-  // Response shapes wrap the SAME shared schemas the private handlers already
-  // self-validate against, so promotion cannot drift from the serializers.
-  const trendQuery = z.strictObject({
-    startDate: calendarDate,
-    endDate: calendarDate,
-    searchType: searchTypeSchema.optional(),
-    prevStartDate: calendarDate.optional(),
-    prevEndDate: calendarDate.optional(),
-  })
   const keywordSparklinesRequest = z.strictObject({
-    keywords: z.array(z.string().trim().min(1)).min(1).max(20),
-    startDate: calendarDate,
-    endDate: calendarDate,
-    searchType: searchTypeSchema.optional(),
+    keywords: z.array(z.string().trim().min(1)).min(1).max(20).describe('1 to 20 exact search queries, as Google writes them (lower case).'),
+    ...windowShape,
+    searchType: searchTypeInput,
   })
   const indexingInspectRequest = z.strictObject({
-    urls: z.array(z.string().url()).min(1).max(10),
+    urls: z.array(z.string().url()).min(1).max(10).describe('1 to 10 Page URLs on the Site host. Each one uses a URL Inspection. One URL with a fragment (#) refuses the whole call.'),
   })
-  const canonicalMismatchesResponse = defineSuccessResponse(defineResponseObject(gscdumpCanonicalMismatchesResponseSchema.shape), partnerResponseMeta)
   const keywordSparklinesResponse = defineSuccessResponse(defineResponseObject(gscdumpKeywordSparklinesResponseSchema.shape), partnerResponseMeta)
-  const queryTrendResponse = defineSuccessResponse(defineResponseObject(gscdumpQueryTrendResponseSchema.shape), partnerResponseMeta)
-  const pageTrendResponse = defineSuccessResponse(defineResponseObject(gscdumpPageTrendResponseSchema.shape), partnerResponseMeta)
   const permissionRecoveryResponse = defineSuccessResponse(defineResponseObject({
     success: z.boolean(),
     permissionLevel: z.string().nullable(),
@@ -730,141 +421,13 @@ export function createGscdumpV1Protocol() {
     errors: z.array(z.strictObject({ url: z.string(), error: z.string() })),
     skipped: z.array(z.strictObject({ url: z.string(), reason: z.enum(['domain_mismatch', 'rate_limited']) })),
   }), partnerResponseMeta)
-
-  const watchedUrlsResponse = defineSuccessResponse(defineResponseObject(watchedUrlsResponseSchema.shape), partnerResponseMeta)
   const watchedUrlsChangeResponse = defineSuccessResponse(defineResponseObject(watchedUrlsChangeResponseSchema.shape), partnerResponseMeta)
-
-  // ── 1.2.0 promotions (2026-07-22 full train, tranche B: analysis endpoints) ──
-  // Shapes authored from the private handlers' return statements (the routes'
-  // own zod schemas where they exist: top-association, index-percent).
-  const dateRangeQuery = z.strictObject({
-    startDate: calendarDate,
-    endDate: calendarDate,
-  })
-  const siteDataMeta = z.object({
-    siteUrl: z.string().nullable(),
-    syncStatus: z.string().nullable(),
-  })
-  const contentVelocityResponse = defineSuccessResponse(defineResponseObject({
-    weekly: z.array(z.strictObject({
-      week: z.string(),
-      newKeywords: z.number().int().nonnegative(),
-      totalKeywords: z.number().int().nonnegative(),
-    })),
-    summary: z.strictObject({
-      totalNewKeywords: z.number().int().nonnegative(),
-      avgPerWeek: z.number().nonnegative(),
-      trend: z.enum(['stable', 'accelerating', 'decelerating']),
-    }),
-    meta: siteDataMeta,
-  }), partnerResponseMeta)
-  const ctrOutlier = z.strictObject({
-    query: z.string(),
-    clicks: z.number(),
-    impressions: z.number(),
-    ctr: z.number(),
-    position: z.number(),
-    expectedCtr: z.number(),
-    ctrDiff: z.number(),
-  })
-  const ctrCurveResponse = defineSuccessResponse(defineResponseObject({
-    curve: z.array(z.strictObject({
-      bucket: z.string(),
-      avgCtr: z.number(),
-      medianPosition: z.number(),
-      keywordCount: z.number(),
-      totalClicks: z.number(),
-      totalImpressions: z.number(),
-    })),
-    overperforming: z.array(ctrOutlier),
-    underperforming: z.array(ctrOutlier),
-    meta: siteDataMeta,
-  }), partnerResponseMeta)
-  const darkTrafficResponse = defineSuccessResponse(defineResponseObject({
-    summary: z.strictObject({
-      totalClicks: z.number(),
-      attributedClicks: z.number(),
-      darkClicks: z.number(),
-      darkPercent: z.number(),
-      totalImpressions: z.number(),
-      attributedImpressions: z.number(),
-    }),
-    pages: z.array(z.strictObject({
-      url: z.string(),
-      totalClicks: z.number(),
-      attributedClicks: z.number(),
-      darkClicks: z.number(),
-      darkPercent: z.number(),
-      keywordCount: z.number(),
-    })),
-    meta: siteDataMeta,
-  }), partnerResponseMeta)
-  const deviceGapMetrics = z.strictObject({
-    clicks: z.number(),
-    impressions: z.number(),
-    ctr: z.number(),
-    position: z.number(),
-  })
-  const deviceGapResponse = defineSuccessResponse(defineResponseObject({
-    daily: z.array(z.strictObject({
-      date: z.string(),
-      desktop: deviceGapMetrics,
-      mobile: deviceGapMetrics,
-      gaps: z.strictObject({ ctrGap: z.number(), positionGap: z.number() }),
-    })),
-    summary: z.strictObject({
-      avgCtrGap: z.number(),
-      avgPositionGap: z.number(),
-      ctrGapTrend: z.enum(['stable', 'improving', 'worsening']),
-      positionGapTrend: z.enum(['stable', 'improving', 'worsening']),
-    }).nullable(),
-    meta: siteDataMeta,
-  }), partnerResponseMeta)
-  const keywordBreadthPage = z.strictObject({
-    url: z.string(),
-    keywordCount: z.number(),
-    clicks: z.number(),
-    impressions: z.number(),
-  })
-  const keywordBreadthResponse = defineSuccessResponse(defineResponseObject({
-    distribution: z.array(z.strictObject({ bucket: z.string(), pageCount: z.number() })),
-    fragilePages: z.array(keywordBreadthPage),
-    authorityPages: z.array(keywordBreadthPage),
-    summary: z.strictObject({
-      totalPages: z.number(),
-      avgKeywordsPerPage: z.number(),
-      fragileCount: z.number(),
-      authorityCount: z.number(),
-    }),
-    meta: siteDataMeta,
-  }), partnerResponseMeta)
-  const positionDistributionResponse = defineSuccessResponse(defineResponseObject({
-    distribution: z.array(z.strictObject({
-      date: z.string(),
-      pos_1_3: z.number(),
-      pos_4_10: z.number(),
-      pos_11_20: z.number(),
-      pos_20_plus: z.number(),
-      total: z.number(),
-    })),
-    meta: siteDataMeta,
-  }), partnerResponseMeta)
-  const topAssociationQuery = z.strictObject({
-    type: z.enum(['topPage', 'topKeyword']),
-    identifier: z.string().min(1),
-    startDate: calendarDate,
-    endDate: calendarDate,
-  })
-  const topAssociationResponse = defineSuccessResponse(defineResponseObject(gscdumpTopAssociationResponseSchema.shape), partnerResponseMeta)
   const indexPercentQuery = z.strictObject({
-    invisibleLimit: z.coerce.number().int().min(1).max(500).optional(),
-    invisibleOffset: z.coerce.number().int().min(0).max(1_000_000).optional(),
-    orphanLimit: z.coerce.number().int().min(1).max(500).optional(),
+    invisibleLimit: z.coerce.number().int().min(1).max(500).optional().describe('Maximum sitemap URLs without impressions to return (1 to 500, default 100).'),
+    invisibleOffset: z.coerce.number().int().min(0).max(1_000_000).optional().describe('Zero-based offset for paging invisible sitemap URLs (0 to 1000000, default 0).'),
+    orphanLimit: z.coerce.number().int().min(1).max(500).optional().describe('Maximum ranking Pages absent from sitemaps to return, ordered by impressions descending (1 to 500, default 100).'),
   })
   const indexPercentResponse = defineSuccessResponse(defineResponseObject(gscdumpIndexPercentResponseSchema.shape), partnerResponseMeta)
-  const contentVelocityQuery = z.strictObject({
-    days: z.coerce.number().int().min(1).max(365).optional(),
-  })
 
   // ── 1.3.0 promotions (2026-07-22 full train, tranches C+D) ──────────────────
   // Tranche C (sitemap actions + membership) reuses the wire schemas the
@@ -880,16 +443,6 @@ export function createGscdumpV1Protocol() {
   )
   const sitemapMembershipRequest = gscdumpSitemapMembershipParamsSchema.strict()
   const sitemapMembershipResponse = defineSuccessResponse(defineResponseObject(gscdumpSitemapMembershipResponseSchema.shape), partnerResponseMeta)
-  const sitemapUrlsQuery = gscdumpSitemapUrlsQuerySchema
-  const sitemapUrlsResponse = defineSuccessResponse(
-    { producer: gscdumpSitemapUrlsResponseSchema, client: gscdumpSitemapUrlsResponseSchema },
-    partnerResponseMeta,
-  )
-  const sitemapExportQuery = gscdumpSitemapExportQuerySchema
-  const sitemapExportResponse = defineSuccessResponse(
-    { producer: gscdumpSitemapExportResponseSchema, client: gscdumpSitemapExportResponseSchema },
-    partnerResponseMeta,
-  )
 
   const createTeamRequest = createPartnerTeamSchema.strict()
   const teamCreatedResponse = defineSuccessResponse(defineResponseObject(partnerTeamCreatedResponseSchema.shape), partnerResponseMeta)
@@ -899,7 +452,9 @@ export function createGscdumpV1Protocol() {
   const teamMembersResponse = defineSuccessResponse(defineResponseObject(partnerTeamMembersResponseSchema.shape), partnerResponseMeta)
   const addTeamMemberRequest = addPartnerTeamMemberSchema.strict()
   const teamMemberAddedResponse = defineSuccessResponse(defineResponseObject(partnerTeamMemberAddedResponseSchema.shape), partnerResponseMeta)
-  const updateTeamMemberRoleRequest = z.strictObject({ role: gscdumpTeamRoleSchema })
+  const updateTeamMemberRoleRequest = z.strictObject({
+    role: gscdumpTeamRoleSchema.describe('New role: admin manages the Team and its Sites, editor manages Sites, viewer only reads.'),
+  })
   const teamMemberRoleResponse = defineSuccessResponse(defineResponseObject(partnerTeamMemberRoleResponseSchema.shape), partnerResponseMeta)
   const teamMemberRemovedResponse = defineSuccessResponse(defineResponseObject(partnerTeamMemberRemovedResponseSchema.shape), partnerResponseMeta)
   const bindSiteTeamRequest = bindPartnerSiteTeamSchema.strict()
@@ -914,8 +469,8 @@ export function createGscdumpV1Protocol() {
   // cross-source/keyword-enrich shapes are authored fresh from the FINAL spec.
   const verificationMethodSchema = z.enum(['META', 'FILE', 'DNS_TXT', 'DNS_CNAME', 'ANALYTICS', 'TAG_MANAGER'])
   const verificationTokenRequest = z.strictObject({
-    siteUrl: z.string().min(1),
-    method: verificationMethodSchema.optional(),
+    siteUrl: z.string().min(1).describe('Search Console property: sc-domain:example.com, or a URL such as https://example.com/.'),
+    method: verificationMethodSchema.optional().describe('How to prove ownership. Defaults to DNS_TXT for a domain property and META for a URL. A domain property accepts only DNS: the others turn into DNS_TXT.'),
   })
   const verificationSiteShape = z.object({ type: z.string(), identifier: z.string() }).loose()
   const verificationTokenResponse = defineSuccessResponse(defineResponseObject({
@@ -974,24 +529,16 @@ export function createGscdumpV1Protocol() {
     'internal_error',
     'contract_violation',
   ] as const
-  const partnerSiteErrors = [
-    'invalid_request',
-    'unauthorized',
-    'forbidden',
-    'site_not_found',
-    'rate_limited',
-    'internal_error',
-    'contract_violation',
-  ] as const
   const generativeAiReportErrors = [...partnerSiteErrors, 'service_unavailable'] as const
-  const profileHeaders = requestHeaders.extend({ 'x-gscdump-site-team': partnerTeamPathId })
+  const profileHeaders = requestHeaders.extend({
+    'x-gscdump-site-team': partnerTeamPathId.describe('ID of the Team that the Site is in now (t_... or UUID). For another Team the call gives 404, so you cannot act on a Site that moved.'),
+  })
   const profileExample = { bindingId: '11111111-1111-4111-8111-111111111111', property: 'sc-creator-profile:x.com/example', platform: 'x', enabled: true }
   const profileSiteExample = { params: { siteId: 's_01' }, headers: { 'x-gscdump-site-team': 't_01' } }
   const profileBindingExample = { ...profileSiteExample, params: { ...profileSiteExample.params, bindingId: profileExample.bindingId } }
   const profileMetaExample = { requestId: 'req_01', surface: 'partner', version: '1.0' }
   const profileDateExample = { startDate: '2026-11-01', endDate: '2026-11-30' }
-  const profileSiteParams = z.strictObject({ siteId: realtimeSchemas.publicSiteId })
-  const profileBindingParams = profileSiteParams.extend({ bindingId: platformPropertyBindingIdV1Schema })
+  const profileBindingParams = siteParams.extend({ bindingId: platformPropertyBindingIdV1Schema.describe('Binding ID (UUID) from partner.sites.platform_properties.list. It is not the platform property ID.') })
   const profileErrors = [...partnerSiteErrors, 'conflict', 'service_unavailable'] as const
   const profileBase = {
     visibility: 'public',
@@ -1061,13 +608,10 @@ export function createGscdumpV1Protocol() {
     lifecycle: { introduced: '7.27.0' },
   } as const
   const partnerSiteAnnotationCreateErrors = [...partnerSiteErrors, 'conflict'] as const
-  const chartAnnotationsResponse = defineSuccessResponse(chartAnnotationsV1Schemas, partnerResponseMeta)
-  const siteAnnotationListResponse = defineSuccessResponse(siteAnnotationListV1Schemas, partnerResponseMeta)
   const siteAnnotationMutationResponse = defineSuccessResponse(siteAnnotationMutationV1Schemas, partnerResponseMeta)
   const siteAnnotationDeleteResponse = defineSuccessResponse(siteAnnotationDeleteV1Schemas, partnerResponseMeta)
-  const siteAnnotationParams = z.strictObject({
-    siteId: realtimeSchemas.publicSiteId,
-    annotationId: annotationIdV1Schema,
+  const siteAnnotationParams = siteParams.extend({
+    annotationId: annotationIdV1Schema.describe('ID of a custom annotation, from partner.sites.annotations.list.'),
   })
   const siteVersionErrors = [...partnerSiteErrors, 'conflict', 'service_unavailable'] as const
   const siteVersionIdentityResponse = defineSuccessResponse(
@@ -1157,10 +701,14 @@ export function createGscdumpV1Protocol() {
   ] as const
 
   const partner = defineHttpSurface({
-    ...gscdumpV1Surface('partner'),
+    name: 'partner',
+    ...GSCDUMP_V1_ROUTE_SURFACES.partner,
     operations: {
+      ...siteReads,
       getUserLifecycle: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.lifecycle.get'),
+        id: 'partner.users.lifecycle.get',
+        method: 'GET',
+        path: '/users/{userId}/lifecycle',
         visibility: 'public',
         semantics: {
           kind: 'query',
@@ -1178,7 +726,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -1222,7 +770,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       getUserEntitlements: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.entitlements.get'),
+        id: 'partner.users.entitlements.get',
+        method: 'GET',
+        path: '/users/{userId}/entitlements',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -1234,7 +784,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -1274,7 +824,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       listAvailableSites: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.sites.available.list'),
+        id: 'partner.users.sites.available.list',
+        method: 'GET',
+        path: '/users/{userId}/available-sites',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -1286,7 +838,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: availableSitesQuery,
           headers: requestHeaders,
           body: null,
@@ -1313,7 +865,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       createSite: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.sites.create'),
+        id: 'partner.users.sites.create',
+        method: 'POST',
+        path: '/users/{userId}/sites',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -1325,7 +879,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: registerSiteRequest,
@@ -1337,6 +891,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'partner.user', idFrom: 'params.userId' }],
           changes: [{ type: 'site.registration', idFrom: 'params.userId' }],
         },
+        spends: 'sites',
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Register a site',
@@ -1349,7 +904,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       createUser: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.create'),
+        id: 'partner.users.create',
+        method: 'POST',
+        path: '/users',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -1374,7 +931,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       updateUserTokens: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.tokens.update'),
+        id: 'partner.users.tokens.update',
+        method: 'PATCH',
+        path: '/users/{userId}/tokens',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -1383,7 +942,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'linked_user' }],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: updatePartnerUserTokensSchema.strict(),
@@ -1406,139 +965,10 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
-      getSiteAnalyticsCoverage: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.analytics.coverage.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: analyticsCoverageQueryV1Schema,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: defineSuccessResponse(analyticsCoverageV1Schemas, partnerResponseMeta) },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '5.5.0' },
-        docs: {
-          summary: 'Get recorded analytics coverage',
-          description: 'Checks continuous recorded coverage for the current and comparison windows. Successful zero-row days count. Missing days prevent completeness.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { startDate: '2026-10-01', endDate: '2026-10-02', searchType: 'web' } },
-            response: { data: { searchType: 'web', current: { startDate: '2026-10-01', endDate: '2026-10-02', complete: true }, comparison: null }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } },
-          },
-        },
-      }),
-      getChartAnnotations: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.chart_annotations.list'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: chartAnnotationsQueryV1Schema,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: chartAnnotationsResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '7.20.0' },
-        docs: {
-          summary: 'List chart annotations',
-          description: 'Returns custom Site annotations and mirrored Google Search ranking updates for a Site, optionally bounded by startDate and endDate.',
-          tags: ['Annotations'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { startDate: '2026-10-01', endDate: '2026-10-31' } },
-            response: {
-              data: {
-                annotations: [
-                  {
-                    id: 'ann_01',
-                    date: '2026-10-12',
-                    label: 'Site migration',
-                    description: 'Moved docs to /docs',
-                    href: 'https://example.com/changelog',
-                    category: 'custom',
-                    tone: 'neutral',
-                    editable: true,
-                  },
-                ],
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      listSiteAnnotations: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.annotations.list'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: null,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: siteAnnotationListResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '7.20.0' },
-        docs: {
-          summary: 'List custom Site annotations',
-          description: 'Returns custom annotations authored on a Site, ordered by date and creation time.',
-          tags: ['Annotations'],
-          examples: {
-            request: { params: { siteId: 's_01' } },
-            response: {
-              data: {
-                annotations: [
-                  {
-                    id: 'ann_01',
-                    siteId: 's_01',
-                    date: '2026-10-12',
-                    title: 'Site migration',
-                    note: 'Moved docs to /docs',
-                    url: 'https://example.com/changelog',
-                    createdAt: 1791763200,
-                    updatedAt: 1791763200,
-                  },
-                ],
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
       createSiteAnnotation: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.annotations.create'),
+        id: 'partner.sites.annotations.create',
+        method: 'POST',
+        path: '/sites/{siteId}/annotations',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: false, retry: 'never', readConsistency: null },
         auth: {
@@ -1550,7 +980,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: createSiteAnnotationV1Schema,
@@ -1596,7 +1026,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       updateSiteAnnotation: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.annotations.update'),
+        id: 'partner.sites.annotations.update',
+        method: 'PATCH',
+        path: '/sites/{siteId}/annotations/{annotationId}',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -1649,7 +1081,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       deleteSiteAnnotation: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.annotations.delete'),
+        id: 'partner.sites.annotations.delete',
+        method: 'DELETE',
+        path: '/sites/{siteId}/annotations/{annotationId}',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -1687,225 +1121,14 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
-      getSiteIndexing: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['indexing:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: indexingSummaryQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: indexingSummaryResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.0.0' },
-        docs: {
-          summary: 'Get site indexing summary',
-          description: 'Returns indexing coverage, trend, and inspection signal totals. A Sitemap filter returns no trend or changes.',
-          tags: ['Indexing'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { days: 28 } },
-            response: {
-              data: {
-                trend: [],
-                summary: {
-                  totalUrls: 0,
-                  indexed: 0,
-                  notIndexed: 0,
-                  pending: 0,
-                  indexedPercent: 0,
-                  oldestCheck: null,
-                  newestCheck: null,
-                  change7d: null,
-                  change28d: null,
-                  signals: {
-                    mobilePass: 0,
-                    mobileFail: 0,
-                    mobileUnspecified: 0,
-                    richResultsPass: 0,
-                    richResultsFail: 0,
-                    richResultTypes: [],
-                    crawlingMobile: 0,
-                    crawlingDesktop: 0,
-                  },
-                },
-                meta: {
-                  siteUrl: 'sc-domain:example.com',
-                  syncStatus: 'synced',
-                  indexingStatus: 'complete',
-                  indexingProgress: 100,
-                  sitemapTotal: 0,
-                  inspectedCount: 0,
-                  noSitemapsSubmitted: false,
-                  sitemapsPending: false,
-                },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      listSiteIndexingUrls: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.urls.list'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['indexing:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: indexingUrlsQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: indexingUrlsResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.0.0' },
-        docs: {
-          summary: 'List indexed URLs',
-          description: 'Returns the filtered URL-inspection index with pagination metadata.',
-          tags: ['Indexing'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { limit: 100, offset: 0 } },
-            response: {
-              data: {
-                urls: [],
-                pagination: { total: 0, limit: 100, offset: 0, hasMore: false },
-                meta: { siteUrl: 'sc-domain:example.com', status: 'all', issue: null },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getSiteBingData: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.bing.data.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }],
-        },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: bingDataQueryV1Schema, headers: requestHeaders, body: null },
-        responses: { 200: defineSuccessResponse(bingDataV1Schemas, partnerResponseMeta) },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.6.0' },
-        docs: {
-          summary: 'Read Bing search data',
-          description: 'Reads a bounded provider-date range from the latest successful dataset. Ranked rows are not complete Site totals.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { dataset: 'traffic', startDate: '2026-08-01', endDate: '2026-08-31', limit: 100, offset: 0 } },
-            response: { data: { searchEngine: 'bing', siteUrl: 'https://example.com/', dataset: 'traffic', semantics: 'site-totals', sync: { _tag: 'missing' }, rows: [], pagination: { total: 0, limit: 100, offset: 0, hasMore: false } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } },
-          },
-        },
-      }),
-      getSiteBingDataTotals: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.bing.data.totals.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }],
-        },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: bingDataTotalsQueryV1Schema, headers: requestHeaders, body: null },
-        responses: { 200: defineSuccessResponse(bingDataTotalsV1Schemas, partnerResponseMeta) },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '7.19.0' },
-        docs: {
-          summary: 'Read ranked Bing keyword or Page totals',
-          description: 'Sums each keyword or Page across a bounded provider-date range from the latest successful dataset. Supports optional sorting (`clicks`, `impressions`, `ctr`, `position`), substring search, regex facets, and a paired comparison window. `pagination.total` counts matching distinct keywords or Pages, and `totals` sums every matching row in the range. Ranked rows are not complete Site totals.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { dataset: 'keywords', startDate: '2026-08-01', endDate: '2026-08-31', limit: 10, offset: 0 } },
-            response: { data: { searchEngine: 'bing', siteUrl: 'https://example.com/', dataset: 'keywords', semantics: 'ranked-keyword-totals', sync: { _tag: 'missing' }, totals: { clicks: 0, impressions: 0 }, rows: [], pagination: { total: 0, limit: 10, offset: 0, hasMore: false } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } },
-          },
-        },
-      }),
-      listSiteBingIndexingEvidence: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.bing.evidence.list'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['indexing:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: bingIndexingEvidenceQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: bingIndexingEvidenceResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.5.0' },
-        docs: {
-          summary: 'List Bing Indexing Evidence',
-          description: 'Returns dated Bing discovery and crawl observations. It does not return an indexed verdict.',
-          tags: ['Indexing'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { limit: 100, offset: 0 } },
-            response: {
-              data: {
-                searchEngine: 'bing',
-                siteUrl: 'https://example.com/',
-                indexingEvidence: [],
-                pagination: { total: 0, limit: 100, offset: 0, hasMore: false },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getSiteIndexNowConnection: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.indexnow.connection.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:read'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
-        responses: { 200: indexNowConnectionResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.7.0' },
-        docs: { summary: 'Get IndexNow connection', description: 'Returns the exact Site host, IndexNow key verification state, and automatic sending state.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' } }, response: { data: { _tag: 'disconnected', host: 'example.com' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
-      }),
       configureSiteIndexNowConnection: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.indexnow.connection.configure'),
+        id: 'partner.sites.indexing.indexnow.connection.configure',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/indexnow/connection',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: indexNowConfigureV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: indexNowConfigureV1Schema },
         responses: { 200: indexNowConnectionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -1914,102 +1137,80 @@ export function createGscdumpV1Protocol() {
         docs: { summary: 'Configure IndexNow connection', description: 'Stores an IndexNow key and key file location for the Site.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { key: 'abc12345' } }, response: { data: { _tag: 'verification-required', host: 'example.com', keyLocation: 'https://example.com/abc12345.txt', reason: null, automaticSending: { _tag: 'off' } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
       verifySiteIndexNowConnection: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.indexnow.connection.verify'),
+        id: 'partner.sites.indexing.indexnow.connection.verify',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/indexnow/connection/verify',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: indexNowConnectionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        // Later: when Automatic sending is still on, a key that verifies again starts it again.
+        spends: 'indexnow-urls',
         lifecycle: { introduced: '1.7.0' },
         docs: { summary: 'Verify IndexNow key file', description: 'Checks the key file on the exact Site host.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' } }, response: { data: { _tag: 'connected', host: 'example.com', keyLocation: 'https://example.com/abc12345.txt', verifiedAt: '2026-09-30T00:00:00.000Z', automaticSending: { _tag: 'off' } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
       switchSiteIndexNowHost: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.indexnow.connection.switch_host'),
+        id: 'partner.sites.indexing.indexnow.connection.switch_host',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/indexnow/connection/switch-host',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: indexNowSwitchHostV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: indexNowSwitchHostV1Schema },
         responses: { 200: indexNowConnectionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        // Later: when Automatic sending is still on, a key that verifies again starts it again.
+        spends: 'indexnow-urls',
         lifecycle: { introduced: '1.8.0' },
         docs: { summary: 'Switch IndexNow host', description: 'Moves the stored IndexNow connection to an allowed sibling host (apex or www.) on domain properties without rotating the stored key, then runs verification immediately.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { host: 'www.example.com' } }, response: { data: { _tag: 'connected', host: 'www.example.com', keyLocation: 'https://www.example.com/abc12345.txt', verifiedAt: '2026-09-30T00:00:00.000Z', automaticSending: { _tag: 'off' } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
       submitSiteIndexNow: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.indexnow.submissions.create'),
+        id: 'partner.sites.indexing.indexnow.submissions.create',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/indexnow/submissions',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: indexNowSubmitV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: indexNowSubmitV1Schema },
         responses: { 200: indexNowSubmissionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        spends: 'indexnow-urls',
         lifecycle: { introduced: '1.7.0' },
         docs: { summary: 'Submit IndexNow change notifications', description: 'Queues change notifications and returns a Submission Receipt. Acceptance does not prove indexing.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { urls: ['https://example.com/page'], idempotencyKey: 'req_01' } }, response: { data: { submissionReceipt: { _tag: 'queued', id: 'in_01', trigger: 'manual', urls: ['https://example.com/page'], createdAt: '2026-09-30T00:00:00.000Z', updatedAt: '2026-09-30T00:00:00.000Z', attempts: 0, httpStatus: null, reason: null, retryAt: null } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
-      listSiteIndexNowSubmissionReceipts: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.indexnow.submissions.list'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:read'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: indexNowReceiptListQueryV1Schema, headers: requestHeaders, body: null },
-        responses: { 200: indexNowSubmissionReceiptsResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.7.0' },
-        docs: { summary: 'List IndexNow Submission Receipts', description: 'Returns Submission Receipts for this Site, newest first. `trigger` is `manual` when the caller chose the URLs and `automatic` when automatic sending chose them from sitemap changes. Filter by `state`, `trigger`, `since`, and an exact `url`. Acceptance does not prove indexing.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, query: { limit: 25, offset: 0 } }, response: { data: { submissionReceipts: [], pagination: { total: 0, limit: 25, offset: 0, hasMore: false } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
-      }),
-      getSiteSubmissionSummary: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.submissions.summary.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:read'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: submissionSummaryQueryV1Schema, headers: requestHeaders, body: null },
-        responses: { 200: submissionSummaryResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '7.17.0' },
-        docs: { summary: 'Summarize Submissions', description: 'Counts the Site\'s IndexNow and Google Indexing API Submissions created in the last `days` days, by state and, for IndexNow, by trigger. IndexNow counts URL sends; a URL in two Submissions counts twice. A Submission Receipt proves receipt only, never indexing.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, query: { days: 30 } }, response: { data: { window: { days: 30, from: '2026-10-19T00:00:00.000Z', to: '2026-11-18T00:00:00.000Z' }, indexNow: { submissions: 2, urls: 12, urlsByState: { queued: 0, accepted: 11, pending: 0, rejected: 0, retrying: 0, failed: 1 }, urlsByTrigger: { manual: 1, automatic: 11 } }, google: { submissions: 1, byState: { accepted: 1, rejected: 0, failed: 0 } } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
-      }),
-      listSiteSubmissionOutcomes: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.submissions.outcomes.list'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:read'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: submissionOutcomesQueryV1Schema, headers: requestHeaders, body: null },
-        responses: { 200: submissionOutcomesResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '7.17.0' },
-        docs: { summary: 'List Submission outcomes', description: 'Returns each URL an engine received in the last `days` days, newest first: IndexNow `accepted` or `pending` (HTTP 202), or Google `accepted`. Each URL carries its newest received Submission and Google\'s latest stored URL Inspection compared with the time the engine received it. Queued, retrying, failed, and rejected Submissions do not appear. It reads stored inspections only and spends no URL Inspections. It shows order in time, never cause, and a receipt proves receipt only.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, query: { days: 30, limit: 25, offset: 0 } }, response: { data: { window: { days: 30, from: '2026-10-19T00:00:00.000Z', to: '2026-11-18T00:00:00.000Z' }, outcomes: [{ url: 'https://example.com/new', submission: { channel: 'indexnow', receiptId: 'in_01', state: 'accepted', trigger: 'automatic', submittedAt: '2026-11-10T00:00:00.000Z' }, google: { _tag: 'inspected-after', inspectedAt: '2026-11-12T00:00:00.000Z', verdict: 'PASS', coverageState: 'indexed', lastCrawledAt: '2026-11-11T00:00:00.000Z' } }], pagination: { total: 1, limit: 25, offset: 0, hasMore: false } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
-      }),
       updateSiteIndexNowAutomaticSending: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.indexnow.automatic_sending.update'),
+        id: 'partner.sites.indexing.indexnow.automatic_sending.update',
+        method: 'PATCH',
+        path: '/sites/{siteId}/indexing/indexnow/automatic-sending',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: indexNowAutomaticSendingUpdateV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: indexNowAutomaticSendingUpdateV1Schema },
         responses: { 200: indexNowConnectionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        // Later: once on, gscdump sends new and changed URLs by itself.
+        spends: 'indexnow-urls',
         lifecycle: { introduced: '7.16.0' },
         docs: { summary: 'Turn IndexNow automatic sending on or off', description: 'With automatic sending on and a verified key, gscdump sends new and changed sitemap URLs after each sitemap update. Only changes after the switch turns on or the key verifies count. Removed URLs are never sent. Automatic Submissions use at most 500 of the Site\'s 1,000 daily URLs. The Site needs a configured key first. Acceptance does not prove indexing.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { automaticSending: 'on' } }, response: { data: { _tag: 'connected', host: 'example.com', keyLocation: 'https://example.com/abc12345.txt', verifiedAt: '2026-09-30T00:00:00.000Z', automaticSending: { _tag: 'on', since: '2026-11-18T00:00:00.000Z', lastCheck: null } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
       getUserIndexingApiGrant: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.indexing.google.grant.get'),
+        id: 'partner.users.indexing.google.grant.get',
+        method: 'GET',
+        path: '/users/{userId}/indexing/google/grant',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['partner_key'], scopes: ['indexing:read'], ownership: [{ credential: 'partner_key', rule: 'linked_user' }] },
-        request: { params: z.strictObject({ userId: realtimeSchemas.publicUserId }), query: null, headers: requestHeaders, body: null },
+        request: { params: userParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: indexingApiGrantResponse },
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
@@ -2018,11 +1219,13 @@ export function createGscdumpV1Protocol() {
         docs: { summary: 'Get Indexing API grant', description: 'Returns the user\'s Google Indexing API grant for the calling partner.', tags: ['Indexing'], examples: { request: { params: { userId: 'u_01' } }, response: { data: { _tag: 'missing' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
       updateUserIndexingApiGrant: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.indexing.google.grant.update'),
+        id: 'partner.users.indexing.google.grant.update',
+        method: 'PATCH',
+        path: '/users/{userId}/indexing/google/grant',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'partner_key', rule: 'linked_user' }] },
-        request: { params: z.strictObject({ userId: realtimeSchemas.publicUserId }), query: null, headers: requestHeaders, body: indexingApiGrantUpdateV1Schema },
+        request: { params: userParams, query: null, headers: requestHeaders, body: indexingApiGrantUpdateV1Schema },
         responses: { 200: indexingApiGrantResponse },
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
@@ -2031,11 +1234,13 @@ export function createGscdumpV1Protocol() {
         docs: { summary: 'Store Indexing API grant', description: 'Stores the Google Indexing API grant that the partner obtained with its dedicated Cloud project. A grant without the Indexing API scope is refused.', tags: ['Indexing'], examples: { request: { params: { userId: 'u_01' }, body: { refreshToken: 'refresh', scope: 'openid email https://www.googleapis.com/auth/indexing', googleEmail: 'owner@example.com' } }, response: { data: { _tag: 'granted', googleEmail: 'owner@example.com', grantedAt: '2026-10-01T00:00:00.000Z' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
       revokeUserIndexingApiGrant: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.indexing.google.grant.revoke'),
+        id: 'partner.users.indexing.google.grant.revoke',
+        method: 'DELETE',
+        path: '/users/{userId}/indexing/google/grant',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'partner_key', rule: 'linked_user' }] },
-        request: { params: z.strictObject({ userId: realtimeSchemas.publicUserId }), query: null, headers: requestHeaders, body: null },
+        request: { params: userParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: indexingApiGrantResponse },
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
@@ -2043,12 +1248,15 @@ export function createGscdumpV1Protocol() {
         lifecycle: { introduced: '5.1.0' },
         docs: { summary: 'Revoke Indexing API grant', description: 'Revokes the grant at Google, then deletes it.', tags: ['Indexing'], examples: { request: { params: { userId: 'u_01' } }, response: { data: { _tag: 'missing' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
+      // No defineSiteRead: only a partner key may call it.
       getSiteIndexingApiGrant: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.google.grant.get'),
+        id: 'partner.sites.indexing.google.grant.get',
+        method: 'GET',
+        path: '/sites/{siteId}/indexing/google/grant',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['partner_key'], scopes: ['indexing:read'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: siteIndexingApiGrantResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -2057,33 +1265,25 @@ export function createGscdumpV1Protocol() {
         docs: { summary: 'Get Site Indexing API grant', description: 'Returns the Indexing API grant a Google Submission for this Site uses, without naming its Google account.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' } }, response: { data: { _tag: 'granted', grantedAt: '2026-10-01T00:00:00.000Z' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
       createSiteGoogleSubmission: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.google.submissions.create'),
+        id: 'partner.sites.indexing.google.submissions.create',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/google/submissions',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['indexing:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: googleSubmitV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: googleSubmitV1Schema },
         responses: { 200: googleSubmissionResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        spends: 'google-submissions',
         lifecycle: { introduced: '5.1.0' },
         docs: { summary: 'Submit a Google Indexing API notification', description: 'Sends one URL_UPDATED notification for one URL with the Site user\'s Indexing API grant and returns a Submission Receipt. Acceptance does not prove indexing.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { url: 'https://example.com/jobs/1', idempotencyKey: 'req_01' } }, response: { data: { submissionReceipt: { _tag: 'accepted', id: 'gi_01', url: 'https://example.com/jobs/1', createdAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z', attempts: 1, httpStatus: 200, reason: null } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
-      listSiteGoogleSubmissionReceipts: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.google.submissions.list'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: { credentials: ['user_key', 'partner_key'], scopes: ['indexing:read'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: googleReceiptListQueryV1Schema, headers: requestHeaders, body: null },
-        responses: { 200: googleSubmissionReceiptsResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '5.1.0' },
-        docs: { summary: 'List Google Indexing API Submission Receipts', description: 'Returns Google Indexing API Submission Receipts for this Site, newest first.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, query: { limit: 25, offset: 0 } }, response: { data: { submissionReceipts: [], pagination: { total: 0, limit: 25, offset: 0, hasMore: false } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
-      }),
       listUserBingSites: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.indexing.bing.sites.list'),
+        id: 'partner.users.indexing.bing.sites.list',
+        method: 'GET',
+        path: '/users/{userId}/indexing/bing/sites',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -2095,7 +1295,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: bingSitesQueryV1Schema,
           headers: requestHeaders,
           body: null,
@@ -2135,7 +1335,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       listUserIndexNowSites: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.indexing.indexnow.sites.list'),
+        id: 'partner.users.indexing.indexnow.sites.list',
+        method: 'GET',
+        path: '/users/{userId}/indexing/indexnow/sites',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -2147,7 +1349,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: indexNowSitesQueryV1Schema,
           headers: requestHeaders,
           body: null,
@@ -2177,7 +1379,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       linkSiteBing: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.bing.link.create'),
+        id: 'partner.sites.indexing.bing.link.create',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/bing/link',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -2188,7 +1392,7 @@ export function createGscdumpV1Protocol() {
             { credential: 'partner_key', rule: 'authorized_site' },
           ],
         },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: bingLinkResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -2208,7 +1412,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       createSiteBingAuthorization: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.bing.authorization.create'),
+        id: 'partner.sites.indexing.bing.authorization.create',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/bing/authorization',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -2219,7 +1425,7 @@ export function createGscdumpV1Protocol() {
             { credential: 'partner_key', rule: 'authorized_site' },
           ],
         },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: bingAuthorizationRequestV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: bingAuthorizationRequestV1Schema },
         responses: { 200: bingAuthorizationResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -2239,7 +1445,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       confirmSiteBingAuthorization: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.bing.authorization.confirm'),
+        id: 'partner.sites.indexing.bing.authorization.confirm',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/bing/authorization/confirm',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: false, retry: 'never', readConsistency: null },
         auth: {
@@ -2249,7 +1457,7 @@ export function createGscdumpV1Protocol() {
             { credential: 'user_key', rule: 'authorized_site' },
           ],
         },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: bingAuthorizationConfirmRequestV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: bingAuthorizationConfirmRequestV1Schema },
         responses: { 200: bingAuthorizationConfirmResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -2269,7 +1477,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       submitSiteBingSitemap: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.bing.sitemaps.submit'),
+        id: 'partner.sites.indexing.bing.sitemaps.submit',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/bing/sitemaps',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -2280,7 +1490,7 @@ export function createGscdumpV1Protocol() {
             { credential: 'partner_key', rule: 'authorized_site' },
           ],
         },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: bingSitemapSubmitRequestV1Schema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: bingSitemapSubmitRequestV1Schema },
         responses: { 200: bingSitemapSubmitResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -2303,8 +1513,11 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
+      // No defineSiteRead: it reads the sign-in of the Site too.
       getSiteBingConnection: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.bing.connection.get'),
+        id: 'partner.sites.indexing.bing.connection.get',
+        method: 'GET',
+        path: '/sites/{siteId}/indexing/bing/connection',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -2316,7 +1529,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -2346,7 +1559,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       verifySiteBingConnection: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.bing.connection.verify'),
+        id: 'partner.sites.indexing.bing.connection.verify',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/bing/connection/verify',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -2358,7 +1573,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -2395,220 +1610,10 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
-      listSiteIndexingTransitions: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.transitions.list'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['indexing:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: indexingTransitionsQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: indexingTransitionsResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.4.8' },
-        docs: {
-          summary: 'List observed indexing transitions',
-          description: 'Returns URL inspection state changes as bounded observation intervals. detectedAt is the first observation showing the new state, not the exact change time.',
-          tags: ['Indexing'],
-          examples: {
-            request: {
-              params: { siteId: 's_01' },
-              query: { startDate: '2026-06-01', endDate: '2026-07-26', field: 'coverageState' },
-            },
-            response: {
-              data: {
-                transitions: [],
-                observationWindow: {
-                  _tag: 'empty',
-                  gapDaysMedian: null,
-                  gapDaysP90: null,
-                  sampleSize: 0,
-                },
-                pagination: { total: 0, limit: 100, offset: 0, hasMore: false },
-                meta: {
-                  siteUrl: 'sc-domain:example.com',
-                  startDate: '2026-06-01',
-                  endDate: '2026-07-26',
-                },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getSiteIndexingDiagnostics: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.diagnostics.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['indexing:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: indexingDiagnosticsQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: indexingDiagnosticsResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.0.0' },
-        docs: {
-          summary: 'Get indexing diagnostics',
-          description: 'Returns indexing issue groups and optional URL samples.',
-          tags: ['Indexing'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: {} },
-            response: {
-              data: {
-                summary: { totalUrls: 0, indexed: 0, indexedPercent: 0 },
-                issues: [],
-                meta: { siteUrl: 'sc-domain:example.com' },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getSiteSitemaps: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.sitemaps.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['sitemaps:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: null,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: sitemapsResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.0.0' },
-        docs: {
-          summary: 'Get sitemap snapshot',
-          description: 'Returns registered sitemaps and their aggregate and per-sitemap history. Each Sitemap\'s `feed` says whether it counts toward the next Generation. A Sitemap that answered 404 or 410 for 3 UTC days is `dropped`.',
-          tags: ['Sitemaps'],
-          examples: {
-            request: { params: { siteId: 's_01' } },
-            response: {
-              data: {
-                sitemaps: [],
-                history: [],
-                perSitemapHistory: {},
-                generation: null,
-                meta: {
-                  siteUrl: 'sc-domain:example.com',
-                  gscPropertyUrl: 'sc-domain:example.com',
-                  syncStatus: 'synced',
-                  sitemapScope: { excludedCount: 0, duplicateCount: 0 },
-                },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      inspectSiteSitemap: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.sitemaps.inspect'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['sitemaps:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: sitemapInspectQueryV1Schema, headers: requestHeaders, body: null },
-        responses: { 200: sitemapEvidenceResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '5.9.0' },
-        docs: {
-          summary: 'Inspect a Sitemap',
-          description: 'Reads provider evidence for one exact Sitemap URL. Google uses a live read. Bing uses its dated stored read. Missing means the provider did not list that exact Sitemap at Capture time. Unavailable never means missing. This operation submits nothing.',
-          tags: ['Sitemaps'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { searchEngine: 'google', url: 'https://example.com/sitemap-old.xml' } },
-            response: {
-              data: {
-                searchEngine: 'google',
-                sitemapUrl: 'https://example.com/sitemap-old.xml',
-                capture: { _tag: 'captured', source: 'live', capturedAt: '2026-10-08T02:00:00.000Z' },
-                state: { _tag: 'listed', lastSubmitted: null, lastDownloaded: null, isPending: true, errors: 0, warnings: 0, urlCount: null },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getSiteSitemapSubmission: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.sitemaps.submission.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['sitemaps:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
-        responses: { 200: sitemapSubmissionResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '4.8.0' },
-        docs: {
-          summary: 'Get Sitemap submission',
-          description: 'Returns the Sitemap gscdump would submit to Google for the Site and whether the stored grant can submit it. gscdump picks a Sitemap it found on the Site\'s own host, under the linked property, and reads its own record of the granted scopes and the property permission. It makes no Google call.',
-          tags: ['Sitemaps'],
-          examples: {
-            request: { params: { siteId: 's_01' } },
-            response: {
-              data: {
-                searchEngine: 'google',
-                gscPropertyUrl: 'sc-domain:example.com',
-                callerCanAct: true,
-                state: { _tag: 'ready', sitemapUrl: 'https://example.com/sitemap.xml', writeAccess: 'granted' },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
       submitSiteSitemap: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.sitemaps.submission.create'),
+        id: 'partner.sites.sitemaps.submission.create',
+        method: 'POST',
+        path: '/sites/{siteId}/sitemaps/submission',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -2619,7 +1624,7 @@ export function createGscdumpV1Protocol() {
             { credential: 'partner_key', rule: 'authorized_site' },
           ],
         },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: sitemapSubmitResponse },
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
@@ -2638,131 +1643,10 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
-      getSiteSitemapChanges: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.sitemaps.changes.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['sitemaps:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: sitemapChangesQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: sitemapChangesResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.0.0' },
-        docs: {
-          summary: 'Get sitemap URL changes',
-          description: 'Returns recently added and removed sitemap URLs for the requested window.',
-          tags: ['Sitemaps'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { days: 28 } },
-            response: {
-              data: {
-                added: [],
-                removed: [],
-                updated: [],
-                generation: null,
-                summary: { totalAdded: 0, totalRemoved: 0, totalUpdated: 0, period: { days: 28 } },
-                completeness: { _tag: 'complete', scannedUrls: 0 },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getSiteAnalysis: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.analysis.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:execute'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: analysisQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: analysisResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.0.0' },
-        docs: {
-          summary: 'Run an analysis preset',
-          description: 'Runs one validated analysis preset for an analytics window.',
-          tags: ['Analysis'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { preset: 'opportunity', startDate: '2026-06-01', endDate: '2026-06-30' } },
-            response: {
-              data: {
-                preset: 'opportunity',
-                keywords: [],
-                totalCount: 0,
-                meta: { siteUrl: 'sc-domain:example.com', params: { startDate: '2026-06-01', endDate: '2026-06-30' } },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getSiteAnalysisBundle: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.analysis.bundle.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:execute'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: analysisBundleQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: analysisBundleResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.0.0' },
-        docs: {
-          summary: 'Run an analysis bundle',
-          description: 'Runs several validated presets against one shared analytics pool.',
-          tags: ['Analysis'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { presets: ['opportunity'], startDate: '2026-06-01', endDate: '2026-06-30' } },
-            response: {
-              data: {
-                bundle: {},
-                meta: { siteUrl: 'sc-domain:example.com', params: { startDate: '2026-06-01', endDate: '2026-06-30' } },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
       deleteSite: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.delete'),
+        id: 'partner.sites.delete',
+        method: 'DELETE',
+        path: '/sites/{siteId}',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -2774,7 +1658,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -2800,44 +1684,10 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
-      getCanonicalMismatches: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.canonical.mismatches.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['indexing:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: null,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: canonicalMismatchesResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.1.0' },
-        docs: {
-          summary: 'List canonical mismatches',
-          description: 'Returns sitemap-scoped URLs whose Google-chosen canonical diverges from the declared canonical, with consolidation targets and trend.',
-          tags: ['Indexing'],
-          examples: {
-            request: { params: { siteId: 's_01' } },
-            response: {
-              data: { mismatches: [], totalCount: 0, consolidationTargets: [], trend: [], meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
       inspectSiteUrls: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.inspect.create'),
+        id: 'partner.sites.indexing.inspect.create',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/inspect',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: false, retry: 'never', readConsistency: null },
         auth: {
@@ -2849,7 +1699,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: indexingInspectRequest,
@@ -2861,6 +1711,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }],
           changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }],
         },
+        spends: 'url-inspections',
         lifecycle: { introduced: '1.1.0' },
         docs: {
           summary: 'Inspect URLs on demand',
@@ -2875,60 +1726,10 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
-      listSiteWatchedUrls: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.watched.list'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['indexing:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: null,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: watchedUrlsResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '4.6.0' },
-        docs: {
-          summary: 'List Watched URLs',
-          description: 'Returns the Site\'s Watched URLs. gscdump inspects each one every 7 days, before other scheduled URLs, and never backs off. Each Checkpoint is one scheduled URL Inspection, newest first, with the parsed coverage state and Google\'s coverage text.',
-          tags: ['Indexing'],
-          examples: {
-            request: { params: { siteId: 's_01' } },
-            response: {
-              data: {
-                watched: [{
-                  url: 'https://example.com/guide',
-                  addedAt: '2026-09-30T00:00:00.000Z',
-                  dueAt: '2026-10-07T01:00:00.000Z',
-                  checkpoints: [{
-                    checkedAt: '2026-09-30T01:00:00.000Z',
-                    coverageState: 'unknown_to_google',
-                    googleCoverageState: 'URL is unknown to Google',
-                    verdict: 'NEUTRAL',
-                    lastCrawlTime: null,
-                  }],
-                }],
-                limit: 50,
-                cadenceDays: 7,
-                meta: { siteUrl: 'sc-domain:example.com' },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
       addSiteWatchedUrls: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.watched.add'),
+        id: 'partner.sites.indexing.watched.add',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/watched',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -2940,7 +1741,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: watchedUrlsChangeRequestSchema,
@@ -2952,6 +1753,8 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }],
           changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }],
         },
+        // Later: gscdump asks Google about a watched URL again and again.
+        spends: 'url-inspections',
         lifecycle: { introduced: '4.6.0' },
         docs: {
           summary: 'Add Watched URLs',
@@ -2967,7 +1770,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       removeSiteWatchedUrls: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.indexing.watched.remove'),
+        id: 'partner.sites.indexing.watched.remove',
+        method: 'POST',
+        path: '/sites/{siteId}/indexing/watched/remove',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -2979,7 +1784,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: watchedUrlsChangeRequestSchema,
@@ -3006,7 +1811,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       recoverSitePermission: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.permission.recover'),
+        id: 'partner.sites.permission.recover',
+        method: 'POST',
+        path: '/sites/{siteId}/permission/recover',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -3018,7 +1825,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -3048,7 +1855,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       queryKeywordSparklines: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.keyword.sparklines.query'),
+        id: 'partner.sites.keyword.sparklines.query',
+        method: 'POST',
+        path: '/sites/{siteId}/keyword-sparklines',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -3060,7 +1869,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: keywordSparklinesRequest,
@@ -3083,44 +1892,11 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
-      getQueryTrend: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.query.trend.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: trendQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: queryTrendResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.1.0' },
-        docs: {
-          summary: 'Get unique-query trend',
-          description: 'Returns the daily unique-query count series for a window, with an optional previous-period total for comparison.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { startDate: '2026-06-01', endDate: '2026-06-28' } },
-            response: {
-              data: { daily: [], total: 0, meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
+      // No defineSiteRead: it can answer service_unavailable.
       getSiteGenerativeAiReport: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.generative_ai.get'),
+        id: 'partner.sites.generative_ai.get',
+        method: 'GET',
+        path: '/sites/{siteId}/generative-ai',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -3132,7 +1908,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: generativeAiReportQueryV1Schema,
           headers: requestHeaders,
           body: null,
@@ -3166,8 +1942,11 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
+      // No defineSiteRead: it can answer service_unavailable.
       getSiteGenerativeAiCoverage: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.generative_ai.coverage.get'),
+        id: 'partner.sites.generative_ai.coverage.get',
+        method: 'GET',
+        path: '/sites/{siteId}/generative-ai/coverage',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -3179,7 +1958,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: generativeAiCoverageQueryV1Schema,
           headers: requestHeaders,
           body: null,
@@ -3202,10 +1981,13 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
+      // No defineSiteRead: it takes the Team in a header.
       listSitePlatformProperties: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.platform_properties.list'),
+        id: 'partner.sites.platform_properties.list',
+        method: 'GET',
+        path: '/sites/{siteId}/platform-properties',
         ...profileRead,
-        request: { params: profileSiteParams, query: null, headers: profileHeaders, body: null },
+        request: { params: siteParams, query: null, headers: profileHeaders, body: null },
         responses: { 200: profileListResponse },
         docs: {
           summary: 'List attached platform properties',
@@ -3217,10 +1999,13 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
+      // No defineSiteRead: only a user key may call it, with the Team in a header.
       listAvailableSitePlatformProperties: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.platform_properties.available.list'),
+        id: 'partner.sites.platform_properties.available.list',
+        method: 'GET',
+        path: '/sites/{siteId}/platform-properties/available',
         ...profileGrantRead,
-        request: { params: profileSiteParams, query: null, headers: profileHeaders, body: null },
+        request: { params: siteParams, query: null, headers: profileHeaders, body: null },
         responses: { 200: profileCandidatesResponse },
         docs: {
           summary: 'List available platform properties',
@@ -3233,9 +2018,11 @@ export function createGscdumpV1Protocol() {
         },
       }),
       attachSitePlatformProperty: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.platform_properties.attach'),
+        id: 'partner.sites.platform_properties.attach',
+        method: 'POST',
+        path: '/sites/{siteId}/platform-properties',
         ...profileGrantWrite,
-        request: { params: profileSiteParams, query: null, headers: profileHeaders, body: attachPlatformPropertyV1Schema },
+        request: { params: siteParams, query: null, headers: profileHeaders, body: attachPlatformPropertyV1Schema },
         responses: { 200: profileResponse },
         docs: {
           summary: 'Attach a platform property',
@@ -3248,7 +2035,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       updateSitePlatformProperty: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.platform_properties.update'),
+        id: 'partner.sites.platform_properties.update',
+        method: 'PATCH',
+        path: '/sites/{siteId}/platform-properties/{bindingId}',
         ...profileWrite,
         request: { params: profileBindingParams, query: null, headers: profileHeaders, body: updatePlatformPropertyV1Schema },
         responses: { 200: profileResponse },
@@ -3263,7 +2052,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       detachSitePlatformProperty: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.platform_properties.detach'),
+        id: 'partner.sites.platform_properties.detach',
+        method: 'DELETE',
+        path: '/sites/{siteId}/platform-properties/{bindingId}',
         ...profileWrite,
         request: { params: profileBindingParams, query: null, headers: profileHeaders, body: null },
         responses: { 200: profileDetachResponse },
@@ -3277,8 +2068,11 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
+      // No defineSiteRead: it takes a binding in the path, and the Team in a header.
       getSitePlatformPropertyCoverage: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.platform_properties.coverage.get'),
+        id: 'partner.sites.platform_properties.coverage.get',
+        method: 'GET',
+        path: '/sites/{siteId}/platform-properties/{bindingId}/coverage',
         ...profileRead,
         request: { params: profileBindingParams, query: null, headers: profileHeaders, body: null },
         responses: { 200: profileCoverageResponse },
@@ -3292,8 +2086,11 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
+      // No defineSiteRead: it takes a binding in the path, and the Team in a header.
       getSitePlatformPropertyPerformance: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.platform_properties.performance.get'),
+        id: 'partner.sites.platform_properties.performance.get',
+        method: 'GET',
+        path: '/sites/{siteId}/platform-properties/{bindingId}/performance',
         ...profileGrantRead,
         request: { params: profileBindingParams, query: platformPropertyPerformanceQueryV1Schema, headers: profileHeaders, body: null },
         responses: { 200: profilePerformanceResponse },
@@ -3308,7 +2105,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       querySitePlatformPropertySql: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.platform_properties.sql.query'),
+        id: 'partner.sites.platform_properties.sql.query',
+        method: 'POST',
+        path: '/sites/{siteId}/platform-properties/{bindingId}/sql',
         ...profileRead,
         auth: { ...profileRead.auth, scopes: ['analytics:execute'] },
         request: { params: profileBindingParams, query: null, headers: profileHeaders, body: platformPropertySqlInputV1Schema },
@@ -3323,296 +2122,11 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
-      getPageTrend: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.page.trend.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: trendQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: pageTrendResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.1.0' },
-        docs: {
-          summary: 'Get unique-page trend',
-          description: 'Returns the daily unique-page count series for a window, with an optional previous-period total for comparison.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { startDate: '2026-06-01', endDate: '2026-06-28' } },
-            response: {
-              data: { daily: [], total: 0, meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getContentVelocity: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.content.velocity.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: contentVelocityQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: contentVelocityResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.2.0' },
-        docs: {
-          summary: 'Get content velocity',
-          description: 'Returns the weekly new-keyword series over the requested window with a summary trend.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { days: 90 } },
-            response: {
-              data: { weekly: [], summary: { totalNewKeywords: 0, avgPerWeek: 0, trend: 'stable' }, meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getCtrCurve: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.ctr.curve.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: dateRangeQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: ctrCurveResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.2.0' },
-        docs: {
-          summary: 'Get CTR curve and outliers',
-          description: 'Returns the position-bucketed CTR curve plus over/under-performing query outliers for the window.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { startDate: '2026-06-01', endDate: '2026-06-28' } },
-            response: {
-              data: { curve: [], overperforming: [], underperforming: [], meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getDarkTraffic: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.dark.traffic.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: dateRangeQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: darkTrafficResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.2.0' },
-        docs: {
-          summary: 'Get dark traffic breakdown',
-          description: 'Returns clicks not attributable to any tracked keyword, in total and per page, for the window.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { startDate: '2026-06-01', endDate: '2026-06-28' } },
-            response: {
-              data: { summary: { totalClicks: 0, attributedClicks: 0, darkClicks: 0, darkPercent: 0, totalImpressions: 0, attributedImpressions: 0 }, pages: [], meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getDeviceGap: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.device.gap.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: dateRangeQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: deviceGapResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.2.0' },
-        docs: {
-          summary: 'Get desktop/mobile gap',
-          description: 'Returns per-day desktop vs mobile CTR/position metrics with gap trends for the window.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { startDate: '2026-06-01', endDate: '2026-06-28' } },
-            response: {
-              data: { daily: [], summary: null, meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getKeywordBreadth: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.keyword.breadth.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: dateRangeQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: keywordBreadthResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.2.0' },
-        docs: {
-          summary: 'Get keyword breadth',
-          description: 'Returns the pages-per-keyword-count distribution with fragile and authority page lists for the window.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { startDate: '2026-06-01', endDate: '2026-06-28' } },
-            response: {
-              data: { distribution: [], fragilePages: [], authorityPages: [], summary: { totalPages: 0, avgKeywordsPerPage: 0, fragileCount: 0, authorityCount: 0 }, meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getPositionDistribution: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.position.distribution.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: dateRangeQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: positionDistributionResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.2.0' },
-        docs: {
-          summary: 'Get position distribution',
-          description: 'Returns the per-day keyword counts bucketed by average position for the window.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { startDate: '2026-06-01', endDate: '2026-06-28' } },
-            response: {
-              data: { distribution: [], meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
-      getTopAssociation: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.top.association.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['analytics:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: topAssociationQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: topAssociationResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '1.2.0' },
-        docs: {
-          summary: 'Get top association',
-          description: 'Returns the single best-performing page for a keyword, or keyword for a page, over the window.',
-          tags: ['Analytics'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { type: 'topKeyword', identifier: '/docs', startDate: '2026-06-01', endDate: '2026-06-28' } },
-            response: {
-              data: { value: null },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
+      // No defineSiteRead: it reads the Sitemaps too.
       getIndexPercent: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.index.percent.get'),
+        id: 'partner.sites.index.percent.get',
+        method: 'GET',
+        path: '/sites/{siteId}/index-percent',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -3624,7 +2138,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: indexPercentQuery,
           headers: requestHeaders,
           body: null,
@@ -3642,19 +2156,21 @@ export function createGscdumpV1Protocol() {
         lifecycle: { introduced: '1.2.0' },
         docs: {
           summary: 'Get sitemap index-percent',
-          description: 'Returns the sitemap visibility trend, invisible URLs, orphan pages, and per-sitemap counts.',
+          description: 'Returns the Sitemap visibility trend, invisible URLs, orphan pages, and per-Sitemap counts. A null currentPercent means no measurement. Older hosts can send zero with no Sitemap URLs.',
           tags: ['Indexing'],
           examples: {
             request: { params: { siteId: 's_01' }, query: { invisibleLimit: 100 } },
             response: {
-              data: { trend: [], invisibleUrls: [], invisibleCount: 0, orphanPages: [], orphanCount: 0, sitemaps: [], summary: { currentPercent: 0, totalSitemapUrls: 0, visibleUrls: 0, change7d: null, change28d: null, dataDate: '2026-06-28' }, meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced', newestDateSynced: null } },
+              data: { trend: [], invisibleUrls: [], invisibleCount: 0, orphanPages: [], orphanCount: 0, sitemaps: [], summary: { currentPercent: null, totalSitemapUrls: 0, visibleUrls: 0, change7d: null, change28d: null, dataDate: '2026-06-28' }, meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced', newestDateSynced: null } },
               meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
             },
           },
         },
       }),
       createSitemapAction: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.sitemaps.action.create'),
+        id: 'partner.sites.sitemaps.action.create',
+        method: 'POST',
+        path: '/sites/{siteId}/sitemaps/actions',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: false, retry: 'never', readConsistency: null },
         auth: {
@@ -3666,7 +2182,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: sitemapActionRequest,
@@ -3693,7 +2209,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       querySitemapMembership: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.sitemaps.membership.query'),
+        id: 'partner.sites.sitemaps.membership.query',
+        method: 'POST',
+        path: '/sites/{siteId}/sitemaps/membership',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -3705,7 +2223,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: sitemapMembershipRequest,
@@ -3728,57 +2246,13 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
-      listSitemapUrls: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.sitemaps.urls.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['sitemaps:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: sitemapUrlsQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: sitemapUrlsResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '2.0.0' },
-        docs: {
-          summary: 'List sitemap URLs',
-          description: 'Returns an exact generation-pinned cursor page of sitemap membership and lastmod evidence.',
-          tags: ['Sitemaps'],
-          examples: {
-            request: { params: { siteId: 's_01' }, query: { limit: 500 } },
-            response: {
-              data: {
-                generation: {
-                  id: 'site-01JZ',
-                  observedAt: 1753746000000,
-                  publishedAt: 1753746000100,
-                  completeness: { _tag: 'complete' },
-                  membershipHistoryAvailableFrom: 1753746000000,
-                  legacyImport: { _tag: 'none' },
-                },
-                items: [],
-                page: { nextCursor: null, limit: 500 },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
+      // No defineSiteRead: it needs three scopes.
       getSiteRecordExport: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.record_export.get'),
+        id: 'partner.sites.record_export.get',
+        method: 'GET',
+        path: '/sites/{siteId}/record-export',
         ...recordExportRead,
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: recordExportManifestResponse },
         docs: {
           summary: 'Get a Site record export manifest',
@@ -3793,10 +2267,13 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
+      // No defineSiteRead: it answers with a file.
       downloadSiteRecordExportFile: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.record_export.file.get'),
+        id: 'partner.sites.record_export.file.get',
+        method: 'GET',
+        path: '/sites/{siteId}/record-export/{file}',
         ...recordExportRead,
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId, file: recordExportFileV1Schema }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams.extend({ file: recordExportFileV1Schema.describe('File name from partner.sites.record_export.get, such as google_dates.parquet.') }), query: null, headers: requestHeaders, body: null },
         responses: { 200: recordExportParquetV1Response },
         docs: {
           summary: 'Download a Site record export file',
@@ -3805,54 +2282,10 @@ export function createGscdumpV1Protocol() {
           examples: { request: { params: { siteId: 's_01', file: 'google_dates.parquet' } }, response: null },
         },
       }),
-      getSitemapExport: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.sitemaps.export.get'),
-        visibility: 'public',
-        semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
-        auth: {
-          credentials: ['user_key', 'partner_key'],
-          scopes: ['sitemaps:read'],
-          ownership: [
-            { credential: 'user_key', rule: 'authorized_site' },
-            { credential: 'partner_key', rule: 'authorized_site' },
-          ],
-        },
-        request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
-          query: sitemapExportQuery,
-          headers: requestHeaders,
-          body: null,
-        },
-        responses: { 200: sitemapExportResponse },
-        errors: partnerSiteErrors,
-        errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
-        resources: { reads: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }], changes: [] },
-        lifecycle: { introduced: '2.0.0' },
-        docs: {
-          summary: 'Get sitemap bulk export',
-          description: 'Returns a generation-pinned expiring URL for the full NDJSON sitemap projection.',
-          tags: ['Sitemaps'],
-          examples: {
-            request: { params: { siteId: 's_01' } },
-            response: {
-              data: {
-                generation: {
-                  id: 'site-01JZ',
-                  observedAt: 1753746000000,
-                  publishedAt: 1753746000100,
-                  completeness: { _tag: 'complete' },
-                  membershipHistoryAvailableFrom: 1753746000000,
-                  legacyImport: { _tag: 'none' },
-                },
-                export: { _tag: 'unavailable', reason: 'export_unavailable' },
-              },
-              meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
-            },
-          },
-        },
-      }),
       createTeam: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.teams.create'),
+        id: 'partner.teams.create',
+        method: 'POST',
+        path: '/teams',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: false, retry: 'never', readConsistency: null },
         auth: {
@@ -3880,7 +2313,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       renameTeam: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.teams.rename'),
+        id: 'partner.teams.rename',
+        method: 'PATCH',
+        path: '/teams/{teamId}',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -3889,7 +2324,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: renameTeamRequest,
@@ -3913,7 +2348,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       deleteTeam: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.teams.delete'),
+        id: 'partner.teams.delete',
+        method: 'DELETE',
+        path: '/teams/{teamId}',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -3922,7 +2359,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -3946,7 +2383,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       listTeamMembers: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.teams.members.list'),
+        id: 'partner.teams.members.list',
+        method: 'GET',
+        path: '/teams/{teamId}/members',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -3955,7 +2394,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -3976,7 +2415,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       addTeamMember: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.teams.members.add'),
+        id: 'partner.teams.members.add',
+        method: 'POST',
+        path: '/teams/{teamId}/members',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -3985,7 +2426,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: addTeamMemberRequest,
@@ -4009,7 +2450,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       updateTeamMemberRole: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.teams.members.role.update'),
+        id: 'partner.teams.members.role.update',
+        method: 'PATCH',
+        path: '/teams/{teamId}/members/{userId}',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -4018,7 +2461,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId, userId: realtimeSchemas.publicUserId }),
+          params: teamParams.extend({ userId: userIdInput }),
           query: null,
           headers: requestHeaders,
           body: updateTeamMemberRoleRequest,
@@ -4048,7 +2491,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       removeTeamMember: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.teams.members.remove'),
+        id: 'partner.teams.members.remove',
+        method: 'DELETE',
+        path: '/teams/{teamId}/members/{userId}',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -4057,7 +2502,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId, userId: realtimeSchemas.publicUserId }),
+          params: teamParams.extend({ userId: userIdInput }),
           query: null,
           headers: requestHeaders,
           body: null,
@@ -4087,7 +2532,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       updateSiteTeam: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.team.update'),
+        id: 'partner.sites.team.update',
+        method: 'PATCH',
+        path: '/sites/{siteId}/team',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -4096,7 +2543,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'authorized_site' }],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: bindSiteTeamRequest,
@@ -4108,19 +2555,23 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.registration', idFrom: 'params.siteId' }],
           changes: [{ type: 'site.registration', idFrom: 'params.siteId' }],
         },
+        // The Site then counts for the Billing owner of the new Team.
+        spends: 'sites',
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Bind a site to a team',
           description: 'Binds or unbinds (teamId: null) a partner-owned site to a partner-owned team.',
           tags: ['Teams'],
           examples: {
-            request: { params: { siteId: 's_01' }, body: { teamId: 't_01' } },
-            response: { data: { ok: true, teamId: 't_01' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } },
+            request: { params: { siteId: 's_01' }, body: { teamId: '11111111-1111-4111-8111-111111111111' } },
+            response: { data: { ok: true, teamId: '11111111-1111-4111-8111-111111111111' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } },
           },
         },
       }),
       getTeamCatalog: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.teams.catalog.get'),
+        id: 'partner.teams.catalog.get',
+        method: 'GET',
+        path: '/teams/{teamId}/catalog',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -4129,7 +2580,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -4153,7 +2604,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       bindTeamCatalog: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.teams.catalog.bind'),
+        id: 'partner.teams.catalog.bind',
+        method: 'POST',
+        path: '/teams/{teamId}/catalog',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -4162,7 +2615,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'partner_tenant' }],
         },
         request: {
-          params: z.strictObject({ teamId: partnerTeamPathId }),
+          params: teamParams,
           query: null,
           headers: requestHeaders,
           body: bindTeamCatalogRequest,
@@ -4189,7 +2642,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       getSiteIntIdCrosswalk: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.sites.crosswalk.get'),
+        id: 'partner.users.sites.crosswalk.get',
+        method: 'GET',
+        path: '/users/{userId}/sites/crosswalk',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -4201,7 +2656,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -4228,11 +2683,13 @@ export function createGscdumpV1Protocol() {
         },
       }),
       getUserIntegrationActivity: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.integration_activity.get'),
+        id: 'partner.users.integration_activity.get',
+        method: 'GET',
+        path: '/users/{userId}/integration-activity',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['partner_key'], scopes: ['users:read'], ownership: [{ credential: 'partner_key', rule: 'linked_user' }] },
-        request: { params: z.strictObject({ userId: realtimeSchemas.publicUserId }), query: null, headers: requestHeaders, body: null },
+        request: { params: userParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: userIntegrationActivityResponse },
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
@@ -4244,7 +2701,9 @@ export function createGscdumpV1Protocol() {
         } },
       }),
       deleteUser: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.delete'),
+        id: 'partner.users.delete',
+        method: 'DELETE',
+        path: '/users/{userId}',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -4253,7 +2712,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'linked_user' }],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -4280,7 +2739,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       createVerificationToken: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.verification.token.create'),
+        id: 'partner.users.verification.token.create',
+        method: 'POST',
+        path: '/users/{userId}/verification-token',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -4292,7 +2753,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: verificationTokenRequest,
@@ -4322,7 +2783,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       addAndVerifySite: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.sites.verify.create'),
+        id: 'partner.users.sites.verify.create',
+        method: 'POST',
+        path: '/users/{userId}/sites/verify',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -4334,7 +2797,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: addAndVerifySiteRequest,
@@ -4361,7 +2824,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       createUserApiKey: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.api_keys.create'),
+        id: 'partner.users.api_keys.create',
+        method: 'POST',
+        path: '/users/{userId}/api-keys',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: false, retry: 'never', readConsistency: null },
         auth: {
@@ -4370,7 +2835,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'linked_user' }],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: createUserApiKeyRequest,
@@ -4397,7 +2862,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       listUserApiKeys: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.api_keys.list'),
+        id: 'partner.users.api_keys.list',
+        method: 'GET',
+        path: '/users/{userId}/api-keys',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: {
@@ -4406,7 +2873,7 @@ export function createGscdumpV1Protocol() {
           ownership: [{ credential: 'partner_key', rule: 'linked_user' }],
         },
         request: {
-          params: z.strictObject({ userId: realtimeSchemas.publicUserId }),
+          params: userParams,
           query: null,
           headers: requestHeaders,
           body: null,
@@ -4433,7 +2900,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       revokeUserApiKey: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.users.api_keys.revoke'),
+        id: 'partner.users.api_keys.revoke',
+        method: 'DELETE',
+        path: '/users/{userId}/api-keys/{keyId}',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: {
@@ -4465,12 +2934,15 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
+      // No defineSiteRead: only a partner key may call it.
       getRegisteredHostIdentity: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.registered_host.identity.get'),
+        id: 'partner.sites.registered_host.identity.get',
+        method: 'GET',
+        path: '/sites/{siteId}/registered-host',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['partner_key'], scopes: ['sites:read'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: null },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: siteVersionIdentityResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -4482,11 +2954,13 @@ export function createGscdumpV1Protocol() {
         } },
       }),
       previewRegisteredHost: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.registered_host.preview'),
+        id: 'partner.sites.registered_host.preview',
+        method: 'POST',
+        path: '/sites/{siteId}/registered-host/preview',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['partner_key'], scopes: ['sites:read'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionPreviewRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionPreviewRequestSchema },
         responses: { 200: siteVersionPreviewResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -4498,11 +2972,13 @@ export function createGscdumpV1Protocol() {
         } },
       }),
       beginRegisteredHost: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.registered_host.begin'),
+        id: 'partner.sites.registered_host.begin',
+        method: 'POST',
+        path: '/sites/{siteId}/registered-host/begin',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: false, retry: 'never', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['sites:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionBeginRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionBeginRequestSchema },
         responses: { 200: siteVersionCandidateResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -4514,11 +2990,13 @@ export function createGscdumpV1Protocol() {
         } },
       }),
       verifyRegisteredHost: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.registered_host.verify'),
+        id: 'partner.sites.registered_host.verify',
+        method: 'POST',
+        path: '/sites/{siteId}/registered-host/verify',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['sites:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
         responses: { 200: siteVersionCandidateResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -4530,11 +3008,13 @@ export function createGscdumpV1Protocol() {
         } },
       }),
       promoteRegisteredHost: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.registered_host.promote'),
+        id: 'partner.sites.registered_host.promote',
+        method: 'POST',
+        path: '/sites/{siteId}/registered-host/promote',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['sites:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
         responses: { 200: siteVersionCandidateResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -4546,11 +3026,13 @@ export function createGscdumpV1Protocol() {
         } },
       }),
       abortRegisteredHost: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.registered_host.abort'),
+        id: 'partner.sites.registered_host.abort',
+        method: 'POST',
+        path: '/sites/{siteId}/registered-host/abort',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['sites:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
         responses: { 200: siteVersionCandidateResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -4562,11 +3044,13 @@ export function createGscdumpV1Protocol() {
         } },
       }),
       rollbackRegisteredHost: defineHttpOperation({
-        ...gscdumpV1OperationRoute('partner.sites.registered_host.rollback'),
+        id: 'partner.sites.registered_host.rollback',
+        method: 'POST',
+        path: '/sites/{siteId}/registered-host/rollback',
         visibility: 'public',
         semantics: { kind: 'mutation', sideEffects: 'state', idempotent: true, retry: 'idempotent', readConsistency: null },
         auth: { credentials: ['partner_key'], scopes: ['sites:write'], ownership: [{ credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: siteVersionCandidateRequestSchema },
         responses: { 200: siteVersionCandidateResponse },
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
@@ -4587,10 +3071,13 @@ export function createGscdumpV1Protocol() {
   })
 
   const analytics = defineHttpSurface({
-    ...gscdumpV1Surface('analytics'),
+    name: 'analytics',
+    ...GSCDUMP_V1_ROUTE_SURFACES.analytics,
     operations: {
       queryFleetSummary: defineHttpOperation({
-        ...gscdumpV1OperationRoute('analytics.fleet.summary.query'),
+        id: 'analytics.fleet.summary.query',
+        method: 'POST',
+        path: '/fleet/summary',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['user_key'], scopes: ['analytics:execute'], ownership: [{ credential: 'user_key', rule: 'self' }] },
@@ -4629,11 +3116,13 @@ export function createGscdumpV1Protocol() {
         },
       }),
       runReport: defineHttpOperation({
-        ...gscdumpV1OperationRoute('analytics.reports.run'),
+        id: 'analytics.reports.run',
+        method: 'POST',
+        path: '/sites/{siteId}/reports/run',
         visibility: 'public',
         semantics: { kind: 'query', sideEffects: 'none', idempotent: true, retry: 'idempotent', readConsistency: 'primary' },
         auth: { credentials: ['user_key', 'partner_key'], scopes: ['analytics:execute'], ownership: [{ credential: 'user_key', rule: 'authorized_site' }, { credential: 'partner_key', rule: 'authorized_site' }] },
-        request: { params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }), query: null, headers: requestHeaders, body: runReportV1RequestSchema },
+        request: { params: siteParams, query: null, headers: requestHeaders, body: runReportV1RequestSchema },
         responses: { 200: runReportResponse },
         errors: analyticsRowsErrors,
         errorResponse: errorEnvelopeSchemas(analyticsRowsErrors, realtimeSchemas.publicRequestId),
@@ -4645,7 +3134,9 @@ export function createGscdumpV1Protocol() {
         } },
       }),
       queryRows: defineHttpOperation({
-        ...gscdumpV1OperationRoute('analytics.rows.query'),
+        id: 'analytics.rows.query',
+        method: 'POST',
+        path: '/sites/{siteId}/rows',
         visibility: 'public',
         semantics: {
           kind: 'query',
@@ -4663,7 +3154,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: analyticsRowsRequest,
@@ -4703,7 +3194,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       queryReport: defineHttpOperation({
-        ...gscdumpV1OperationRoute('analytics.reports.query'),
+        id: 'analytics.reports.query',
+        method: 'POST',
+        path: '/sites/{siteId}/reports',
         visibility: 'public',
         semantics: {
           kind: 'query',
@@ -4721,7 +3214,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: analyticsReportRequest,
@@ -4772,7 +3265,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       queryReportDetail: defineHttpOperation({
-        ...gscdumpV1OperationRoute('analytics.reports.detail.query'),
+        id: 'analytics.reports.detail.query',
+        method: 'POST',
+        path: '/sites/{siteId}/reports/detail',
         visibility: 'public',
         semantics: {
           kind: 'query',
@@ -4790,7 +3285,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: analyticsReportDetailRequest,
@@ -4840,7 +3335,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       queryAnalyticsSql: defineHttpOperation({
-        ...gscdumpV1OperationRoute('analytics.sql.query'),
+        id: 'analytics.sql.query',
+        method: 'POST',
+        path: '/sites/{siteId}/sql',
         visibility: 'public',
         semantics: {
           kind: 'query',
@@ -4858,7 +3355,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: null,
           headers: requestHeaders,
           body: analyticsSqlRequestV1Schema,
@@ -4915,8 +3412,11 @@ export function createGscdumpV1Protocol() {
           },
         },
       }),
+      // No defineSiteRead: it belongs to the analytics surface.
       getAnalyticsSqlSchema: defineHttpOperation({
-        ...gscdumpV1OperationRoute('analytics.sql.schema'),
+        id: 'analytics.sql.schema',
+        method: 'GET',
+        path: '/sites/{siteId}/sql/schema',
         visibility: 'public',
         semantics: {
           kind: 'query',
@@ -4934,7 +3434,7 @@ export function createGscdumpV1Protocol() {
           ],
         },
         request: {
-          params: z.strictObject({ siteId: realtimeSchemas.publicSiteId }),
+          params: siteParams,
           query: analyticsSqlSchemaQueryV1Schema,
           headers: requestHeaders,
           body: null,
@@ -4997,10 +3497,13 @@ export function createGscdumpV1Protocol() {
   })
 
   const realtime = defineHttpSurface({
-    ...gscdumpV1Surface('realtime'),
+    name: 'realtime',
+    ...GSCDUMP_V1_ROUTE_SURFACES.realtime,
     operations: {
       getStreamHead: defineHttpOperation({
-        ...gscdumpV1OperationRoute('realtime.stream.head.get'),
+        id: 'realtime.stream.head.get',
+        method: 'GET',
+        path: '/stream/head',
         visibility: 'public',
         semantics: {
           kind: 'query',
@@ -5042,7 +3545,9 @@ export function createGscdumpV1Protocol() {
         },
       }),
       createTicket: defineHttpOperation({
-        ...gscdumpV1OperationRoute('realtime.tickets.create'),
+        id: 'realtime.tickets.create',
+        method: 'POST',
+        path: '/tickets',
         visibility: 'public',
         semantics: {
           kind: 'mutation',
@@ -5123,48 +3628,48 @@ export function createGscdumpV1Protocol() {
       analyticsReportResponse,
       analyticsRowsRequest,
       analyticsRowsResponse,
-      analysisBundleQuery,
-      analysisBundleResponse,
-      analysisQuery,
-      analysisResponse,
+      analysisBundleQuery: siteReads.getSiteAnalysisBundle.request.query,
+      analysisBundleResponse: siteReads.getSiteAnalysisBundle.responses[200],
+      analysisQuery: siteReads.getSiteAnalysis.request.query,
+      analysisResponse: siteReads.getSiteAnalysis.responses[200],
       availableSitesQuery,
       availableSitesResponse,
-      chartAnnotationsResponse,
-      siteAnnotationListResponse,
+      chartAnnotationsResponse: siteReads.getChartAnnotations.responses[200],
+      siteAnnotationListResponse: siteReads.listSiteAnnotations.responses[200],
       siteAnnotationMutationResponse,
       siteAnnotationDeleteResponse,
-      indexingDiagnosticsQuery,
-      indexingDiagnosticsResponse,
-      indexingSummaryQuery,
-      indexingSummaryResponse,
-      indexingTransitionsQuery,
-      indexingTransitionsResponse,
-      indexingUrlsQuery,
-      indexingUrlsResponse,
-      watchedUrlsResponse,
+      indexingDiagnosticsQuery: siteReads.getSiteIndexingDiagnostics.request.query,
+      indexingDiagnosticsResponse: siteReads.getSiteIndexingDiagnostics.responses[200],
+      indexingSummaryQuery: siteReads.getSiteIndexing.request.query,
+      indexingSummaryResponse: siteReads.getSiteIndexing.responses[200],
+      indexingTransitionsQuery: siteReads.listSiteIndexingTransitions.request.query,
+      indexingTransitionsResponse: siteReads.listSiteIndexingTransitions.responses[200],
+      indexingUrlsQuery: siteReads.listSiteIndexingUrls.request.query,
+      indexingUrlsResponse: siteReads.listSiteIndexingUrls.responses[200],
+      watchedUrlsResponse: siteReads.listSiteWatchedUrls.responses[200],
       watchedUrlsChangeResponse,
-      bingIndexingEvidenceQuery,
-      bingIndexingEvidenceResponse,
+      bingIndexingEvidenceQuery: siteReads.listSiteBingIndexingEvidence.request.query,
+      bingIndexingEvidenceResponse: siteReads.listSiteBingIndexingEvidence.responses[200],
       bingConnectionResponse,
       indexNowConnectionResponse,
       indexNowSubmissionResponse,
-      indexNowSubmissionReceiptsResponse,
+      indexNowSubmissionReceiptsResponse: siteReads.listSiteIndexNowSubmissionReceipts.responses[200],
       indexingApiGrantResponse,
       googleSubmissionResponse,
-      googleSubmissionReceiptsResponse,
+      googleSubmissionReceiptsResponse: siteReads.listSiteGoogleSubmissionReceipts.responses[200],
       bingSitesResponse,
       bingLinkResponse,
       bingAuthorizationResponse,
       bingSitemapSubmitResponse,
-      sitemapEvidenceResponse,
-      sitemapSubmissionResponse,
+      sitemapEvidenceResponse: siteReads.inspectSiteSitemap.responses[200],
+      sitemapSubmissionResponse: siteReads.getSiteSitemapSubmission.responses[200],
       sitemapSubmitResponse,
       lifecycleResponse,
       userEntitlementsResponse,
       registerSiteRequest,
-      sitemapChangesQuery,
-      sitemapChangesResponse,
-      sitemapsResponse,
+      sitemapChangesQuery: siteReads.getSiteSitemapChanges.request.query,
+      sitemapChangesResponse: siteReads.getSiteSitemapChanges.responses[200],
+      sitemapsResponse: siteReads.getSiteSitemaps.responses[200],
       siteDeletionResponse,
       siteRegistrationResponse,
       streamHeadResponse: headResponse,

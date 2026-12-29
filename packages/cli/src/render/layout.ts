@@ -15,6 +15,30 @@ export function cleanText(value: unknown): string {
   return stripVTControlCharacters(String(value)).replace(/[\x00-\x1F\x7F-\x9F\u2028\u2029]/g, ' ')
 }
 
+/**
+ * Text of a server or a website for a line of a message. Beside control codes,
+ * it loses the invisible marks that can turn the direction of the text.
+ */
+export function cleanLine(value: unknown): string {
+  return cleanText(value).replace(/\p{Cf}/gu, '')
+}
+
+/** Text that a server sent, inside a line of the CLI: one line, in quotes, and never longer than `limit`. */
+export function quotedText(value: unknown, limit = 500): string {
+  const text = cleanLine(value).replace(/\s+/g, ' ').trim().replaceAll('"', '\'')
+  return `"${text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text}"`
+}
+
+/**
+ * JSON that is safe in a terminal. `JSON.stringify` escapes the first 32
+ * control codes. The others stay raw, and so do the invisible marks that can
+ * change the direction of text. They are escaped here. The value is the same.
+ */
+export function jsonText(value: unknown, indent?: number): string {
+  return JSON.stringify(value, null, indent)
+    .replace(/[\u007F-\u009F\p{Cf}\p{Zl}\p{Zp}]/gu, mark => Array.from({ length: mark.length }, (_, index) => `\\u${mark.charCodeAt(index).toString(16).padStart(4, '0')}`).join(''))
+}
+
 export function contentWidth(options: OutputOptions): number {
   return Math.max(1, (Number.isFinite(options.columns) ? Math.floor(options.columns) : 80) - 2)
 }

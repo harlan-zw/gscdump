@@ -24,25 +24,25 @@ export const annotationUrlV1Schema = z.url({ error: 'Use a valid http or https U
 export const annotationIdV1Schema = z.string().min(1).max(128).regex(/^[\w-]+$/, 'Invalid annotation ID.')
 
 export const chartAnnotationsQueryV1Schema = z.strictObject({
-  startDate: annotationDateV1Schema.optional(),
-  endDate: annotationDateV1Schema.optional(),
+  startDate: annotationDateV1Schema.optional().describe('First day to include, YYYY-MM-DD. Omit for no lower date bound.'),
+  endDate: annotationDateV1Schema.optional().describe('Last day to include, YYYY-MM-DD. Omit for no upper date bound.'),
 }).refine(
   value => !value.startDate || !value.endDate || value.startDate <= value.endDate,
   { message: 'startDate must be on or before endDate.', path: ['endDate'] },
 )
 
 export const createSiteAnnotationV1Schema = z.strictObject({
-  date: annotationDateV1Schema,
-  title: z.string().trim().min(1, 'Title is required.').max(120, 'Title must be 120 characters or fewer.'),
-  note: z.string().trim().max(1000, 'Note must be 1000 characters or fewer.').optional(),
-  url: annotationUrlV1Schema.optional(),
+  date: annotationDateV1Schema.describe('Calendar day of the marker, YYYY-MM-DD.'),
+  title: z.string().trim().min(1, 'Title is required.').max(120, 'Title must be 120 characters or fewer.').describe('Short marker label (1 to 120 characters).'),
+  note: z.string().trim().max(1000, 'Note must be 1000 characters or fewer.').optional().describe('Optional popover note (up to 1000 characters).'),
+  url: annotationUrlV1Schema.optional().describe('Optional http or https link.'),
 })
 
 export const updateSiteAnnotationV1Schema = z.strictObject({
-  date: annotationDateV1Schema.optional(),
-  title: z.string().trim().min(1, 'Title is required.').max(120, 'Title must be 120 characters or fewer.').optional(),
-  note: z.string().trim().max(1000, 'Note must be 1000 characters or fewer.').nullish(),
-  url: annotationUrlV1Schema.nullish(),
+  date: annotationDateV1Schema.optional().describe('New calendar day of the marker, YYYY-MM-DD.'),
+  title: z.string().trim().min(1, 'Title is required.').max(120, 'Title must be 120 characters or fewer.').optional().describe('New marker label (1 to 120 characters).'),
+  note: z.string().trim().max(1000, 'Note must be 1000 characters or fewer.').nullish().describe('New popover note (up to 1000 characters). Pass null to clear it.'),
+  url: annotationUrlV1Schema.nullish().describe('New http or https link. Pass null to clear it.'),
 }).refine(
   body => Object.values(body).some(value => value !== undefined),
   { message: 'Provide at least one field to update.' },

@@ -159,7 +159,7 @@ export function createRealtimeV1Schemas() {
   })
 
   const ticketRequest = z.strictObject({
-    origin: origin.optional(),
+    origin: origin.optional().describe('Origin of the browser that opens the socket, such as https://app.example.com. A partner must have registered it. Omit it outside a browser.'),
   })
   const ticketClaims = z.strictObject({
     v: z.literal(GSCDUMP_REALTIME_PROTOCOL_VERSION),

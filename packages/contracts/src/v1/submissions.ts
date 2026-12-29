@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { coverageStateTagSchema } from '../indexing-coverage'
 import { indexNowSubmissionTriggerV1Schema } from './indexnow'
+import { OFFSET } from './input-words'
 
 /**
  * Submissions across delivery channels: IndexNow and the Google Indexing API.
@@ -12,28 +13,26 @@ export const submissionChannelV1Schema = z.enum(SUBMISSION_CHANNELS)
 
 /** The longest window, in days, a summary or outcome read covers. */
 export const SUBMISSION_WINDOW_MAX_DAYS = 90
-const windowDays = z.coerce.number().int().min(1).max(SUBMISSION_WINDOW_MAX_DAYS).default(30)
+const windowDays = z.coerce.number().int().min(1).max(SUBMISSION_WINDOW_MAX_DAYS).default(30).describe(`Window length in days, back from now (1 to ${SUBMISSION_WINDOW_MAX_DAYS}, default 30).`)
 
 export const INDEXNOW_RECEIPT_STATES = ['queued', 'accepted', 'pending', 'rejected', 'retrying', 'failed'] as const
 export const GOOGLE_RECEIPT_STATES = ['accepted', 'rejected', 'failed'] as const
 
 const receiptListPage = {
-  limit: z.coerce.number().int().min(1).max(100).default(25),
-  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(25).describe('Maximum rows to return (1 to 100, default 25).'),
+  offset: z.coerce.number().int().min(0).default(0).describe(OFFSET),
 }
 const receiptListFilters = {
-  // Receipts created at or after this instant.
-  since: z.iso.datetime().optional(),
-  // Receipts that carry this exact URL.
-  url: z.url().optional(),
+  since: z.iso.datetime().optional().describe('Only receipts created at or after this ISO 8601 time in UTC, such as 2026-11-01T00:00:00Z.'),
+  url: z.url().optional().describe('Only receipts that contain this exact URL.'),
 }
 
 /** Query for `listSiteIndexNowSubmissionReceipts`. Every filter is optional and they combine with AND. */
 export const indexNowReceiptListQueryV1Schema = z.strictObject({
   ...receiptListPage,
   ...receiptListFilters,
-  state: z.enum(INDEXNOW_RECEIPT_STATES).optional(),
-  trigger: indexNowSubmissionTriggerV1Schema.optional(),
+  state: z.enum(INDEXNOW_RECEIPT_STATES).optional().describe('Only receipts in this delivery state. pending means that IndexNow has the URLs and still checks the key.'),
+  trigger: indexNowSubmissionTriggerV1Schema.optional().describe('Only sends by a call (manual), or only sends by Automatic sending (automatic).'),
 })
 
 /**
@@ -43,7 +42,7 @@ export const indexNowReceiptListQueryV1Schema = z.strictObject({
 export const googleReceiptListQueryV1Schema = z.strictObject({
   ...receiptListPage,
   ...receiptListFilters,
-  state: z.enum(GOOGLE_RECEIPT_STATES).optional(),
+  state: z.enum(GOOGLE_RECEIPT_STATES).optional().describe('Only receipts in this delivery state. accepted means that Google got the URL, not that it indexed it.'),
 })
 
 export const submissionSummaryQueryV1Schema = z.strictObject({ days: windowDays })
@@ -83,9 +82,9 @@ export const SUBMISSION_OUTCOME_PAGE_MAX = 50
 export const SUBMISSION_OUTCOME_STATES = ['accepted', 'pending'] as const
 export const submissionOutcomesQueryV1Schema = z.strictObject({
   days: windowDays,
-  channel: submissionChannelV1Schema.optional(),
-  limit: z.coerce.number().int().min(1).max(SUBMISSION_OUTCOME_PAGE_MAX).default(25),
-  offset: z.coerce.number().int().min(0).default(0),
+  channel: submissionChannelV1Schema.optional().describe('Only sends to indexnow, or only sends to google. Omit to include both channels.'),
+  limit: z.coerce.number().int().min(1).max(SUBMISSION_OUTCOME_PAGE_MAX).default(25).describe(`Maximum rows to return (1 to ${SUBMISSION_OUTCOME_PAGE_MAX}, default 25).`),
+  offset: z.coerce.number().int().min(0).default(0).describe(OFFSET),
 })
 
 const inspectionShape = {

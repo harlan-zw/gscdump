@@ -2,38 +2,17 @@ import type { AgentRequestContext } from '@gscdump/contracts'
 import type {
   GscdumpV1Operation as ContractGscdumpV1Operation,
   GscdumpV1OperationId as ContractGscdumpV1OperationId,
-  createGscdumpV1Protocol,
   GscdumpV1ErrorEnvelope,
+  GscdumpV1Protocol,
   HttpV1OperationDefinition,
   HttpV1Registry,
 } from '@gscdump/contracts/v1/http'
 import type { z, ZodTypeAny } from 'zod'
+import { GSCDUMP_V1_SDK_METHODS } from '@gscdump/contracts/v1/paths'
 import { canonicalJson } from '../canonical-json'
 
 type MaybePromise<T> = T | Promise<T>
 type ValueOf<T> = T[keyof T]
-
-type GscdumpV1ProtocolShape = ReturnType<typeof createGscdumpV1Protocol>
-type GscdumpV1RegistryOperations
-  = GscdumpV1ProtocolShape['surfaces']['partner']['operations']
-    & GscdumpV1ProtocolShape['surfaces']['analytics']['operations']
-    & GscdumpV1ProtocolShape['surfaces']['realtime']['operations']
-type GscdumpV1RegistryMethodName = keyof GscdumpV1RegistryOperations & string
-interface GscdumpV1ClientMethodAliases {
-  queryRows: 'queryAnalyticsRows'
-  queryReport: 'queryAnalyticsReport'
-  queryReportDetail: 'queryAnalyticsReportDetail'
-  getStreamHead: 'getRealtimeStreamHead'
-  createTicket: 'createRealtimeTicket'
-}
-type GscdumpV1ClientMethodFor<TMethod extends GscdumpV1RegistryMethodName>
-  = TMethod extends keyof GscdumpV1ClientMethodAliases
-    ? GscdumpV1ClientMethodAliases[TMethod]
-    : TMethod
-type GscdumpV1NamedOperations = {
-  [TMethod in GscdumpV1RegistryMethodName as GscdumpV1ClientMethodFor<TMethod>]: GscdumpV1RegistryOperations[TMethod]
-}
-type GscdumpV1ClientMethodName = keyof GscdumpV1NamedOperations & string
 
 export type GscdumpV1Operation = ContractGscdumpV1Operation
 export type GscdumpV1OperationId = ContractGscdumpV1OperationId
@@ -143,10 +122,7 @@ export function isGscdumpV1Error(error: unknown): error is GscdumpV1Error {
   return error instanceof GscdumpV1Error
 }
 
-type MethodId<TMethod extends GscdumpV1ClientMethodName>
-  = GscdumpV1NamedOperations[TMethod] extends { id: infer TId extends GscdumpV1OperationId }
-    ? TId
-    : never
+type GscdumpV1ClientMethods = typeof GSCDUMP_V1_SDK_METHODS
 
 type GscdumpV1OperationMethod<TId extends GscdumpV1OperationId>
   = Record<never, never> extends GscdumpV1OperationInput<TId>
@@ -169,7 +145,7 @@ export type GscdumpV1Client = {
     options?: GscdumpV1ExecuteOptions,
   ) => Promise<GscdumpV1OperationResponse<TId>>
 } & {
-  [TMethod in GscdumpV1ClientMethodName]: GscdumpV1OperationMethod<MethodId<TMethod>>
+  [TMethod in keyof GscdumpV1ClientMethods]: GscdumpV1OperationMethod<GscdumpV1ClientMethods[TMethod]>
 }
 
 interface ResolvedRetryOptions {
@@ -520,8 +496,8 @@ function requestIdFrom(response: Response): string | undefined {
 
 interface GscdumpV1Runtime {
   isUnknownOperationError: (error: unknown) => boolean
-  registry: HttpV1Registry<GscdumpV1ProtocolShape>
-  protocol: GscdumpV1ProtocolShape
+  registry: HttpV1Registry<GscdumpV1Protocol>
+  protocol: GscdumpV1Protocol
   parseRequestContext: (input: unknown) => AgentRequestContext
   requestContextHeaders: Record<keyof AgentRequestContext, string>
   compileBingTotalsFacets: (raw?: string) => unknown
@@ -791,125 +767,10 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
     }
   }
 
-  const client: GscdumpV1Client = {
-    getRegisteredHostIdentity: (input, executeOptions) => execute('partner.sites.registered_host.identity.get' satisfies MethodId<'getRegisteredHostIdentity'>, input, executeOptions),
-    previewRegisteredHost: (input, executeOptions) => execute('partner.sites.registered_host.preview' satisfies MethodId<'previewRegisteredHost'>, input, executeOptions),
-    beginRegisteredHost: (input, executeOptions) => execute('partner.sites.registered_host.begin' satisfies MethodId<'beginRegisteredHost'>, input, executeOptions),
-    verifyRegisteredHost: (input, executeOptions) => execute('partner.sites.registered_host.verify' satisfies MethodId<'verifyRegisteredHost'>, input, executeOptions),
-    promoteRegisteredHost: (input, executeOptions) => execute('partner.sites.registered_host.promote' satisfies MethodId<'promoteRegisteredHost'>, input, executeOptions),
-    abortRegisteredHost: (input, executeOptions) => execute('partner.sites.registered_host.abort' satisfies MethodId<'abortRegisteredHost'>, input, executeOptions),
-    rollbackRegisteredHost: (input, executeOptions) => execute('partner.sites.registered_host.rollback' satisfies MethodId<'rollbackRegisteredHost'>, input, executeOptions),
-    execute,
-    getUserLifecycle: (input, executeOptions) => execute('partner.users.lifecycle.get' satisfies MethodId<'getUserLifecycle'>, input, executeOptions),
-    getUserEntitlements: (input, executeOptions) => execute('partner.users.entitlements.get' satisfies MethodId<'getUserEntitlements'>, input, executeOptions),
-    listAvailableSites: (input, executeOptions) => execute('partner.users.sites.available.list' satisfies MethodId<'listAvailableSites'>, input, executeOptions),
-    createSite: (input, executeOptions) => execute('partner.users.sites.create' satisfies MethodId<'createSite'>, input, executeOptions),
-    createUser: (input, executeOptions) => execute('partner.users.create' satisfies MethodId<'createUser'>, input, executeOptions),
-    updateUserTokens: (input, executeOptions) => execute('partner.users.tokens.update' satisfies MethodId<'updateUserTokens'>, input, executeOptions),
-    listUserBingSites: (input, executeOptions) => execute('partner.users.indexing.bing.sites.list' satisfies MethodId<'listUserBingSites'>, input, executeOptions),
-    listUserIndexNowSites: (input, executeOptions) => execute('partner.users.indexing.indexnow.sites.list' satisfies MethodId<'listUserIndexNowSites'>, input, executeOptions),
-    getSiteIndexing: (input, executeOptions) => execute('partner.sites.indexing.get' satisfies MethodId<'getSiteIndexing'>, input, executeOptions),
-    getSiteAnalyticsCoverage: (input, executeOptions) => execute('partner.sites.analytics.coverage.get' satisfies MethodId<'getSiteAnalyticsCoverage'>, input, executeOptions),
-    getChartAnnotations: (input, executeOptions) => execute('partner.sites.chart_annotations.list' satisfies MethodId<'getChartAnnotations'>, input, executeOptions),
-    listSiteAnnotations: (input, executeOptions) => execute('partner.sites.annotations.list' satisfies MethodId<'listSiteAnnotations'>, input, executeOptions),
-    createSiteAnnotation: (input, executeOptions) => execute('partner.sites.annotations.create' satisfies MethodId<'createSiteAnnotation'>, input, executeOptions),
-    updateSiteAnnotation: (input, executeOptions) => execute('partner.sites.annotations.update' satisfies MethodId<'updateSiteAnnotation'>, input, executeOptions),
-    deleteSiteAnnotation: (input, executeOptions) => execute('partner.sites.annotations.delete' satisfies MethodId<'deleteSiteAnnotation'>, input, executeOptions),
-    listSiteIndexingUrls: (input, executeOptions) => execute('partner.sites.indexing.urls.list' satisfies MethodId<'listSiteIndexingUrls'>, input, executeOptions),
-    getSiteBingData: (input, executeOptions) => execute('partner.sites.bing.data.get' satisfies MethodId<'getSiteBingData'>, input, executeOptions),
-    getSiteBingDataTotals: (input, executeOptions) => execute('partner.sites.bing.data.totals.get' satisfies MethodId<'getSiteBingDataTotals'>, input, executeOptions),
-    listSiteBingIndexingEvidence: (input, executeOptions) => execute('partner.sites.indexing.bing.evidence.list' satisfies MethodId<'listSiteBingIndexingEvidence'>, input, executeOptions),
-    getSiteIndexNowConnection: (input, executeOptions) => execute('partner.sites.indexing.indexnow.connection.get' satisfies MethodId<'getSiteIndexNowConnection'>, input, executeOptions),
-    configureSiteIndexNowConnection: (input, executeOptions) => execute('partner.sites.indexing.indexnow.connection.configure' satisfies MethodId<'configureSiteIndexNowConnection'>, input, executeOptions),
-    verifySiteIndexNowConnection: (input, executeOptions) => execute('partner.sites.indexing.indexnow.connection.verify' satisfies MethodId<'verifySiteIndexNowConnection'>, input, executeOptions),
-    switchSiteIndexNowHost: (input, executeOptions) => execute('partner.sites.indexing.indexnow.connection.switch_host' satisfies MethodId<'switchSiteIndexNowHost'>, input, executeOptions),
-    submitSiteIndexNow: (input, executeOptions) => execute('partner.sites.indexing.indexnow.submissions.create' satisfies MethodId<'submitSiteIndexNow'>, input, executeOptions),
-    listSiteIndexNowSubmissionReceipts: (input, executeOptions) => execute('partner.sites.indexing.indexnow.submissions.list' satisfies MethodId<'listSiteIndexNowSubmissionReceipts'>, input, executeOptions),
-    updateSiteIndexNowAutomaticSending: (input, executeOptions) => execute('partner.sites.indexing.indexnow.automatic_sending.update' satisfies MethodId<'updateSiteIndexNowAutomaticSending'>, input, executeOptions),
-    getSiteSubmissionSummary: (input, executeOptions) => execute('partner.sites.indexing.submissions.summary.get' satisfies MethodId<'getSiteSubmissionSummary'>, input, executeOptions),
-    listSiteSubmissionOutcomes: (input, executeOptions) => execute('partner.sites.indexing.submissions.outcomes.list' satisfies MethodId<'listSiteSubmissionOutcomes'>, input, executeOptions),
-    getSiteIndexingApiGrant: (input, executeOptions) => execute('partner.sites.indexing.google.grant.get' satisfies MethodId<'getSiteIndexingApiGrant'>, input, executeOptions),
-    getUserIndexingApiGrant: (input, executeOptions) => execute('partner.users.indexing.google.grant.get' satisfies MethodId<'getUserIndexingApiGrant'>, input, executeOptions),
-    updateUserIndexingApiGrant: (input, executeOptions) => execute('partner.users.indexing.google.grant.update' satisfies MethodId<'updateUserIndexingApiGrant'>, input, executeOptions),
-    revokeUserIndexingApiGrant: (input, executeOptions) => execute('partner.users.indexing.google.grant.revoke' satisfies MethodId<'revokeUserIndexingApiGrant'>, input, executeOptions),
-    createSiteGoogleSubmission: (input, executeOptions) => execute('partner.sites.indexing.google.submissions.create' satisfies MethodId<'createSiteGoogleSubmission'>, input, executeOptions),
-    listSiteGoogleSubmissionReceipts: (input, executeOptions) => execute('partner.sites.indexing.google.submissions.list' satisfies MethodId<'listSiteGoogleSubmissionReceipts'>, input, executeOptions),
-    getSiteBingConnection: (input, executeOptions) => execute('partner.sites.indexing.bing.connection.get' satisfies MethodId<'getSiteBingConnection'>, input, executeOptions),
-    verifySiteBingConnection: (input, executeOptions) => execute('partner.sites.indexing.bing.connection.verify' satisfies MethodId<'verifySiteBingConnection'>, input, executeOptions),
-    linkSiteBing: (input, executeOptions) => execute('partner.sites.indexing.bing.link.create' satisfies MethodId<'linkSiteBing'>, input, executeOptions),
-    createSiteBingAuthorization: (input, executeOptions) => execute('partner.sites.indexing.bing.authorization.create' satisfies MethodId<'createSiteBingAuthorization'>, input, executeOptions),
-    confirmSiteBingAuthorization: (input, executeOptions) => execute('partner.sites.indexing.bing.authorization.confirm' satisfies MethodId<'confirmSiteBingAuthorization'>, input, executeOptions),
-    submitSiteBingSitemap: (input, executeOptions) => execute('partner.sites.indexing.bing.sitemaps.submit' satisfies MethodId<'submitSiteBingSitemap'>, input, executeOptions),
-    listSiteIndexingTransitions: (input, executeOptions) => execute('partner.sites.indexing.transitions.list' satisfies MethodId<'listSiteIndexingTransitions'>, input, executeOptions),
-    getSiteIndexingDiagnostics: (input, executeOptions) => execute('partner.sites.indexing.diagnostics.get' satisfies MethodId<'getSiteIndexingDiagnostics'>, input, executeOptions),
-    getSiteSitemaps: (input, executeOptions) => execute('partner.sites.sitemaps.get' satisfies MethodId<'getSiteSitemaps'>, input, executeOptions),
-    getSiteSitemapChanges: (input, executeOptions) => execute('partner.sites.sitemaps.changes.get' satisfies MethodId<'getSiteSitemapChanges'>, input, executeOptions),
-    inspectSiteSitemap: (input, executeOptions) => execute('partner.sites.sitemaps.inspect' satisfies MethodId<'inspectSiteSitemap'>, input, executeOptions),
-    getSiteSitemapSubmission: (input, executeOptions) => execute('partner.sites.sitemaps.submission.get' satisfies MethodId<'getSiteSitemapSubmission'>, input, executeOptions),
-    submitSiteSitemap: (input, executeOptions) => execute('partner.sites.sitemaps.submission.create' satisfies MethodId<'submitSiteSitemap'>, input, executeOptions),
-    listSitemapUrls: (input, executeOptions) => execute('partner.sites.sitemaps.urls.get' satisfies MethodId<'listSitemapUrls'>, input, executeOptions),
-    getSiteRecordExport: (input, executeOptions) => execute('partner.sites.record_export.get' satisfies MethodId<'getSiteRecordExport'>, input, executeOptions),
-    downloadSiteRecordExportFile: (input, executeOptions) => execute('partner.sites.record_export.file.get' satisfies MethodId<'downloadSiteRecordExportFile'>, input, executeOptions),
-    getSitemapExport: (input, executeOptions) => execute('partner.sites.sitemaps.export.get' satisfies MethodId<'getSitemapExport'>, input, executeOptions),
-    getSiteAnalysis: (input, executeOptions) => execute('partner.sites.analysis.get' satisfies MethodId<'getSiteAnalysis'>, input, executeOptions),
-    getSiteAnalysisBundle: (input, executeOptions) => execute('partner.sites.analysis.bundle.get' satisfies MethodId<'getSiteAnalysisBundle'>, input, executeOptions),
-    deleteSite: (input, executeOptions) => execute('partner.sites.delete' satisfies MethodId<'deleteSite'>, input, executeOptions),
-    getCanonicalMismatches: (input, executeOptions) => execute('partner.sites.canonical.mismatches.get' satisfies MethodId<'getCanonicalMismatches'>, input, executeOptions),
-    inspectSiteUrls: (input, executeOptions) => execute('partner.sites.indexing.inspect.create' satisfies MethodId<'inspectSiteUrls'>, input, executeOptions),
-    listSiteWatchedUrls: (input, executeOptions) => execute('partner.sites.indexing.watched.list' satisfies MethodId<'listSiteWatchedUrls'>, input, executeOptions),
-    addSiteWatchedUrls: (input, executeOptions) => execute('partner.sites.indexing.watched.add' satisfies MethodId<'addSiteWatchedUrls'>, input, executeOptions),
-    removeSiteWatchedUrls: (input, executeOptions) => execute('partner.sites.indexing.watched.remove' satisfies MethodId<'removeSiteWatchedUrls'>, input, executeOptions),
-    recoverSitePermission: (input, executeOptions) => execute('partner.sites.permission.recover' satisfies MethodId<'recoverSitePermission'>, input, executeOptions),
-    queryKeywordSparklines: (input, executeOptions) => execute('partner.sites.keyword.sparklines.query' satisfies MethodId<'queryKeywordSparklines'>, input, executeOptions),
-    getQueryTrend: (input, executeOptions) => execute('partner.sites.query.trend.get' satisfies MethodId<'getQueryTrend'>, input, executeOptions),
-    getSiteGenerativeAiReport: (input, executeOptions) => execute('partner.sites.generative_ai.get' satisfies MethodId<'getSiteGenerativeAiReport'>, input, executeOptions),
-    getSiteGenerativeAiCoverage: (input, executeOptions) => execute('partner.sites.generative_ai.coverage.get' satisfies MethodId<'getSiteGenerativeAiCoverage'>, input, executeOptions),
-    listSitePlatformProperties: (input, executeOptions) => execute('partner.sites.platform_properties.list' satisfies MethodId<'listSitePlatformProperties'>, input, executeOptions),
-    listAvailableSitePlatformProperties: (input, executeOptions) => execute('partner.sites.platform_properties.available.list' satisfies MethodId<'listAvailableSitePlatformProperties'>, input, executeOptions),
-    attachSitePlatformProperty: (input, executeOptions) => execute('partner.sites.platform_properties.attach' satisfies MethodId<'attachSitePlatformProperty'>, input, executeOptions),
-    updateSitePlatformProperty: (input, executeOptions) => execute('partner.sites.platform_properties.update' satisfies MethodId<'updateSitePlatformProperty'>, input, executeOptions),
-    detachSitePlatformProperty: (input, executeOptions) => execute('partner.sites.platform_properties.detach' satisfies MethodId<'detachSitePlatformProperty'>, input, executeOptions),
-    getSitePlatformPropertyCoverage: (input, executeOptions) => execute('partner.sites.platform_properties.coverage.get' satisfies MethodId<'getSitePlatformPropertyCoverage'>, input, executeOptions),
-    getSitePlatformPropertyPerformance: (input, executeOptions) => execute('partner.sites.platform_properties.performance.get' satisfies MethodId<'getSitePlatformPropertyPerformance'>, input, executeOptions),
-    querySitePlatformPropertySql: (input, executeOptions) => execute('partner.sites.platform_properties.sql.query' satisfies MethodId<'querySitePlatformPropertySql'>, input, executeOptions),
-    getPageTrend: (input, executeOptions) => execute('partner.sites.page.trend.get' satisfies MethodId<'getPageTrend'>, input, executeOptions),
-    getContentVelocity: (input, executeOptions) => execute('partner.sites.content.velocity.get' satisfies MethodId<'getContentVelocity'>, input, executeOptions),
-    getCtrCurve: (input, executeOptions) => execute('partner.sites.ctr.curve.get' satisfies MethodId<'getCtrCurve'>, input, executeOptions),
-    getDarkTraffic: (input, executeOptions) => execute('partner.sites.dark.traffic.get' satisfies MethodId<'getDarkTraffic'>, input, executeOptions),
-    getDeviceGap: (input, executeOptions) => execute('partner.sites.device.gap.get' satisfies MethodId<'getDeviceGap'>, input, executeOptions),
-    getKeywordBreadth: (input, executeOptions) => execute('partner.sites.keyword.breadth.get' satisfies MethodId<'getKeywordBreadth'>, input, executeOptions),
-    getPositionDistribution: (input, executeOptions) => execute('partner.sites.position.distribution.get' satisfies MethodId<'getPositionDistribution'>, input, executeOptions),
-    getTopAssociation: (input, executeOptions) => execute('partner.sites.top.association.get' satisfies MethodId<'getTopAssociation'>, input, executeOptions),
-    getIndexPercent: (input, executeOptions) => execute('partner.sites.index.percent.get' satisfies MethodId<'getIndexPercent'>, input, executeOptions),
-    createSitemapAction: (input, executeOptions) => execute('partner.sites.sitemaps.action.create' satisfies MethodId<'createSitemapAction'>, input, executeOptions),
-    querySitemapMembership: (input, executeOptions) => execute('partner.sites.sitemaps.membership.query' satisfies MethodId<'querySitemapMembership'>, input, executeOptions),
-    createTeam: (input, executeOptions) => execute('partner.teams.create' satisfies MethodId<'createTeam'>, input, executeOptions),
-    renameTeam: (input, executeOptions) => execute('partner.teams.rename' satisfies MethodId<'renameTeam'>, input, executeOptions),
-    deleteTeam: (input, executeOptions) => execute('partner.teams.delete' satisfies MethodId<'deleteTeam'>, input, executeOptions),
-    listTeamMembers: (input, executeOptions) => execute('partner.teams.members.list' satisfies MethodId<'listTeamMembers'>, input, executeOptions),
-    addTeamMember: (input, executeOptions) => execute('partner.teams.members.add' satisfies MethodId<'addTeamMember'>, input, executeOptions),
-    updateTeamMemberRole: (input, executeOptions) => execute('partner.teams.members.role.update' satisfies MethodId<'updateTeamMemberRole'>, input, executeOptions),
-    removeTeamMember: (input, executeOptions) => execute('partner.teams.members.remove' satisfies MethodId<'removeTeamMember'>, input, executeOptions),
-    updateSiteTeam: (input, executeOptions) => execute('partner.sites.team.update' satisfies MethodId<'updateSiteTeam'>, input, executeOptions),
-    getTeamCatalog: (input, executeOptions) => execute('partner.teams.catalog.get' satisfies MethodId<'getTeamCatalog'>, input, executeOptions),
-    bindTeamCatalog: (input, executeOptions) => execute('partner.teams.catalog.bind' satisfies MethodId<'bindTeamCatalog'>, input, executeOptions),
-    getSiteIntIdCrosswalk: (input, executeOptions) => execute('partner.users.sites.crosswalk.get' satisfies MethodId<'getSiteIntIdCrosswalk'>, input, executeOptions),
-    getUserIntegrationActivity: (input, executeOptions) => execute('partner.users.integration_activity.get' satisfies MethodId<'getUserIntegrationActivity'>, input, executeOptions),
-    deleteUser: (input, executeOptions) => execute('partner.users.delete' satisfies MethodId<'deleteUser'>, input, executeOptions),
-    createVerificationToken: (input, executeOptions) => execute('partner.users.verification.token.create' satisfies MethodId<'createVerificationToken'>, input, executeOptions),
-    addAndVerifySite: (input, executeOptions) => execute('partner.users.sites.verify.create' satisfies MethodId<'addAndVerifySite'>, input, executeOptions),
-    createUserApiKey: (input, executeOptions) => execute('partner.users.api_keys.create' satisfies MethodId<'createUserApiKey'>, input, executeOptions),
-    listUserApiKeys: (input, executeOptions) => execute('partner.users.api_keys.list' satisfies MethodId<'listUserApiKeys'>, input, executeOptions),
-    revokeUserApiKey: (input, executeOptions) => execute('partner.users.api_keys.revoke' satisfies MethodId<'revokeUserApiKey'>, input, executeOptions),
-    queryAnalyticsRows: (input, executeOptions) => execute('analytics.rows.query' satisfies MethodId<'queryAnalyticsRows'>, input, executeOptions),
-    queryFleetSummary: (input, executeOptions) => execute('analytics.fleet.summary.query' satisfies MethodId<'queryFleetSummary'>, input, executeOptions),
-    runReport: (input, executeOptions) => execute('analytics.reports.run' satisfies MethodId<'runReport'>, input, executeOptions),
-    queryAnalyticsReport: (input, executeOptions) => execute('analytics.reports.query' satisfies MethodId<'queryAnalyticsReport'>, input, executeOptions),
-    queryAnalyticsReportDetail: (input, executeOptions) => execute('analytics.reports.detail.query' satisfies MethodId<'queryAnalyticsReportDetail'>, input, executeOptions),
-    queryAnalyticsSql: (input, executeOptions) => execute('analytics.sql.query' satisfies MethodId<'queryAnalyticsSql'>, input, executeOptions),
-    getAnalyticsSqlSchema: (input, executeOptions) => execute('analytics.sql.schema' satisfies MethodId<'getAnalyticsSqlSchema'>, input, executeOptions),
-    getRealtimeStreamHead: (input = {}, executeOptions) => execute('realtime.stream.head.get' satisfies MethodId<'getRealtimeStreamHead'>, input, executeOptions),
-    createRealtimeTicket: (input, executeOptions) => execute('realtime.tickets.create' satisfies MethodId<'createRealtimeTicket'>, input, executeOptions),
-  }
-  return client
+  // The type of the client says what each method takes. Here the ID is only a
+  // name, because the union of all inputs is too large for the compiler.
+  const run: (operation: string, input: unknown, executeOptions?: GscdumpV1ExecuteOptions) => Promise<unknown> = execute as never
+  const methods = Object.entries(GSCDUMP_V1_SDK_METHODS)
+    .map(([name, id]) => [name, (input: unknown = {}, executeOptions?: GscdumpV1ExecuteOptions) => run(id, input, executeOptions)])
+  return { ...Object.fromEntries(methods), execute } as GscdumpV1Client
 }

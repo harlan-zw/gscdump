@@ -1,6 +1,7 @@
 import type {
   AnalyticsRowsV1Request,
   AnalyticsRowsV1Response,
+  HttpV1OperationDefinition,
   RealtimeV1Cursor,
 } from '@gscdump/contracts/v1'
 import { readFile } from 'node:fs/promises'
@@ -856,6 +857,31 @@ describe('@gscdump/contracts/v1 generated documents', () => {
       const committed = await readFile(new URL(`../generated/${filename}`, import.meta.url), 'utf8')
       expect(committed).toBe(serialized)
     }
+  })
+
+  it('says what a call can use up, now or later', () => {
+    const spends = listHttpOperations(createGscdumpV1Protocol())
+      .map(({ operation }): HttpV1OperationDefinition => operation)
+      .filter(operation => operation.spends)
+      .map(({ id, spends }) => [id, spends])
+    expect(Object.fromEntries(spends)).toEqual({
+      'partner.sites.indexing.google.submissions.create': 'google-submissions',
+      'partner.sites.indexing.indexnow.automatic_sending.update': 'indexnow-urls',
+      'partner.sites.indexing.indexnow.connection.switch_host': 'indexnow-urls',
+      'partner.sites.indexing.indexnow.connection.verify': 'indexnow-urls',
+      'partner.sites.indexing.indexnow.submissions.create': 'indexnow-urls',
+      'partner.sites.indexing.inspect.create': 'url-inspections',
+      'partner.sites.indexing.watched.add': 'url-inspections',
+      'partner.sites.team.update': 'sites',
+      'partner.users.sites.create': 'sites',
+    })
+
+    const documented = Object.values(createGscdumpV1Documents())
+      .flatMap(document => Object.values(document.paths as Record<string, Record<string, Record<string, unknown>>> ?? {}))
+      .flatMap(path => Object.values(path))
+      .filter(operation => 'x-gscdump-spends' in operation)
+      .map(operation => [operation.operationId, operation['x-gscdump-spends']])
+    expect(Object.fromEntries(documented)).toEqual(Object.fromEntries(spends))
   })
 
   it('allows omitted Bing pagination while documenting numeric bounds and defaults', () => {

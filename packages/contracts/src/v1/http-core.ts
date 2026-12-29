@@ -63,11 +63,15 @@ export const HTTP_V1_ERROR_CODES = [
   'contract_violation',
 ] as const
 
+/** What a call can use up. Each one has an allowance, or a price, or both. */
+export const HTTP_V1_SPENDS = ['sites', 'url-inspections', 'indexnow-urls', 'google-submissions'] as const
+
 export type HttpV1SurfaceName = HttpV1RouteSurfaceName
 export type HttpV1Method = HttpV1RouteMethod
 export type HttpV1Credential = typeof HTTP_V1_CREDENTIALS[number]
 export type HttpV1Scope = typeof HTTP_V1_SCOPES[number]
 export type HttpV1ErrorCode = typeof HTTP_V1_ERROR_CODES[number]
+export type HttpV1Spend = typeof HTTP_V1_SPENDS[number]
 export type HttpV1Visibility = 'internal' | 'public'
 export type HttpV1OwnershipRule = 'self' | 'linked_user' | 'authorized_site' | 'partner_tenant' | 'principal_stream'
 export type HttpV1ResourceType
@@ -133,6 +137,11 @@ export interface HttpV1OperationDefinition {
     reads: readonly HttpV1ResourceReference[]
     changes: readonly HttpV1ResourceReference[]
   }
+  /**
+   * What a call can use up, now or later. A call that starts something with a
+   * cost says so too, such as a watched URL that Google is asked about again.
+   */
+  spends?: HttpV1Spend
   lifecycle: {
     introduced: `${number}.${number}.${number}`
     deprecated?: `${number}.${number}.${number}`

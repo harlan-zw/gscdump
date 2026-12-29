@@ -23,9 +23,9 @@ const pageUrl = z.url({ protocol: /^https?$/ })
  * lacks `https://www.googleapis.com/auth/indexing`.
  */
 export const indexingApiGrantUpdateV1Schema = z.strictObject({
-  refreshToken: z.string().min(1),
-  scope: z.string().min(1),
-  googleEmail: z.email().nullable(),
+  refreshToken: z.string().min(1).describe('Google refresh token from the consent of the Indexing API client of the partner.'),
+  scope: z.string().min(1).describe('Scopes that Google granted, separated by spaces. Must include https://www.googleapis.com/auth/indexing.'),
+  googleEmail: z.email().nullable().describe('Google account that gave the grant, or null when you do not know it. Stored and shown, but not checked.'),
 })
 
 /**
@@ -77,8 +77,8 @@ export type SiteIndexingApiGrantV1 = z.infer<typeof siteIndexingApiGrantV1Schema
 
 /** `partner.sites.indexing.google.submissions.create`. One URL per request. */
 export const googleSubmitV1Schema = z.strictObject({
-  url: pageUrl,
-  idempotencyKey: z.string().min(1).max(128),
+  url: pageUrl.describe(`One Page URL on the Site host. A Site can send ${GOOGLE_SUBMISSION_SITE_DAILY_LIMIT} in a Pacific day, and an accepted URL again only after ${GOOGLE_SUBMISSION_URL_COOLDOWN_DAYS} days.`),
+  idempotencyKey: z.string().min(1).max(128).describe('Unique key for this URL (1 to 128 characters, such as a UUID). Reuse only with the same URL to check or retry the same send.'),
 })
 
 /**
