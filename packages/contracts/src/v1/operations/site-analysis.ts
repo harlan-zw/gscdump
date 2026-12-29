@@ -5,7 +5,7 @@ import { analysisBaseQueryShape } from '../operation-parts'
 
 const analysisQuery = z.strictObject({
   ...analysisBaseQueryShape,
-  preset: gscdumpAnalysisPresetSchema,
+  preset: gscdumpAnalysisPresetSchema.describe('Analysis to run. The brand presets need brandTerms. The movers presets and decay need prevStartDate and prevEndDate.'),
 }).superRefine((value, ctx) => {
   if ((value.preset === 'brand-only' || value.preset === 'non-brand') && !value.brandTerms?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['brandTerms'], message: 'brandTerms is required for brand/non-brand presets' })

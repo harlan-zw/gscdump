@@ -218,35 +218,37 @@ export function createGscdumpV1BrowserSchemas(
     'metricLt',
     'topLevel',
   ] as const
+  const leafDimension = filterDimension.describe('Dimension, metric, or searchType to compare.')
   const normalizedFilterLeaf = z.union([
     z.strictObject({
-      dimension: filterDimension,
-      operator: z.enum(singleExpressionFilterOperators),
-      expression: z.string(),
+      dimension: leafDimension,
+      operator: z.enum(singleExpressionFilterOperators).describe('How to compare. Use a metric operator, such as metricGte, for a metric.'),
+      expression: z.string().describe('Value to compare with, as text.'),
     }),
     z.strictObject({
-      dimension: filterDimension,
-      operator: z.enum(['between', 'metricBetween']),
-      expression: z.string(),
-      expression2: z.string(),
+      dimension: leafDimension,
+      operator: z.enum(['between', 'metricBetween']).describe('A range that includes both ends. Use metricBetween for a metric.'),
+      expression: z.string().describe('Lower end of the range, as text.'),
+      expression2: z.string().describe('Upper end of the range, as text.'),
     }),
   ])
   // `_constraints` is the marker every `gscdump/query` operator emits, so a
   // builder filter passes as it is. It carries no query meaning.
-  const filterConstraints = z.strictObject({}).optional()
+  const filterConstraints = z.strictObject({}).optional().describe('Not used. The query builder adds it.')
+  const groupType = z.enum(['and', 'or']).optional().describe('How to join the conditions of this group: and (default), or or.')
   // Both generics: with only the output named, zod leaves the input `unknown`,
   // and the SDK would type-check any value as a rows filter.
   const normalizedFilter: z.ZodType<NormalizedFilterV1, NormalizedFilterV1> = z.lazy(() => z.union([
     z.strictObject({
-      _filters: z.array(normalizedFilterLeaf).min(1),
-      _nestedGroups: z.array(normalizedFilter).optional(),
-      _groupType: z.enum(['and', 'or']).optional(),
+      _filters: z.array(normalizedFilterLeaf).min(1).describe('Conditions of this group.'),
+      _nestedGroups: z.array(normalizedFilter).optional().describe('Groups inside this group.'),
+      _groupType: groupType,
       _constraints: filterConstraints,
     }),
     z.strictObject({
-      _filters: z.array(normalizedFilterLeaf).max(0),
-      _nestedGroups: z.array(normalizedFilter).min(1),
-      _groupType: z.enum(['and', 'or']).optional(),
+      _filters: z.array(normalizedFilterLeaf).max(0).describe('Conditions of this group.'),
+      _nestedGroups: z.array(normalizedFilter).min(1).describe('Groups inside this group.'),
+      _groupType: groupType,
       _constraints: filterConstraints,
     }),
   ]))

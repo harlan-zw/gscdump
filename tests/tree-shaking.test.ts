@@ -102,8 +102,8 @@ const cases: readonly TreeShakeCase[] = [
   {
     entry: 'packages/contracts/dist/v1/http.mjs',
     exportName: 'createGscdumpV1Protocol',
-    // Measured: 244,465 B for 117 operations.
-    maxBytes: OPERATIONS * 2_150,
+    // Measured: 264,215 B for 117 operations. About 19,600 B of it are the words for the inputs.
+    maxBytes: OPERATIONS * 2_300,
     allowedImports: ['zod'],
   },
   {

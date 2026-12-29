@@ -46,6 +46,7 @@ export type ClickShareV1 = SiteReadData<typeof getClickShare>
 - `response` is the data. `defineSiteRead` adds the envelope, the errors, the credentials and the headers.
 - The server must send exactly these fields. A client accepts new ones.
 - `operation-parts.ts` has the schemas that more than one operation uses, such as `calendarDate` and `pagination`.
+- Every input has a description. See [Words for an input](#words-for-an-input).
 - An exported type is public in `@gscdump/contracts/v1/http`. A schema in this file is not.
 
 Then write the generated files, and check:
@@ -57,6 +58,25 @@ pnpm test:contracts
 
 Commit the generated files too. CI fails when one is out of date.
 The host then needs its own files, in `gscdump.com`.
+
+## Words for an input
+
+`gscdump api <operation> --schema` and the OpenAPI documents show these words. A person or an agent reads them before a call.
+A test fails for a query, path, header or body input without a description.
+
+```ts
+const query = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(500).optional().describe('Maximum rows to return (1 to 500, default 100).'),
+})
+```
+
+- Say what the input does, then the default, then the trap if there is one.
+- Take it from the code of the server, and not from the name of the input.
+- If the server ignores the input, write that. Then open an issue, because the name misleads.
+- If two operations have the same input, describe it once in `operation-parts.ts` or `input-words.ts`.
+- Use the words of the MCP tool for the same input.
+
+An object that a caller copies from an earlier answer needs one description for the whole object.
 
 ## Any other operation
 

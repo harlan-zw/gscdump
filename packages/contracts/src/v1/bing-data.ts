@@ -2,12 +2,13 @@ import type { LinearRegex } from './bing-linear-regex'
 import { z } from 'zod'
 import { compileLinearRegex, createLinearRegexBudget, InvalidBingFacetRegexError } from './bing-linear-regex'
 import { defineResponseObject } from './http-core'
+import { OFFSET } from './input-words'
 
+const limit = z.coerce.number().int().min(1).max(500).default(100)
 const windowQuery = {
-  startDate: z.iso.date(),
-  endDate: z.iso.date(),
-  limit: z.coerce.number().int().min(1).max(500).default(100),
-  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  startDate: z.iso.date().describe('First date to include, YYYY-MM-DD. Range can span at most 366 days.'),
+  endDate: z.iso.date().describe('Last date to include, YYYY-MM-DD. Must be on or after startDate and within 366 days.'),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0).describe(OFFSET),
 }
 function withinWindow(value: { startDate: string, endDate: string }): boolean {
   return value.endDate >= value.startDate
@@ -16,8 +17,9 @@ function withinWindow(value: { startDate: string, endDate: string }): boolean {
 const windowError = { message: 'The date range must be ordered and span at most 366 days.', path: ['endDate'] }
 
 export const bingDataQueryV1Schema = z.strictObject({
-  dataset: z.enum(['traffic', 'pages', 'keywords', 'crawl']),
+  dataset: z.enum(['traffic', 'pages', 'keywords', 'crawl']).describe('Bing dataset to read: traffic, pages, keywords, or crawl.'),
   ...windowQuery,
+  limit: limit.describe('Maximum rows to return (1 to 500, default 100). Rows come by date, oldest first, so this is not a top list.'),
 }).refine(withinWindow, windowError)
 
 export const bingTotalsSortSchema = z.enum(['clicks', 'impressions', 'ctr', 'position'])
@@ -93,16 +95,17 @@ export function encodeBingTotalsFacets(facets: readonly BingTotalsFacet[]): stri
 
 /** One keyword or Page per row, summed across the date range, optionally filtered, sorted, and compared. */
 export const bingDataTotalsQueryV1Schema = z.strictObject({
-  dataset: z.enum(['pages', 'keywords']),
+  dataset: z.enum(['pages', 'keywords']).describe('Bing dataset to aggregate: pages or keywords.'),
   ...windowQuery,
-  sort: bingTotalsSortSchema.optional(),
-  direction: bingTotalsDirectionSchema.optional(),
-  search: z.string().trim().min(1).max(200).optional(),
+  limit: limit.describe('Maximum ranked rows to return (1 to 500, default 100).'),
+  sort: bingTotalsSortSchema.optional().describe('Metric to rank rows by (default clicks). For position it is the average position of impressions.'),
+  direction: bingTotalsDirectionSchema.optional().describe('Sort direction (defaults to asc for position, desc otherwise).'),
+  search: z.string().trim().min(1).max(200).optional().describe('Only keywords or Page URLs that contain this text. Upper and lower case are the same. The totals follow it too.'),
   facets: z.string().min(2).max(8000).refine(value => parseBingTotalsFacets(value) !== null, {
     message: 'Facets must be a JSON array of up to 10 valid regex filters.',
-  }).optional(),
-  compareStartDate: z.iso.date().optional(),
-  compareEndDate: z.iso.date().optional(),
+  }).optional().describe('Up to 10 regex filters as JSON text, such as [{"op":"regex","value":"blog"}]. Use notRegex to exclude. A row must pass all of them.'),
+  compareStartDate: z.iso.date().optional().describe('First day of the comparison window, YYYY-MM-DD. Must be paired with compareEndDate.'),
+  compareEndDate: z.iso.date().optional().describe('Last day of the comparison window, YYYY-MM-DD. Must be paired with compareStartDate.'),
 })
   .refine(withinWindow, windowError)
   .refine(

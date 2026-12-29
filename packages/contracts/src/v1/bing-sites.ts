@@ -4,6 +4,7 @@
 import { z } from 'zod'
 import { bingCnameVerificationV1Schema } from './bing'
 import { defineResponseObject } from './http-core'
+import { TEAM_FILTER } from './input-words'
 
 const isoDateTime = z.iso.datetime()
 const calendarDate = z.iso.date()
@@ -15,7 +16,7 @@ const nonNegative = z.number().nonnegative()
 
 /** The query of `partner.users.indexing.bing.sites.list`. */
 export const bingSitesQueryV1Schema = z.strictObject({
-  teamId: publicTeamId.optional(),
+  teamId: publicTeamId.optional().describe(TEAM_FILTER),
 })
 
 /** One Sitemap as Bing listed it at `checkedAt`. `status` is Bing's own word. */
@@ -290,20 +291,22 @@ export const bingLinkResultV1Schemas = {
  * will require it once no partner sends a request without it.
  */
 export const bingAuthorizationRequestV1Schema = z.strictObject({
-  returnUrl: z.string().min(1).max(2_048).optional(),
+  returnUrl: z.string().min(1).max(2_048).optional().describe('Where the browser goes after the consent: a gscdump.com path, or an https URL on an allowed origin of the partner. Omit for a gscdump page.'),
   // 32 bytes encode to 43 base64url characters. The last one carries 2 spare
   // zero bits, so only 16 of the 64 characters can end a canonical digest.
-  browserChallenge: z.string().regex(/^[\w-]{42}[AEIMQUYcgkosw048]$/).optional(),
+  browserChallenge: z.string().regex(/^[\w-]{42}[AEIMQUYcgkosw048]$/).optional().describe('Base64url SHA-256 of a new random verifier that the browser session keeps. For a partner server only, and then returnUrl must be on its own origin.'),
 })
 
 /** The body of `partner.sites.indexing.bing.authorization.confirm`. */
 export const bingAuthorizationConfirmRequestV1Schema = z.strictObject({
-  /** The `handoff` query value the return URL received. */
-  handoff: z.string().min(1).max(128),
+  handoff: z.string().min(1).max(128).describe('The handoff query value that the return URL received. It works once.'),
   /** The fresh random verifier the starting browser's session holds: 43 to 128 unreserved characters, as PKCE uses. */
-  browserVerifier: z.string().regex(/^[\w.~-]{43,128}$/),
+  browserVerifier: z.string().regex(/^[\w.~-]{43,128}$/).describe('The verifier from the browser session that started the consent. Its SHA-256 is the browserChallenge.'),
   /** Ask for the specific failure when a reconnect would remove access to a linked Site. */
-  reportAccountMismatch: z.literal(true).optional().meta({ 'x-gscdump-introduced': '8.1.0' }),
+  reportAccountMismatch: z.literal(true).optional().meta({
+    'x-gscdump-introduced': '8.1.0',
+    'description': 'Pass true to get the reason account-mismatch. Without it, the same refusal comes back as sites-forbidden.',
+  }),
 })
 
 const confirmFailedResult = defineResponseObject({
@@ -350,7 +353,7 @@ export const bingAuthorizationV1Schemas = defineResponseObject({
 
 /** The body of `partner.sites.indexing.bing.sitemaps.submit`. Without `url`, gscdump submits the Sitemap it finds on the Site. */
 export const bingSitemapSubmitRequestV1Schema = z.strictObject({
-  url: z.url({ protocol: /^https?$/ }).max(2_048).optional(),
+  url: z.url({ protocol: /^https?$/ }).max(2_048).optional().describe('Sitemap URL on the Site host. Omit to send the Sitemap that gscdump finds on the Site.'),
 })
 
 const bingSitemapSubmittedResult = defineResponseObject({

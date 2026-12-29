@@ -1,11 +1,10 @@
 import { z } from 'zod'
 import { defineSiteRead } from '../define-site-read'
 import { defineResponseObject } from '../http-core'
-import { integerQuery, pagination } from '../operation-parts'
+import { pageOf500, pagination } from '../operation-parts'
 
 const bingIndexingEvidenceQuery = z.strictObject({
-  limit: integerQuery(z.number().int().min(1).max(500), /^(?:[1-9]|[1-9]\d|[1-4]\d{2}|500)$/).optional(),
-  offset: integerQuery(z.number().int().min(0), /^(?:0|[1-9]\d*)$/).optional(),
+  ...pageOf500,
 })
 
 const observedBingIndexingEvidence = defineResponseObject({

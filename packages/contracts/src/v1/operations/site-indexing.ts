@@ -4,7 +4,7 @@ import { defineSiteRead } from '../define-site-read'
 import { integerQuery } from '../operation-parts'
 
 const indexingSummaryQuery = z.strictObject({
-  days: integerQuery(z.number().int().min(1).max(90), /^(?:[1-9]|[1-8]\d|90)$/).optional(),
+  days: integerQuery(z.number().int().min(1).max(90), /^(?:[1-9]|[1-8]\d|90)$/).optional().describe('Trend days to return, newest last (1 to 90, default 28). It does not change the summary.'),
   ...indexingSitemapFilterShape,
 }).superRefine(refineIndexingSitemapFilter)
 

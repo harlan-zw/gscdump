@@ -54,7 +54,7 @@ operation. A descriptor MUST declare:
 - `query` or `mutation` semantics;
 - accepted credential classes and required scopes;
 - resource-ownership checks in addition to scopes;
-- request parameters/body schema and success/error schemas;
+- request parameters/body schema, with a description for every input, and success/error schemas;
 - consistency requirement;
 - idempotency behavior for mutations;
 - the allowance that a call can use up, now or later, when there is one.

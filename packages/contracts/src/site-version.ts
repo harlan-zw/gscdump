@@ -23,8 +23,8 @@ export const siteVersionIdentitySchema = z.strictObject({
 })
 
 export const siteVersionWindowSchema = z.strictObject({
-  startDate: z.iso.date(),
-  endDate: z.iso.date(),
+  startDate: z.iso.date().describe('First day of the window, YYYY-MM-DD.'),
+  endDate: z.iso.date().describe('Last day of the window, YYYY-MM-DD. The window includes this day.'),
 }).refine((window) => {
   const days = (Date.parse(window.endDate) - Date.parse(window.startDate)) / 86_400_000
   return days >= 0
@@ -61,9 +61,9 @@ export const siteVersionSliceSchema = z.strictObject({
 })
 
 export const siteVersionPreviewRequestSchema = z.strictObject({
-  requestedUrl: registeredUrl,
-  catalogSiteId: z.number().int().positive(),
-  window: reportWindow,
+  requestedUrl: registeredUrl.describe('URL of the new host, without a path, such as https://www.example.com/.'),
+  catalogSiteId: z.number().int().positive().describe('The catalogSiteId that the Site has now. Another number blocks the change.'),
+  window: reportWindow.describe('The 28 days that the new host must hold before it can take over. gscdump also collects the 28 days before them.'),
 })
 
 const eligible = z.strictObject({
@@ -97,10 +97,12 @@ export const siteVersionPreviewSchema = z.discriminatedUnion('_tag', [
   }),
 ])
 
-export const siteVersionBeginRequestSchema = z.strictObject({ preview: eligible })
+export const siteVersionBeginRequestSchema = z.strictObject({
+  preview: eligible.describe('The whole answer of partner.sites.registered_host.preview when its _tag is eligible. Change nothing in it.'),
+})
 export const siteVersionCandidateRequestSchema = z.strictObject({
-  version: z.number().int().positive(),
-  identity: siteVersionIdentitySchema,
+  version: z.number().int().positive().describe('Version of the candidate, as partner.sites.registered_host.begin returned it.'),
+  identity: siteVersionIdentitySchema.describe('The identity from the preview. Change nothing in it. The call is refused when the Site changed since then.'),
 })
 
 const candidate = z.strictObject({
