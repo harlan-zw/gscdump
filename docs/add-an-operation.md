@@ -53,11 +53,13 @@ export type ClickShareV1 = SiteReadData<typeof getClickShare>
 Then write the generated files, and check:
 
 ```bash
-pnpm --filter @gscdump/contracts generate:v1-contracts
+pnpm generate
 pnpm test:contracts
 ```
 
+`pnpm generate` writes the contract files and the operation list of the CLI Skill. It builds what it needs.
 Commit the generated files too. CI fails when one is out of date.
+`pnpm typecheck` needs every package built. Run `pnpm --filter "./packages/*" run build` before it.
 The host then needs its own files, in `gscdump.com`.
 
 ## Words for an input

@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "pnpm run -r build",
+    "generate": "pnpm --filter @gscdump/contracts generate:v1-contracts && pnpm --filter \"@gscdump/cli^...\" run build && pnpm --filter @gscdump/cli generate",
     "dev": "pnpm run -r --parallel dev",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

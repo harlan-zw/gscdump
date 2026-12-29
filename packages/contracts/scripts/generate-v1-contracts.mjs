@@ -173,6 +173,6 @@ for (const [filename, document] of Object.entries(createGscdumpV1Documents()))
   await emit(`generated/${filename}`, serializeContractDocument(document))
 
 if (stale.length) {
-  process.stderr.write(`Out of date:\n${stale.map(path => `  packages/contracts/${path}\n`).join('')}Run pnpm --filter @gscdump/contracts generate:v1-contracts.\n`)
+  process.stderr.write(`Out of date:\n${stale.map(path => `  packages/contracts/${path}\n`).join('')}Run pnpm generate.\n`)
   process.exitCode = 1
 }
