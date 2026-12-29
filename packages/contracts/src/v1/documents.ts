@@ -182,6 +182,7 @@ function operationDocument(
     'x-gscdump-scopes': operation.auth.scopes,
     'x-gscdump-ownership': operation.auth.ownership,
     'x-gscdump-semantics': operation.semantics,
+    ...(operation.spends && { 'x-gscdump-spends': operation.spends }),
     'x-gscdump-visibility': operation.visibility,
   }
   if (operation.request.body) {

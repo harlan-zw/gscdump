@@ -1,0 +1,81 @@
+# Add an operation
+
+An operation is one call of the hosted v1 API. Its contract is in `@gscdump/contracts`.
+The SDK method, the route catalog and the OpenAPI documents follow from it.
+
+## A plain read
+
+A plain read is a GET of one Site. It changes nothing and uses nothing up.
+A user key and a partner key can call it.
+
+It needs one file in this repository: `packages/contracts/src/v1/operations/<name>.ts`.
+
+```ts
+import type { SiteReadData } from '../define-site-read'
+import { z } from 'zod'
+import { defineSiteRead } from '../define-site-read'
+import { dateRangeQuery, siteDataMeta } from '../operation-parts'
+
+export const getClickShare = defineSiteRead({
+  id: 'partner.sites.click.share.get',
+  path: '/sites/{siteId}/click-share',
+  scope: 'analytics:read',
+  introduced: '10.1.0',
+  query: dateRangeQuery,
+  response: {
+    pages: z.array(z.strictObject({ url: z.string(), clicks: z.number(), share: z.number() })),
+    meta: siteDataMeta,
+  },
+  reads: 'site.analytics',
+  docs: {
+    summary: 'Get the click share of each Page',
+    description: 'Returns the share of all clicks that each Page got in the window.',
+    tags: ['Analytics'],
+    example: {
+      query: { startDate: '2026-06-01', endDate: '2026-06-28' },
+      data: { pages: [], meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced' } },
+    },
+  },
+})
+
+export type ClickShareV1 = SiteReadData<typeof getClickShare>
+```
+
+- The name of the export is the name of the SDK method.
+- `query` is `null` when the read takes no input.
+- `response` is the data. `defineSiteRead` adds the envelope, the errors, the credentials and the headers.
+- The server must send exactly these fields. A client accepts new ones.
+- `operation-parts.ts` has the schemas that more than one operation uses, such as `calendarDate` and `pagination`.
+- An exported type is public in `@gscdump/contracts/v1/http`. A schema in this file is not.
+
+Then write the generated files, and check:
+
+```bash
+pnpm --filter @gscdump/contracts generate:v1-contracts
+pnpm test:contracts
+```
+
+Commit the generated files too. CI fails when one is out of date.
+The host then needs its own files, in `gscdump.com`.
+
+## Any other operation
+
+Define it in `packages/contracts/src/v1/operations.ts` with `defineHttpOperation`.
+That file says why each GET of one Site in it is not a plain read.
+Do not add an option to `defineSiteRead` for one operation.
+
+A call that can use up an allowance names it in `spends`, also when that happens later:
+
+| `spends` | What a call can use up |
+| --- | --- |
+| `sites` | A place in the Sites allowance of a Billing owner |
+| `url-inspections` | URL Inspections of the month, and the daily quota of Google |
+| `indexnow-urls` | URLs that a Site can send with IndexNow in a day |
+| `google-submissions` | URLs that a Site can send to the Google Indexing API in a day |
+
+The OpenAPI documents show it as `x-gscdump-spends`. `gscdump api` asks before such a call.
+
+## An operation that exists
+
+Its ID, path, scopes and fields are public. Do not rename or remove one.
+A new optional input or a new field is safe. See [Hosted API v1 contract](./hosted-api-v1.md).

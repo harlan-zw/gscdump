@@ -27055,6 +27055,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "google-submissions",
         "x-gscdump-visibility": "public"
       }
     },
@@ -27728,6 +27729,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "indexnow-urls",
         "x-gscdump-visibility": "public"
       }
     },
@@ -31973,6 +31975,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "indexnow-urls",
         "x-gscdump-visibility": "public"
       }
     },
@@ -32565,6 +32568,7 @@
           "retry": "never",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "url-inspections",
         "x-gscdump-visibility": "public"
       }
     },
@@ -35750,6 +35754,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "url-inspections",
         "x-gscdump-visibility": "public"
       }
     },
@@ -52759,6 +52764,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "sites",
         "x-gscdump-visibility": "public"
       }
     },
@@ -66388,6 +66394,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "sites",
         "x-gscdump-visibility": "public"
       }
     },

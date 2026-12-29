@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { rolldown } from 'rolldown'
 import { describe, expect, it } from 'vitest'
+import { OPERATION_ROUTES } from '../packages/contracts/src/v1/route-catalog.generated'
 
 interface TreeShakeCase {
   entry: string
@@ -13,6 +14,10 @@ interface TreeShakeCase {
   allowedDynamicImports?: readonly string[]
   expectAsyncChunks?: boolean
 }
+
+// These grow with each operation, so nobody edits a number for a new one. A
+// larger share means that something else came in.
+const OPERATIONS = Object.keys(OPERATION_ROUTES).length
 
 const cases: readonly TreeShakeCase[] = [
   { entry: 'packages/gscdump/dist/index.mjs', exportName: 'MS_PER_DAY', maxBytes: 100 },
@@ -97,28 +102,23 @@ const cases: readonly TreeShakeCase[] = [
   {
     entry: 'packages/contracts/dist/v1/http.mjs',
     exportName: 'createGscdumpV1Protocol',
-    // Include the optional agent journey and skill response schemas, IndexNow automatic sending and host switch, Submission summaries and outcomes, Bing keyword and Page totals, Fleet summary, and chart annotations.
-    // The two Site record export operations include a column manifest and Parquet response.
-    // The partner Bing authorization confirm adds its request and result schemas.
-    // Generative AI reporting includes live rows and saved capture coverage.
-    // Site platform properties add eight partner operations. The measured registry is 259,374 B.
-    // Bing totals query sort, filter, and comparison fields bring the measured registry to 260,847 B.
-    // The shared bounded linear-regex validator for Bing facets brings the measured registry to 269,799 B.
-    maxBytes: 272_000,
+    // Measured: 244,465 B for 117 operations.
+    maxBytes: OPERATIONS * 2_150,
     allowedImports: ['zod'],
   },
   {
     entry: 'packages/contracts/dist/v1/paths.mjs',
     exportName: 'createGscdumpV1Paths',
-    // The Site platform paths bring the measured path catalog to 15,182 B.
-    maxBytes: 15_500,
+    // Measured: 15,182 B for 117 operations.
+    maxBytes: OPERATIONS * 135,
   },
   {
     entry: 'packages/sdk/dist/v1/http.mjs',
     exportName: 'createGscdumpV1Client',
-    // The Site platform methods bring the SDK facade to 16,705 B. It still loads the registry on demand.
-    // Analytics SQL query + schema methods bring the measured SDK facade to 17,087 B.
-    maxBytes: 17_500,
+    // The names of the methods come from the paths entry, which has no Zod. The
+    // schemas still load on the first call.
+    maxBytes: 9_500,
+    allowedImports: ['@gscdump/contracts/v1/paths'],
     allowedDynamicImports: ['@gscdump/contracts/v1/http'],
   },
   {

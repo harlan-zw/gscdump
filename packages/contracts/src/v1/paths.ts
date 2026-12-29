@@ -19,6 +19,7 @@ export type {
   GscdumpV1RouteOperationId,
   HttpV1RouteMethod,
 } from './route-catalog'
+export { GSCDUMP_V1_SDK_METHODS } from './route-catalog.generated'
 export type { HttpV1RouteSurfaceName } from './route-surfaces'
 
 type PathParameterNames<TTemplate extends string>
