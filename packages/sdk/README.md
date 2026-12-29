@@ -108,15 +108,18 @@ gscdump.com owns webhook delivery, queues, and storage.
 ## Webhooks
 
 `@gscdump/contracts` owns the webhook payload schema and event constants.
-`@gscdump/sdk` provides receiver-side helpers to parse the payload, verify the
-signature, and normalize event names. gscdump.com owns webhook production and
-delivery.
+`@gscdump/sdk` provides receiver-side helpers to verify the signature, parse the
+payload, and accept events that are newer than the installed package.
+gscdump.com owns webhook production and delivery.
 
 ```ts
 import { parseWebhookPayload } from '@gscdump/sdk/webhook'
 
-const envelope = await parseWebhookPayload(await request.text(), {
+const payload = await parseWebhookPayload(await request.text(), {
   secret: webhookSecret,
   signature: request.headers.get('x-gscdump-signature'),
 })
+
+if (payload._tag === 'KnownEvent')
+  await handle(payload.envelope)
 ```

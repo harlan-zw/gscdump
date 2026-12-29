@@ -246,6 +246,7 @@
   WEBHOOK_EVENT_HEADER: string
   WEBHOOK_SIGNATURE_HEADER: string
   WEBHOOK_TIMESTAMP_HEADER: string
+  webhookEnvelopeBaseSchema: object
   whoamiResponseSchema: object
 ./analytics:
   analyticsEndpoints: object

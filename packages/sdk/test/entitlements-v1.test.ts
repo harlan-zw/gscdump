@@ -73,7 +73,7 @@ describe('user.allowance.notice webhook', () => {
     const raw = JSON.stringify(envelope)
     const parsed = await parseWebhookPayload(raw, { secret, signature: await signWebhookPayload(raw, secret) })
 
-    const notice = parsed.event === 'user.allowance.notice' ? parsed.data : null
+    const notice = parsed._tag === 'KnownEvent' && parsed.envelope.event === 'user.allowance.notice' ? parsed.envelope.data : null
     expect(notice).toEqual(envelope.data)
   })
 

@@ -1516,6 +1516,9 @@ export type CanonicalWebhookEnvelope = {
   [TEvent in CanonicalWebhookEventType]: WebhookEnvelope<CanonicalWebhookEventData<TEvent>> & { event: TEvent }
 }[CanonicalWebhookEventType]
 
+/** The envelope of an event that the installed contract does not know, from a newer gscdump.com. */
+export type UnknownWebhookEnvelope = Omit<WebhookEnvelope, 'event'> & { event: string }
+
 export interface CreateWebhookEnvelopeOptions<TData extends Record<string, unknown> = Record<string, unknown>> {
   event: CanonicalWebhookEventType
   partnerId: string

@@ -1525,10 +1525,11 @@ export const canonicalWebhookEventTypeSchema = z.enum(CANONICAL_WEBHOOK_EVENTS)
 
 export const partnerWebhookDataSchema = unknownRecord
 
-export const partnerWebhookEnvelopeSchema = z.object({
+/** The envelope of every webhook. A receiver reads an event that its installed contract does not know with it. */
+export const webhookEnvelopeBaseSchema = z.looseObject({
   contractVersion: z.literal(WEBHOOK_CONTRACT_VERSION),
   deliveryId: z.string().min(1),
-  event: canonicalWebhookEventTypeSchema,
+  event: z.string().min(1),
   partnerId: z.string().min(1),
   userId: z.string().nullable(),
   siteId: z.string().optional(),
@@ -1537,7 +1538,11 @@ export const partnerWebhookEnvelopeSchema = z.object({
   lifecycleRevision: z.number().int(),
   occurredAt: z.iso.datetime(),
   data: partnerWebhookDataSchema,
-}).loose().superRefine((envelope, context) => {
+})
+
+export const partnerWebhookEnvelopeSchema = webhookEnvelopeBaseSchema.extend({
+  event: canonicalWebhookEventTypeSchema,
+}).superRefine((envelope, context) => {
   // An event with a typed payload must carry it, so `CanonicalWebhookEnvelope`
   // holds for every envelope this schema accepts.
   if (envelope.event !== 'user.allowance.notice')
