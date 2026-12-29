@@ -271,19 +271,24 @@ export async function renderSites(
     endDate: options.endDate,
     now: options.now,
   })
+  const siteLimit = 25
+  let totalSites = sites.length
   const fleetRows: OpenFleetSiteRow[] = []
   let resolvedWindow = window
   const warnings: string[] = []
 
   if (adapter.readFleet) {
     const fleet = await adapter.readFleet({ window, searchType: options.searchType, signal: options.signal })
+    totalSites = fleet.totalSites
     resolvedWindow = fleet.window
     fleetRows.push(...fleet.sites)
     if (fleet.warnings?.length)
       warnings.push(...fleet.warnings)
   }
   else {
-    const settled = await mapParallel(sites.slice(0, 25), async (site): Promise<OpenFleetSiteRow> => {
+    if (sites.length > siteLimit)
+      warnings.push(`This ranking covers only the first ${siteLimit} Sites.`)
+    const settled = await mapParallel(sites.slice(0, siteLimit), async (site): Promise<OpenFleetSiteRow> => {
       try {
         const res = await adapter.readAnalytics(site, {
           kind: 'timeseries',
@@ -340,7 +345,7 @@ export async function renderSites(
 
   const siteById = new Map(sites.map(site => [site.siteId, site]))
   const collectedStates: OpenDataStateNotice[] = []
-  const shown = fleetRows.slice(0, 25)
+  const shown = fleetRows.slice(0, siteLimit)
   const tableRows = shown.map((row) => {
     const siteEntry = siteById.get(row.siteId)
     const rowStates: OpenDataStateNotice[] = [...(row.dataStates ?? [])]
@@ -398,7 +403,7 @@ export async function renderSites(
   })
 
   const text = lines(
-    `sites  ${shown.length} of ${fleetRows.length} (${adapter.mode}), ${windowLabel(resolvedWindow)}`,
+    `sites  ${shown.length} of ${totalSites} (${adapter.mode}), ${windowLabel(resolvedWindow)}`,
     shown.length > 0
       ? table(['site', 'clicks', 'impressions', 'ctr', 'pos', 'coverage', 'state'], tableRows)
       : 'No Sites are available.',

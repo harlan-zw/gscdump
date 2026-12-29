@@ -795,6 +795,20 @@ describe('@gscdump/sdk/open', () => {
     expect(queryAnalyticsRows).toHaveBeenCalledTimes(1)
   })
 
+  it('shows the full Local Site count and limits the ranking to the Sites read', async () => {
+    const sites = Array.from({ length: 30 }, (_, i) => ({
+      ...SAMPLE_SITE,
+      siteId: `s_${i}`,
+      siteUrl: `sc-domain:site${i}.test`,
+      host: `site${i}.test`,
+    }))
+    const adapter = createFakeAdapter({ mode: 'local', readFleet: undefined, listSites: async () => sites })
+    const [result] = await openTargets(adapter, { targets: ['sites'], now: NOW })
+    expect(result?.text).toContain('25 of 30 (local)')
+    expect(result?.text).toContain('This ranking covers only the first 25 Sites.')
+    expect(adapter.readAnalytics).toHaveBeenCalledTimes(25)
+  })
+
   it('queries all Sites over the same header window in renderSites fallback and surfaces dataStates and holds', async () => {
     const staleSite: OpenSiteEntry = {
       siteId: 's_stale',
