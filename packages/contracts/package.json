@@ -88,7 +88,8 @@
   "scripts": {
     "build": "obuild",
     "dev": "obuild --stub",
-    "generate:v1-contracts": "pnpm run build && node scripts/generate-v1-contracts.mjs",
+    "generate:v1-contracts": "node scripts/generate-v1-contracts.mjs",
+    "check:v1-contracts": "node scripts/generate-v1-contracts.mjs --check",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "prepack": "pnpm run build"

@@ -17,6 +17,7 @@ Install dependencies with `pnpm install --frozen-lockfile`.
 | Hosted wire contracts and HTTP clients | `@gscdump/contracts`, `@gscdump/sdk` |
 | Iceberg catalogs and Cloudflare helpers | `@gscdump/lakehouse`, `@gscdump/cloudflare` |
 
+To add a call to the hosted API, read [Add an operation](./docs/add-an-operation.md).
 Read [GLOSSARY.md](./GLOSSARY.md) before changing product terms.
 Read [ARCHITECTURE.md](./ARCHITECTURE.md) and relevant [decisions](./docs/adr/) before changing package boundaries.
 
