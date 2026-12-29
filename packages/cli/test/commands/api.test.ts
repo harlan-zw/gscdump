@@ -33,6 +33,8 @@ interface World {
   /** The answer, or one for each request in turn. The documented example otherwise. */
   replies?: object[]
   status?: number
+  /** The operation gets no answer. */
+  silent?: boolean
   /** One status for each request in turn, in place of `status`. */
   statuses?: number[]
   env?: Record<string, string>
@@ -50,7 +52,7 @@ afterEach(async () => {
   await fs.rm(configDir, { recursive: true, force: true })
 })
 
-async function run(argv: string[], { replies, status, statuses, env = { GSCDUMP_API_KEY: KEY }, stdin, saved }: World = {}, command?: HttpV1OperationDefinition) {
+async function run(argv: string[], { replies, status, statuses, silent, env = { GSCDUMP_API_KEY: KEY }, stdin, saved }: World = {}, command?: HttpV1OperationDefinition) {
   if (saved)
     await fs.writeFile(path.join(configDir, 'authentication.json'), JSON.stringify(saved))
   const requests: Request[] = []
@@ -61,6 +63,11 @@ async function run(argv: string[], { replies, status, statuses, env = { GSCDUMP_
       return Response.json({ user: { publicId: 'u_me', email: 'user@example.com' }, sites: [{ siteId: 's_site', siteUrl: 'sc-domain:example.com' }] })
     const method = init?.method ?? 'GET'
     requests.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined, redirect: init?.redirect, authorization: new Headers(init?.headers).get('authorization') })
+    if (silent) {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+      })
+    }
     // A path with a fixed last word wins over one with a value there, as on the server.
     const operation = command ?? operations.filter(candidate => candidate.method === method && new RegExp(`^${pathOf(candidate).replaceAll(/\{[^}]+\}/g, '[^/]+')}$`).test(url.pathname))
       .toSorted((left, right) => left.path.split('{').length - right.path.split('{').length)[0]!
@@ -359,6 +366,26 @@ describe('gscdump api', () => {
     for (const [status, code] of [[400, 'invalid_request'], [401, 'unauthorized'], [403, 'forbidden'], [404, 'site_not_found'], [429, 'rate_limited']] as const)
       expect((await run(remove, { status, replies: [said(code)] })).stderr, code).not.toContain('can have happened')
     expect((await run(['api', 'partner.sites.annotations.list'], { status: 500, replies: [said('internal_error')] })).stderr).not.toContain('can have happened')
+  })
+
+  it('stops a call that gets no answer, once, and says so', async () => {
+    const limits: number[] = []
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((limit) => {
+      limits.push(limit)
+      const controller = new AbortController()
+      // The account read answers at once. The operation never does.
+      if (limit > 30_000)
+        setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), 5)
+      return controller.signal
+    })
+    const remove = await run(['api', 'partner.sites.annotations.delete', '--annotation-id', 'ann_1', '--yes'], { silent: true })
+    expect(remove).toMatchObject({ exit: 1, requests: [{ method: 'DELETE' }] })
+    expect(remove.stderr).toBe('Error: gscdump.com gave no answer in 5 minutes.\nThe change can have happened. Check the result before you send it again.\n')
+    expect(JSON.parse(remove.stdout)).toMatchObject({ error: { code: 'FAILED', api: { code: 'aborted', status: null } } })
+
+    const read = await run(['api', 'partner.sites.annotations.list'], { silent: true })
+    expect(read).toMatchObject({ exit: 1, requests: [{ method: 'GET' }], stderr: 'Error: gscdump.com gave no answer in 5 minutes.\n' })
+    expect([...new Set(limits)]).toEqual([30_000, 300_000])
   })
 
   it('prints a refusal with the code of the API, and no control codes from an answer', async () => {

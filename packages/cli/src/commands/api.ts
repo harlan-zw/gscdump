@@ -15,6 +15,7 @@ import { resolveCliEnvironment } from '../environment'
 import { describeCliError, jsonErrorOf } from '../error-handler'
 import { hostedRequestContext } from '../hosted-context'
 import { HOSTED_ARGS, resolveHostedAuthentication, resolveHostedSite } from '../hosted-site'
+import { jsonText } from '../render/layout'
 import { commandLineError, stopError } from '../stop'
 import { applyOutputMode, OUTPUT_ARGS } from '../utils'
 
@@ -22,6 +23,20 @@ import { applyOutputMode, OUTPUT_ARGS } from '../utils'
 const openApiUrl = ({ id }: Operation): string => `https://gscdump.com/openapi/${id.split('.')[0]}.v1.json`
 
 const LOCAL_ALTERNATIVE = 'use `gscdump query`, `gscdump analyze`, or `gscdump report`'
+/**
+ * How long one request waits for its answer. gscdump.com settles every
+ * operation that the CLI can call within 150 seconds, but one:
+ * `partner.sites.analytics.coverage.get` can take 10 minutes. Node ends a
+ * request without an answer after 5 minutes, so a longer limit has no effect.
+ */
+const ANSWER_LIMIT_MS = 5 * 60_000
+const NO_ANSWER = 'gscdump.com gave no answer in 5 minutes.'
+/** A second change can do it twice. */
+const UNSURE = 'The change can have happened. Check the result before you send it again.'
+
+/** How long Ctrl-C waits for somebody to read that. */
+const WARNING_LIMIT_MS = 500
+
 /** `--all` stops here. The error names the option that reads on. */
 const PAGE_CAP = 50
 
@@ -39,16 +54,6 @@ const PARTNER_ONLY = 'needs a partner key, and the CLI signs in as a user. Partn
 
 const needsSite = ({ path }: Operation): boolean => path.includes('{siteId}')
 const needsUser = ({ path }: Operation): boolean => path.includes('{userId}')
-
-/**
- * JSON that is safe in a terminal. `JSON.stringify` escapes the first 32
- * control codes. The others stay raw, and so do the invisible marks that can
- * change the direction of text. They are escaped here. The value is the same.
- */
-function jsonText(value: unknown, indent?: number): string {
-  return JSON.stringify(value, null, indent)
-    .replace(/[\u007F-\u009F\p{Cf}\p{Zl}\p{Zp}]/gu, mark => Array.from({ length: mark.length }, (_, index) => `\\u${mark.charCodeAt(index).toString(16).padStart(4, '0')}`).join(''))
-}
 
 function listOperations(json: boolean): void {
   const partners = OPERATIONS.filter(operation => !isCallable(operation)).length
@@ -263,11 +268,20 @@ interface RawCaller {
   call: (request: OperationRequest) => Promise<unknown>
   /** Whether a request got no answer, or an answer that is no refusal. The SDK sends some changes again after that. */
   lostOne: () => boolean
+  /** Whether the last request reached the time limit. */
+  gaveUp: () => boolean
+}
+
+/** The limit of the CLI, or the one that Node has for the same wait. */
+function isTimeout(error: unknown): boolean {
+  const { name, cause } = error as { name?: string, cause?: { code?: unknown } }
+  return name === 'TimeoutError' || cause?.code === 'UND_ERR_HEADERS_TIMEOUT' || cause?.code === 'UND_ERR_BODY_TIMEOUT'
 }
 
 function rawCaller(operation: Operation, authentication: HostedAuthentication): RawCaller {
   let raw = ''
   let lost = 0
+  let timedOut = false
   const client = createGscdumpV1Client({
     apiRoot: authentication.apiRoot,
     credential: hostedCredential(authentication),
@@ -275,8 +289,18 @@ function rawCaller(operation: Operation, authentication: HostedAuthentication): 
     fetch: async (input, init) => {
       // A credential goes to the host that it belongs to, and never to one that this host names.
       lost++
-      const response = await fetch(input, { ...init, redirect: 'error' })
-      raw = await response.clone().text()
+      const response = await fetch(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(ANSWER_LIMIT_MS) })
+        .then(async (answer) => {
+          raw = await answer.clone().text()
+          return answer
+        })
+        .catch((error: unknown) => {
+          if (!isTimeout(error))
+            throw error
+          timedOut = true
+          // The SDK sends a lost request again, and three waits help nobody. It leaves an aborted one alone.
+          throw new DOMException(NO_ANSWER, 'AbortError')
+        })
       if (response.status >= 400 && response.status < 500)
         lost--
       return response
@@ -289,7 +313,37 @@ function rawCaller(operation: Operation, authentication: HostedAuthentication): 
       return JSON.parse(raw)
     },
     lostOne: () => lost > 0,
+    gaveUp: () => timedOut,
   }
+}
+
+/**
+ * Ctrl-C ends the CLI, and says nothing about a change that is on its way. The
+ * process still ends by the signal, so a shell sees the same exit code.
+ * Windows has no signals, so nothing changes there.
+ */
+async function warnOnInterrupt<T>(unsure: () => boolean, run: () => Promise<T>): Promise<T> {
+  if (process.platform === 'win32')
+    return run()
+  function release(): void {
+    process.off('SIGINT', stop)
+    process.off('SIGTERM', stop)
+  }
+  function stop(signal: NodeJS.Signals): void {
+    // A second Ctrl-C ends the process at once.
+    release()
+    const end = (): void => void process.kill(process.pid, signal)
+    if (!unsure()) {
+      end()
+      return
+    }
+    // The signal ends the process before a full pipe takes the warning, and a pipe without a reader never does.
+    setTimeout(end, WARNING_LIMIT_MS)
+    process.stderr.write(`${UNSURE}\n`, end)
+  }
+  process.on('SIGINT', stop)
+  process.on('SIGTERM', stop)
+  return run().finally(release)
 }
 
 /** The API's own code and request ID, beside the error that every command prints. */
@@ -318,21 +372,22 @@ async function callOperation(operation: Operation, args: Record<string, unknown>
     ...(resolved ? { siteId: resolved.site.siteId } : {}),
     ...(needsUser(operation) ? { userId: (await getHostedAccount(authentication)).user.publicId } : {}),
   }
-  const { call, lostOne } = rawCaller(operation, authentication)
+  const { call, lostOne, gaveUp } = rawCaller(operation, authentication)
   const paging = args.all === true ? pagingOf(operation) : null
   const indent = paging ? undefined : 2
   let position: object = {}
   for (let pages = 1; ; pages++) {
-    const answer = await call({
+    const answer = await warnOnInterrupt(() => changes(operation) && lostOne(), () => call({
       ...(operation.request.params ? { params } : {}),
       ...(operation.request.query ? { query: { ...request.query, ...position } } : {}),
       ...(request.headers ? { headers: request.headers } : {}),
       ...(operation.request.body ? { body: request.body } : {}),
-    }).catch((error: unknown) => {
+    })).catch((error: unknown) => {
       if (isGscdumpV1Error(error)) {
-        // A second change can do it twice.
+        if (gaveUp())
+          error.message = NO_ANSWER
         if (changes(operation) && (lostOne() || !nothingHappened(error)))
-          Object.assign(error, { callHint: 'The change can have happened. Check the result before you send it again.' })
+          Object.assign(error, { callHint: UNSURE })
         printApiError(error, indent)
       }
       throw error
