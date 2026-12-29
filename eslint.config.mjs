@@ -1,4 +1,7 @@
+import { readdirSync } from 'node:fs'
 import antfu from '@antfu/eslint-config'
+
+const packageNames = new Set(readdirSync(new URL('packages/', import.meta.url)))
 
 // Layer lint — encodes the package DAG declared in ARCHITECTURE.md.
 // Edges allowed between sibling packages:
@@ -9,6 +12,9 @@ import antfu from '@antfu/eslint-config'
 //   cloudflare          → gscdump, contracts, engine, engine-sqlite
 //   cli                 → gscdump, engine, engine-gsc-api, analysis
 function forbidSiblings(...siblings) {
+  const unknown = siblings.filter(name => !packageNames.has(name))
+  if (unknown.length > 0)
+    throw new Error(`A layer rule names a package that does not exist: ${unknown.join(', ')}`)
   return {
     patterns: siblings.map(name => ({
       group: [`@gscdump/${name}`, `@gscdump/${name}/*`],
@@ -106,31 +112,14 @@ export default antfu({
     'pnpm/yaml-no-duplicate-catalog-item': ['error', { allow: ['vitest', '@vitest/browser-playwright'] }],
   },
 }, {
-  // Core overall — no reaching into sibling @gscdump/* packages (would create a
-  // cycle); only the @gscdump/contracts leaf is an allowed edge.
+  // Core runs in browsers and in workerd: no node:* builtins, and no sibling @gscdump/*
+  // packages (would create a cycle). Only the @gscdump/contracts leaf is an allowed edge.
+  // The build checks the other packages, and the other spellings of a builtin.
   files: ['packages/gscdump/src/**/*.ts'],
   rules: {
     'no-restricted-imports': ['error', {
       patterns: [
-        ...forbidSiblings(...coreForbiddenSiblings).patterns,
-      ],
-    }],
-  },
-}, {
-  // Core's edge-compatible surface (client + query builder + driver types + index).
-  // Must never pull in node:* builtins on top of the sibling-package rule above.
-  files: [
-    'packages/gscdump/src/core/**/*.ts',
-    'packages/gscdump/src/query/**/*.ts',
-    'packages/gscdump/src/driver.ts',
-    'packages/gscdump/src/tenant.ts',
-    'packages/gscdump/src/normalize.ts',
-    'packages/gscdump/src/index.ts',
-  ],
-  rules: {
-    'no-restricted-imports': ['error', {
-      patterns: [
-        { group: ['node:*'], message: 'Core\'s edge-compatible surface must not import node:* builtins. Move Node-only code into @gscdump/engine adapters.' },
+        { group: ['node:*'], message: 'Core must not import node:* builtins. Move Node-only code into @gscdump/engine adapters.' },
         ...forbidSiblings(...coreForbiddenSiblings).patterns,
       ],
     }],
@@ -163,7 +152,7 @@ export default antfu({
     'no-restricted-imports': ['error', {
       paths: preferGranularCoreSubpaths.paths,
       patterns: [
-        ...forbidSiblings('cloud').patterns,
+        ...forbidSiblings('cloudflare').patterns,
         ...preferGranularCoreSubpaths.patterns,
       ],
     }],

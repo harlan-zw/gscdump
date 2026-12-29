@@ -116,6 +116,7 @@ rows → analyzer (@gscdump/analysis)
 | --- | --- | --- | --- |
 | `gscdump` | ✅ | ✅ | ✅ |
 | `@gscdump/engine` (core) | ✅ | ✅ | ✅ |
+| `@gscdump/engine/filesystem` | ✅ | ❌ | ❌ |
 | `@gscdump/engine/node` | ✅ | ❌ | ❌ |
 | `@gscdump/engine/sink-node` | ✅ | ❌ | ❌ |
 | `@gscdump/engine-duckdb-wasm` | ✅ | ✅ | ⚠️ |
@@ -126,6 +127,11 @@ rows → analyzer (@gscdump/analysis)
 | `@gscdump/sdk` | ✅ | ✅ | ✅ |
 | `@gscdump/cloudflare` | ⚠️ | ❌ | ✅ |
 | `@gscdump/cli` | ✅ | ❌ | ❌ |
+| `@gscdump/devframe` | ✅ | ❌ | ❌ |
+
+`NODE_EXPORTS` in `scripts/build-config.ts` names each export that needs Node.
+The build of a package fails when another export reaches a Node builtin, also through a second file or a dynamic import.
+Lint refuses `node:*` everywhere in `packages/gscdump/src`.
 
 ## Key Design Decisions
 
