@@ -42,6 +42,7 @@ export type ClickShareV1 = SiteReadData<typeof getClickShare>
 ```
 
 - The name of the export is the name of the SDK method.
+- The name, the ID and the path must be its own. The script refuses a read that shares one, and names both files.
 - `query` is `null` when the read takes no input.
 - `response` is the data. `defineSiteRead` adds the envelope, the errors, the credentials and the headers.
 - The server must send exactly these fields. A client accepts new ones.
