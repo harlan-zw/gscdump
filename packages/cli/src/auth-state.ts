@@ -4,6 +4,7 @@ import { siteDataStatesV1Schemas } from '@gscdump/contracts'
 import { writeFileAtomic } from '@gscdump/engine/filesystem'
 import { z } from 'zod'
 import { HOSTED_KEY_REJECTED_MESSAGE, HOSTED_SESSION_EXPIRED, HOSTED_SESSION_REJECTED_MESSAGE, isSessionExpiredBody } from './hosted-session'
+import { quotedText } from './render/layout'
 import { useCliRuntime } from './runtime'
 import { stopError } from './stop'
 
@@ -284,7 +285,7 @@ export async function hostedRequest(state: HostedAuthentication, route: string, 
     const parsed = response.status < 500
       ? extractHostedErrorDetails(await response.json().catch(() => null))
       : { message: null, reason: null }
-    const suffix = parsed.message ? ` ${parsed.message}` : ' Check `gscdump auth status`.'
+    const suffix = parsed.message ? ` gscdump.com says: ${quotedText(parsed.message)}` : ' Check `gscdump auth status`.'
     const error = Object.assign(new Error(`Hosted request failed (${response.status}) for ${route.split('?')[0]}.${suffix}`), {
       hostedRequestError: true as const,
       ...details,

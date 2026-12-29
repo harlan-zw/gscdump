@@ -46,6 +46,7 @@
     "build": "obuild",
     "dev": "obuild --stub",
     "test": "vitest",
+    "generate": "vitest run test/hosted-commands.test.ts --update",
     "typecheck": "tsc --noEmit",
     "prepack": "pnpm run build"
   },

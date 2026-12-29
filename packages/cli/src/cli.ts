@@ -29,6 +29,17 @@ function shouldShowSplash(rawArgs: string[]): boolean {
   return true
 }
 
+/** The command line up to `--`. Text after it is data, such as a keyword that a caller copied, and never an option. */
+function beforeData(rawArgs: readonly string[]): readonly string[] {
+  const end = rawArgs.indexOf('--')
+  return end < 0 ? rawArgs : rawArgs.slice(0, end)
+}
+
+/** `gscdump api <operation>` answers with JSON. Its list and `--schema` are text by default. */
+function callsApi([command, ...rest]: readonly string[]): boolean {
+  return command === 'api' && rest.some(arg => !arg.startsWith('-')) && !rest.includes('--schema')
+}
+
 /** The value of `--format` or `-f` in any spelling, or undefined. */
 function formatFlag(rawArgs: readonly string[]): string | undefined {
   for (const [index, arg] of rawArgs.entries()) {
@@ -42,13 +53,14 @@ function formatFlag(rawArgs: readonly string[]): string | undefined {
 }
 
 /**
- * The command line asks for JSON output: `--json`, `--format json`, or `query` /
- * `sql` with no `--format`, since JSON is their default. The command sets the
- * final mode when it runs. This covers failures before that.
+ * The command line asks for JSON output: `--json`, `--format json`, a call of
+ * `api`, or `query` / `sql` with no `--format`, since JSON is their default. The
+ * command sets the final mode when it runs. This covers failures before that.
  */
-export function asksForJson(rawArgs: readonly string[]): boolean {
+export function asksForJson(commandLine: readonly string[]): boolean {
+  const rawArgs = beforeData(commandLine)
   const format = formatFlag(rawArgs)
-  return rawArgs.includes('--json') || format === 'json' || ((rawArgs[0] === 'query' || rawArgs[0] === 'sql') && format === undefined)
+  return rawArgs.includes('--json') || format === 'json' || callsApi(rawArgs) || ((rawArgs[0] === 'query' || rawArgs[0] === 'sql') && format === undefined)
 }
 
 // Top-level args are scoped to subcommands in citty, so we hoist a few global
@@ -73,7 +85,7 @@ function prepareCliArgs(input: readonly string[]): string[] {
   applyProfileFromCli({ configDir, profile, envProfile: env.profile })
 
   // -v as an alias for --version (citty doesn't auto-add it).
-  if (rawArgs.includes('-v') && !rawArgs.includes('--version')) {
+  if (beforeData(rawArgs).includes('-v') && !beforeData(rawArgs).includes('--version')) {
     const i = rawArgs.indexOf('-v')
     rawArgs[i] = '--version'
   }
@@ -126,8 +138,12 @@ export interface RunCliOptions {
 
 const HELP_FLAGS = new Set(['--help', '-h'])
 
+function asksForHelp(rawArgs: readonly string[]): boolean {
+  return beforeData(rawArgs).some(arg => HELP_FLAGS.has(arg))
+}
+
 async function runMainCommand(rawArgs: string[]): Promise<void> {
-  if (rawArgs.some(arg => HELP_FLAGS.has(arg))) {
+  if (asksForHelp(rawArgs)) {
     console.log(`${await renderUsage(...await resolveUsageTarget(main, rawArgs))}\n`)
     return
   }
@@ -194,7 +210,7 @@ export async function runCli(opts: RunCliOptions = {}): Promise<number> {
       const argumentError = await checkCliArgs(main, rawArgs)
       if (argumentError)
         throw commandLineError(argumentError)
-      if (rawArgs[0] !== 'skill' && !rawArgs.some(arg => HELP_FLAGS.has(arg) || arg === '--version') && runtime.environment.GSCDUMP_NO_SKILL_CHECK !== '1') {
+      if (rawArgs[0] !== 'skill' && !asksForHelp(rawArgs) && !beforeData(rawArgs).includes('--version') && runtime.environment.GSCDUMP_NO_SKILL_CHECK !== '1') {
         const states = await Promise.all(SKILL_AGENTS.map(agent => inspectSkillInstallation({ agent, homeDirectory: os.homedir() })))
         for (const state of states) {
           if (state.state === 'stale')

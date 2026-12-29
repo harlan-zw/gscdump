@@ -16,6 +16,7 @@ import { loadConfig, saveConfig } from '../config'
 import { resolveCliEnvironment } from '../environment'
 import { describeCliError } from '../error-handler'
 import { loginWithHostedSession } from '../hosted-auth'
+import { HOSTED_COMMANDS } from '../hosted-commands.generated'
 import { cleanText } from '../render/layout'
 import { useCliRuntime } from '../runtime'
 import { hostedSiteLine, hostedSiteStateJson } from '../site-state'
@@ -46,43 +47,6 @@ function loginNextStep(state: HostedAuthentication, siteCount: number, issuer: K
     ? 'Next: run `gscdump sites` to see each Site and its sync state.'
     : noSitesNextStep(siteManagerOf(state, issuer))
 }
-
-/** What Hosted mode can run. Every other Google command needs Local mode. */
-export const HOSTED_COMMANDS = [
-  'sites',
-  'sites available',
-  'sites connect',
-  'sites coverage',
-  'fleet',
-  'annotations',
-  'query',
-  'sql',
-  'analyze',
-  'report',
-  'sitemaps current',
-  'sitemaps history',
-  'sitemaps membership',
-  'sitemaps lastmod',
-  'sitemaps export',
-  'sitemaps visibility',
-  'indexing urls',
-  'indexing inspect',
-  'indexing summary',
-  'indexing watch',
-  'indexing canonical-mismatches',
-  'indexing diagnostics',
-  'indexing transitions',
-  'indexing indexnow',
-  'bing login',
-  'bing sites',
-  'bing status',
-  'bing dump',
-  'bing query',
-  'bing totals',
-  'bing sitemaps submit',
-  'bing inspect',
-  'bing verify',
-] as const
 
 function cliSessionUserAgent(): string {
   return `gscdump-cli/${VERSION} (${os.platform()} ${os.arch()})`.slice(0, 120)

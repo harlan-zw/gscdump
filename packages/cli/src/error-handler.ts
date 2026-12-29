@@ -11,8 +11,9 @@ import { classifyError } from 'gscdump/errors'
 import { isQueryError } from 'gscdump/query'
 import { isUsageError } from './command-registry'
 import { describeHostedError, describeRecordReadRefusal } from './hosted-query'
-import { HOSTED_SESSION_EXPIRED, hostedV1UnauthorizedStop, isHostedV1Error, isSessionExpiredError } from './hosted-session'
+import { HOSTED_SESSION_EXPIRED, hostedV1UnauthorizedStop, isHostedV1Error, isServerText, isSessionExpiredError } from './hosted-session'
 import { quotaStopOf } from './quota-ledger'
+import { cleanLine, quotedText } from './render/layout'
 import { useCliRuntime } from './runtime'
 import { isUserStop, stopDetailsOf } from './stop'
 
@@ -200,7 +201,8 @@ export type CliErrorReport
   = | { kind: 'usage', message: string }
   /** A routing stop, a spent quota, or a stop the user chose: printed as a plain line. */
     | { kind: 'stop', message: string, stop?: StopDetails }
-    | { kind: 'expected', message: string, hint: string, showAuthSources: boolean, stop?: StopDetails }
+    /** `serverText`: the message is a sentence of gscdump.com, so the terminal shows it in quotes. */
+    | { kind: 'expected', message: string, hint: string, showAuthSources: boolean, stop?: StopDetails, serverText?: boolean }
     | { kind: 'defect', message: string, stack: string }
 
 function recordReadStop(refusal: RecordReadRefusal, text: { message: string, hint: string }): StopDetails {
@@ -251,15 +253,19 @@ export function describeCliError(error: unknown): CliErrorReport {
     return { kind: 'expected', message: HOSTED_SESSION_EXPIRED.message, hint: '', showAuthSources: false, stop: HOSTED_SESSION_EXPIRED }
   const unauthorizedV1 = hostedV1UnauthorizedStop(error)
   if (unauthorizedV1)
-    return { kind: 'expected', message: unauthorizedV1.message, hint: '', showAuthSources: false, stop: unauthorizedV1 }
+    return { kind: 'expected', message: unauthorizedV1.message, hint: '', showAuthSources: false, stop: unauthorizedV1, serverText: unauthorizedV1.message === (error as Error).message }
   const { note = null, synced = null } = useCliRuntime().hostedSite ?? {}
   const refusal = recordReadRefusalOf(error)
   if (refusal) {
     const text = describeRecordReadRefusal(refusal, { hostMessage: (error as Error).message, note })
-    return { kind: 'expected', ...text, showAuthSources: false, stop: recordReadStop(refusal, text) }
+    return { kind: 'expected', ...text, showAuthSources: false, stop: recordReadStop(refusal, text), serverText: text.message === (error as Error).message }
   }
-  if (isHostedV1Error(error))
-    return { kind: 'expected', ...describeHostedError({ hostMessage: error.message, note }, synced), showAuthSources: false }
+  if (isHostedV1Error(error)) {
+    const text = describeHostedError({ hostMessage: error.message, note }, synced)
+    // A command can add what a failed call means for the user, such as a change with an unknown end.
+    const hint = [text.hint, (error as { callHint?: string }).callHint].filter(Boolean).join(' ')
+    return { kind: 'expected', message: text.message, hint, showAuthSources: false, serverText: isServerText(error) && text.message === error.message }
+  }
   if (error instanceof Error && (error as { hostedRequestError?: unknown }).hostedRequestError === true)
     return { kind: 'expected', message: error.message, hint: '', showAuthSources: false }
   const classified = classifyError(error)
@@ -302,6 +308,11 @@ export interface ReportCliErrorOptions {
   writeStdout?: (text: string) => void
 }
 
+/** A message of the CLI can have lines of its own. Nothing else in it moves the cursor or changes a color. */
+function cleanMessage(text: string): string {
+  return text.split('\n').map(cleanLine).join('\n')
+}
+
 /**
  * Print a thrown value to stderr in its final form. The shell calls this once.
  * Under JSON output, every failure also prints `{ error: { code, message, nextCommand } }` on stdout.
@@ -316,15 +327,15 @@ export async function reportCliError(error: unknown, options: ReportCliErrorOpti
     case 'usage':
       if (options.usage)
         lines.push(await options.usage(), '')
-      lines.push(red(report.message))
+      lines.push(red(cleanMessage(report.message)))
       break
     case 'stop':
-      lines.push(report.message)
+      lines.push(cleanMessage(report.message))
       break
     case 'expected':
-      lines.push(red(`Error: ${report.message}`))
+      lines.push(red(`Error: ${report.serverText ? `gscdump.com says: ${quotedText(report.message)}` : cleanMessage(report.message)}`))
       if (report.hint)
-        lines.push(report.hint)
+        lines.push(cleanMessage(report.hint))
       if (report.showAuthSources && options.authSources)
         lines.push('', await options.authSources())
       break

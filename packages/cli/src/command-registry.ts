@@ -2,6 +2,7 @@ import type { ArgsDef, CommandDef, CommandMeta, Resolvable, SubCommandsDef } fro
 import {
   analyzeCommandMeta,
   annotationsCommandMeta,
+  apiCommandMeta,
   authCommandMeta,
   bingCommandMeta,
   configCommandMeta,
@@ -177,6 +178,10 @@ export const CLI_SUBCOMMANDS = {
   annotations: shallowCommand(
     annotationsCommandMeta,
     () => import('./commands/annotations').then(module => module.annotationsCommand),
+  ),
+  api: shallowCommand(
+    apiCommandMeta,
+    () => import('./commands/api').then(module => module.apiCommand),
   ),
   init: shallowCommand(
     initCommandMeta,
