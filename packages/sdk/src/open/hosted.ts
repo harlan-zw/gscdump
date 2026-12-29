@@ -25,7 +25,7 @@ import type {
   OpenWindow,
 } from './types'
 import { isGscdumpV1Error } from '../v1/http'
-import { rawPathOf } from './text'
+import { quoted, rawPathOf } from './text'
 import {
   fromAnswerDataState,
   HOSTED_LIST_NOTE,
@@ -624,8 +624,8 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
 
         const hasMore = await readUrls(targetPath)
         // `/docs` also finds `/docs/`, but `/docs/` does not find `/docs`.
-        if (!hasMore && !exactMatch && !samePathMatch && !alternatePath.includes(targetPath))
-          await readUrls(alternatePath)
+        const siblingCut = !hasMore && !exactMatch && !samePathMatch && !alternatePath.includes(targetPath)
+          && await readUrls(alternatePath)
 
         const dataStates = collectStates(site, ['indexing'], now(), answerStates)
         if (!exactMatch && hasMore) {
@@ -644,7 +644,9 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
             lastCrawlTime: null,
             lastCheckedAt: null,
             dataStates,
-            note: HOSTED_LIST_NOTE,
+            note: siblingCut
+              ? `The lookup of ${quoted(alternatePath)} stopped after ${INSPECTION_PAGE_LIMIT * INSPECTION_MAX_PAGES} URLs, so it can have a verdict. ${HOSTED_LIST_NOTE}`
+              : HOSTED_LIST_NOTE,
           }
         }
         return {

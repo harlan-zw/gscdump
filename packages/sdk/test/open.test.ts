@@ -1420,6 +1420,11 @@ describe('@gscdump/sdk/open', () => {
     const [page] = await openTargets(adapter, { targets: ['https://example.com/docs/'], now: NOW })
     expect(page?.text).toContain('indexing: verdict PASS')
 
+    // The asked URL has no verdict. The spelling without the slash was not read to the end.
+    const cut = hostedUrls([...Array.from({ length: 3_000 }, (_, i) => `https://example.com/docs-old/${i}`), 'https://example.com/docs'])
+    const [sibling] = await openTargets(cut.adapter, { targets: ['https://example.com/docs/'], now: NOW })
+    expect(sibling?.text).toContain('no stored URL Inspection verdict (unknown). The lookup of "/docs" stopped after 2500 URLs, so it can have a verdict.')
+
     const other = hostedUrls(['https://example.com/docs?next='])
     const [query] = await openTargets(other.adapter, { targets: ['https://example.com/docs?next=/'], now: NOW })
     expect(query?.text).toContain('no stored URL Inspection verdict')
