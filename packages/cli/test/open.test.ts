@@ -156,7 +156,8 @@ describe('gscdump open CLI command', () => {
     expect(output).toContain('/sitemap.xml')
     expect(output).toContain('pages(')
     expect(output).toContain('verdict PASS, coverage "Submitted and indexed"')
-    expect(output).toContain('"gscdump docs"')
+    expect(output).toContain('queries: unknown')
+    expect(output).not.toContain('"gscdump docs"')
     // https://example.com/pricing must NOT match https://blog.example.com/pricing
     expect(output).toContain('example.com/pricing')
     expect(output).toContain('indexing: no stored URL Inspection verdict (unknown)')

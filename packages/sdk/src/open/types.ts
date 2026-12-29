@@ -384,6 +384,11 @@ export function hostOfSiteUrl(siteUrl: string): string {
   return parsed?.hostname ? siteHost(parsed.hostname) : siteHost(trimmed)
 }
 
+export function domainPropertyHost(site: OpenSiteEntry): string | null {
+  const property = site.gscPropertyUrl ?? site.siteUrl
+  return property.toLowerCase().startsWith('sc-domain:') ? hostOfSiteUrl(property) : null
+}
+
 /** Match a parsed target's Site token (`siteId`, `sc-domain:host`, or `host`) against available Sites. */
 export function matchOpenSite(
   sites: readonly OpenSiteEntry[],
@@ -404,7 +409,7 @@ export function matchOpenSite(
   if (matches.length > 1) {
     // Prefer an exact sc-domain match when the caller explicitly passed `sc-domain:...`.
     if (target.site.toLowerCase().startsWith('sc-domain:')) {
-      const domainMatch = matches.filter(entry => entry.siteUrl.toLowerCase() === target.site.toLowerCase())
+      const domainMatch = matches.filter(entry => domainPropertyHost(entry) === wantedHost)
       if (domainMatch.length === 1)
         return domainMatch[0]!
     }
@@ -421,7 +426,7 @@ export function matchOpenSite(
     return counterpartMatches[0]!
   if (counterpartMatches.length > 1) {
     if (target.site.toLowerCase().startsWith('sc-domain:')) {
-      const domainMatch = counterpartMatches.filter(entry => entry.siteUrl.toLowerCase() === `sc-domain:${counterpart}`)
+      const domainMatch = counterpartMatches.filter(entry => domainPropertyHost(entry) === counterpart)
       if (domainMatch.length === 1)
         return domainMatch[0]!
     }
@@ -432,15 +437,15 @@ export function matchOpenSite(
   }
 
   // Fall back to the most specific enclosing Domain property (`sc-domain:<apex>`) for subdomain targets.
-  const domainMatches = sites.filter(entry =>
-    entry.siteUrl.toLowerCase().startsWith('sc-domain:')
-    && wantedHost.endsWith(`.${entry.host}`),
-  )
+  const domainMatches = sites.filter((entry) => {
+    const domain = domainPropertyHost(entry)
+    return domain && (wantedHost === domain || wantedHost.endsWith(`.${domain}`))
+  })
   if (domainMatches.length === 1)
     return domainMatches[0]!
   if (domainMatches.length > 1) {
-    domainMatches.sort((a, b) => b.host.length - a.host.length)
-    if (domainMatches[0]!.host.length > domainMatches[1]!.host.length)
+    domainMatches.sort((a, b) => domainPropertyHost(b)!.length - domainPropertyHost(a)!.length)
+    if (domainPropertyHost(domainMatches[0]!)!.length > domainPropertyHost(domainMatches[1]!)!.length)
       return domainMatches[0]!
     throw new OpenFailure(
       `Multiple Sites match ${target.site}: ${domainMatches.map(entry => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${domainMatches[0]!.siteId}).`,

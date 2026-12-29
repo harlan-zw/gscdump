@@ -14,7 +14,7 @@ import type {
 } from './types'
 import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS, OPEN_TARGET_MAX_CHARS, parseOpenTarget } from '@gscdump/contracts'
 import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, table, visibleLine } from './text'
-import { noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
+import { domainPropertyHost, noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
 
 export interface ViewContext {
   adapter: OpenAdapter
@@ -67,7 +67,7 @@ function normalizePageFilter(raw: string, site: OpenSiteEntry): string {
 }
 
 function domainScope(site: OpenSiteEntry): string | null {
-  return site.siteUrl.toLowerCase().startsWith('sc-domain:')
+  return domainPropertyHost(site)
     ? 'Search and query totals include all hosts in the Domain property.'
     : null
 }
@@ -931,13 +931,14 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
   const searchType = ctx.defaultSearchType
   const host = ctx.site.host
   const pageHost = ctx.targetHost ?? host
+  const hasHostMetrics = pageHost === host && !domainPropertyHost(ctx.site)
   const unscoped = { _tag: 'Unknown', reason: 'This Site stores paths without the host.' } as const
 
   const [trend, queries, inspection] = await Promise.all([
-    pageHost === host
+    hasHostMetrics
       ? settle(ctx.adapter.readAnalytics(ctx.site, { kind: 'timeseries', window, searchType, page: path, includeComparison: true, signal: ctx.signal }))
       : unscoped,
-    pageHost === host
+    hasHostMetrics
       ? settle(ctx.adapter.readAnalytics(ctx.site, { kind: 'page-queries', window, searchType, page: path, limit: 10, includeComparison: true, signal: ctx.signal }))
       : unscoped,
     settle(ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal })),
@@ -952,7 +953,6 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
 
   const text = lines(
     `${pageHost}${path}  ${windowLabel(window)} (${searchType})`,
-    pageHost === host ? domainScope(ctx.site) : null,
     ...formatDataStates(ctx.dataStates),
     part(trend, 'search', (data) => {
       if (!hasAnyImpressions(data.totals, data.prevTotals))
@@ -986,7 +986,7 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
       )
     }),
     ...(trend._tag === 'Read' ? (trend.data.warnings ?? []).map(visibleLine) : []),
-    pageHost === host
+    hasHostMetrics
       ? `next: ${host}:daily,page=${path} | ${host}:queries,page=${path} | ${host}:indexing`
       : `next: ${pageHost}:indexing`,
   )

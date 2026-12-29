@@ -671,6 +671,46 @@ describe('@gscdump/sdk/open', () => {
     expect(adapter.readAnalytics).not.toHaveBeenCalled()
   })
 
+  it('keeps Domain totals off apex Page URLs even when the Site uses a URL prefix', async () => {
+    const adapter = createFakeAdapter({
+      listSites: async () => [{ ...SAMPLE_SITE, siteUrl: 'https://example.com/', gscPropertyUrl: 'sc-domain:example.com' }],
+    })
+    const [page, subdomain] = await openTargets(adapter, {
+      targets: ['https://example.com/docs', 'https://blog.example.com/docs'],
+      now: NOW,
+    })
+    for (const result of [page, subdomain]) {
+      expect(result?.text).toContain('search: unknown')
+      expect(result?.text).toContain('queries: unknown')
+      expect(result?.text).toContain('indexing: verdict PASS')
+    }
+    expect(adapter.readAnalytics).not.toHaveBeenCalled()
+    const [list] = await openTargets(adapter, { targets: ['example.com:queries,page=/docs'], now: NOW })
+    expect(list?.text).toContain('all hosts in the Domain property')
+  })
+
+  it('sums all hosted Bing traffic pages before limiting displayed dates', async () => {
+    const client = {
+      getSiteBingConnection: async () => ({ data: { _tag: 'connected' }, meta: {} }),
+      getSiteBingData: async ({ query }: { query: { offset: number } }) => ({
+        data: {
+          dataset: 'traffic',
+          rows: query.offset === 0
+            ? [{ date: '2026-01-02', clicks: 3, impressions: 10 }]
+            : [{ date: '2026-04-12', clicks: 5, impressions: 30 }],
+          pagination: { total: 2, offset: query.offset, limit: 1, hasMore: query.offset === 0 },
+          sync: { _tag: 'ready' },
+        },
+        meta: {},
+      }),
+    } as unknown as GscdumpV1Client
+    const adapter = createHostedOpenAdapter({ client, sites: [SAMPLE_SITE], now: NOW })
+    const [result] = await openTargets(adapter, { targets: ['example.com:bing,dataset=traffic,days=180,limit=1'], now: NOW })
+    expect(result?.text).toContain('total: clicks 8, impressions 40')
+    expect(result?.text).toContain('2026-04-12  5  30')
+    expect(result?.text).not.toContain('2026-01-02  3  10')
+  })
+
   it('checks the host before converting full Page filters to paths', async () => {
     const adapter = createFakeAdapter()
     const filters = ['daily,pageUrl', 'pages,page', 'queries,page']
@@ -805,6 +845,7 @@ describe('@gscdump/sdk/open', () => {
 
   it('surfaces secondary query dataStates in renderClicks and renderPage instead of reporting empty Google data', async () => {
     const adapter = createFakeAdapter({
+      listSites: async () => [{ ...SAMPLE_SITE, siteUrl: 'https://example.com/' }],
       readAnalytics: vi.fn(async (_site, query) => {
         if (query.kind === 'timeseries') {
           return {
@@ -904,6 +945,7 @@ describe('@gscdump/sdk/open', () => {
     })
     const heldSite: OpenSiteEntry = {
       ...SAMPLE_SITE,
+      siteUrl: 'https://example.com/',
       hold: 'billing',
       holdMessage: 'Card expired\nBAD',
     }

@@ -681,26 +681,42 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
           }
         }
 
-        const resp = await client.getSiteBingData(
+        const readPage = (offset: number): ReturnType<typeof client.getSiteBingData> => client.getSiteBingData(
           {
             params: { siteId: site.siteId },
             query: {
               dataset: query.dataset,
               startDate: query.window.startDate,
               endDate: query.window.endDate,
-              limit: Math.min(500, Math.max(limit, 90)),
-              offset: 0,
+              limit: 500,
+              offset,
             },
           },
           { signal: query.signal },
         )
+        const resp = await readPage(0)
         const data = resp.data
+        const states = [fromAnswerDataState(resp.meta.dataState)]
         let rows: OpenBingRow[] = []
         let totals: { clicks: number, impressions: number } | undefined
         if (data.dataset === 'traffic') {
           let clicks = 0
           let impressions = 0
-          rows = data.rows.map((row) => {
+          const traffic = [...data.rows]
+          let page = data
+          while (page.pagination.hasMore) {
+            if (!page.rows.length || traffic.length >= data.pagination.total)
+              throw new OpenFailure('Bing traffic pagination is incomplete.')
+            const next = await readPage(traffic.length)
+            if (next.data.dataset !== 'traffic' || next.data.pagination.offset !== traffic.length)
+              throw new OpenFailure('Bing returned an unexpected traffic page.')
+            states.push(fromAnswerDataState(next.meta.dataState))
+            page = next.data
+            traffic.push(...page.rows)
+          }
+          if (traffic.length !== data.pagination.total)
+            throw new OpenFailure('Bing traffic pagination is incomplete.')
+          rows = traffic.map((row) => {
             clicks += row.clicks
             impressions += row.impressions
             return { key: row.date, clicks: row.clicks, impressions: row.impressions }
@@ -728,7 +744,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
           ...(totals ? { totals } : {}),
           rows,
           totalRows: data.pagination.total,
-          dataStates: collectStates(site, ['bing'], now(), [fromAnswerDataState(resp.meta.dataState)]),
+          dataStates: collectStates(site, ['bing'], now(), states),
         }
       }
       catch (error) {

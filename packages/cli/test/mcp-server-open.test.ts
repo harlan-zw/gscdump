@@ -80,7 +80,8 @@ describe('local MCP open tool', () => {
     expect(text).toContain('/a')
     expect(text).toContain('run-sql with')
     expect(text).toContain('verdict PASS, coverage "Submitted and indexed"')
-    expect(text).toContain('"alpha guide"')
+    expect(text).toContain('queries: unknown')
+    expect(text).not.toContain('"alpha guide"')
   })
 
   it('returns isError when all targets fail', async () => {
