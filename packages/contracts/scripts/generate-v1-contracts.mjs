@@ -8,6 +8,7 @@
 //   pnpm generate:v1-contracts            write them
 //   pnpm check:v1-contracts               fail when one is out of date
 //
+// Both fail when two operations have the same name, ID, or method and path.
 // It reads the source, so it needs no build.
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -73,11 +74,11 @@ ${reads.filter(({ types }) => types.length).map(({ from, types }) => `export typ
 }
 
 /** Runs the source modules without a build. */
-async function loadSource(entry) {
+async function loadSource(entry, plugins = []) {
   const directory = await mkdtemp(join(tmpdir(), 'gscdump-contracts-'))
   try {
     const file = join(directory, 'contracts.mjs')
-    const bundle = await rolldown({ cwd: root, input: entry, platform: 'node', logLevel: 'silent' })
+    const bundle = await rolldown({ cwd: root, input: entry, platform: 'node', logLevel: 'silent', plugins })
     await bundle.write({ file, format: 'esm', codeSplitting: false })
     await bundle.close()
     return await import(pathToFileURL(file).href)
@@ -85,6 +86,48 @@ async function loadSource(entry) {
   finally {
     await rm(directory, { recursive: true, force: true })
   }
+}
+
+/**
+ * Every operation, with the file that defines it. `operations.ts` spreads the
+ * reads among its own operations. A read whose name is also there is lost in
+ * that spread, without an error. So here the reads are not enumerable: the
+ * spread takes none, and both lists stay whole.
+ */
+async function loadDefinitions(reads) {
+  const entry = 'virtual:v1-definitions'
+  const index = join(root, 'src/v1/operations/index.generated.ts')
+  const modules = {
+    [entry]: `export { createGscdumpV1Protocol } from ${JSON.stringify(join(root, 'src/v1/operations.ts'))}
+export { definedReads } from ${JSON.stringify(index)}`,
+    [index]: `${reads.map(({ from, name }, at) => `import { ${name} as read${at} } from '${from}'\n`).join('')}
+export const definedReads = [${reads.map((_, at) => `read${at}`).join(', ')}]
+export const siteReads = {}
+${reads.map(({ name }, at) => `Object.defineProperty(siteReads, '${name}', { value: read${at}, configurable: true })\n`).join('')}`,
+  }
+  const { createGscdumpV1Protocol, definedReads } = await loadSource(entry, [{
+    name: 'v1-definitions',
+    resolveId: id => id === entry ? id : null,
+    load: id => modules[id] ?? null,
+  }])
+  const others = Object.values(createGscdumpV1Protocol().surfaces).flatMap(surface => Object.entries(surface.operations))
+  return [
+    ...reads.map(({ from, name }, at) => ({ file: `operations/${from.slice(2)}.ts`, name, operation: definedReads[at] })),
+    ...others.map(([name, operation]) => ({ file: 'operations.ts', name, operation })),
+  ].map(({ file, name, operation: { id, method, path } }) => ({ file, name: SDK_NAMES[name] ?? name, id, method, path }))
+}
+
+/** What two operations have in common and must not, each with the files that define them. */
+function collisions(operations) {
+  const mustDiffer = [
+    ({ name }) => `the name ${name}`,
+    ({ id }) => `the ID ${id}`,
+    // Each surface has a base path of its own.
+    ({ id, method, path }) => `the method and path ${method} ${path.replaceAll(/\{\w+\}/g, '{}')} of the ${id.split('.')[0]} surface`,
+  ]
+  return mustDiffer.flatMap(describe => [...Map.groupBy(operations, describe)])
+    .filter(([, owners]) => owners.length > 1)
+    .map(([what, owners]) => `More than one operation has ${what}:\n${owners.map(({ file, id }) => `  packages/contracts/src/v1/${file} (${id})\n`).join('')}`)
 }
 
 function routeCatalog(surfaces) {
@@ -103,6 +146,11 @@ ${operations.map(({ id, key }) => `  ${SDK_NAMES[key] ?? key}: '${id}',\n`).sort
 }
 
 const reads = await readOperationFiles()
+const refused = collisions(await loadDefinitions(reads))
+if (refused.length) {
+  process.stderr.write(`${refused.join('')}Change the new operation. Nothing was written.\n`)
+  process.exit(1)
+}
 await emit('src/v1/operations/index.generated.ts', readsIndex(reads))
 await emit('src/v1/operations/types.generated.ts', readTypes(reads))
 const { createGscdumpV1Documents, createGscdumpV1Protocol, serializeContractDocument } = await loadSource('src/v1/index.ts')
