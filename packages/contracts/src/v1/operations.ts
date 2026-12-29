@@ -3642,12 +3642,12 @@ export function createGscdumpV1Protocol() {
         lifecycle: { introduced: '1.2.0' },
         docs: {
           summary: 'Get sitemap index-percent',
-          description: 'Returns the sitemap visibility trend, invisible URLs, orphan pages, and per-sitemap counts.',
+          description: 'Returns the Sitemap visibility trend, invisible URLs, orphan pages, and per-Sitemap counts. A null currentPercent means no measurement. Older hosts can send zero with no Sitemap URLs.',
           tags: ['Indexing'],
           examples: {
             request: { params: { siteId: 's_01' }, query: { invisibleLimit: 100 } },
             response: {
-              data: { trend: [], invisibleUrls: [], invisibleCount: 0, orphanPages: [], orphanCount: 0, sitemaps: [], summary: { currentPercent: 0, totalSitemapUrls: 0, visibleUrls: 0, change7d: null, change28d: null, dataDate: '2026-06-28' }, meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced', newestDateSynced: null } },
+              data: { trend: [], invisibleUrls: [], invisibleCount: 0, orphanPages: [], orphanCount: 0, sitemaps: [], summary: { currentPercent: null, totalSitemapUrls: 0, visibleUrls: 0, change7d: null, change28d: null, dataDate: '2026-06-28' }, meta: { siteUrl: 'sc-domain:example.com', syncStatus: 'synced', newestDateSynced: null } },
               meta: { requestId: 'req_01', surface: 'partner', version: '1.0' },
             },
           },

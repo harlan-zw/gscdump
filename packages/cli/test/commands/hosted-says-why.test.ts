@@ -534,6 +534,15 @@ describe('hosted commands say why', () => {
       expect(output()).not.toContain('0.0%')
     })
 
+    it('shows no percentage when the Site has Sitemap URLs but no measurement', async () => {
+      routes['index-percent'] = visibility({ totalSitemapUrls: 40, currentPercent: null })
+      send(HEALTHY)
+      await read()
+      expect(output()).toContain('Sitemap Search Visibility: not measured')
+      await read('--json')
+      expect(json().summary.currentPercent).toBeNull()
+    })
+
     it('keeps a measured zero', async () => {
       routes['index-percent'] = visibility({ totalSitemapUrls: 40 })
       send(HEALTHY)

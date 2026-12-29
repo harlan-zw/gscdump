@@ -442,10 +442,11 @@ const visibilityCommand = defineCommand({
         ...(orphanLimit !== undefined ? { orphanLimit } : {}),
       },
     })
-    // gscdump.com sends zeros with a reason when it measured nothing. An older one sends the zeros alone.
+    // Older hosts can send zero when there is no measurement.
     const { visibilityMessage, visibilityState } = data.meta
     const hostReason = typeof visibilityMessage === 'string' && visibilityMessage ? cleanText(visibilityMessage) : null
-    const measured = hostReason === null && data.summary.totalSitemapUrls > 0
+    const percent = data.summary.currentPercent
+    const measured = percent !== null && hostReason === null && !visibilityState && data.summary.totalSitemapUrls > 0
     if (json) {
       console.log(JSON.stringify({
         ...withDataState(data, meta),
@@ -456,7 +457,7 @@ const visibilityCommand = defineCommand({
     const formatDelta = (value: number | null): string => value === null ? 'n/a' : `${value >= 0 ? '+' : ''}${value.toFixed(1)}pp`
     console.log(`${site.siteUrl} (${data.summary.dataDate})`)
     if (measured) {
-      console.log(`  Sitemap Search Visibility: ${data.summary.currentPercent.toFixed(1)}% (${data.summary.visibleUrls.toLocaleString('en-US')} / ${data.summary.totalSitemapUrls.toLocaleString('en-US')} URLs)`)
+      console.log(`  Sitemap Search Visibility: ${percent.toFixed(1)}% (${data.summary.visibleUrls.toLocaleString('en-US')} / ${data.summary.totalSitemapUrls.toLocaleString('en-US')} URLs)`)
       console.log(`  7d delta:  ${formatDelta(data.summary.change7d)}`)
       console.log(`  28d delta: ${formatDelta(data.summary.change28d)}`)
       console.log(`  Invisible: ${data.invisibleCount.toLocaleString('en-US')}  Orphans: ${data.orphanCount.toLocaleString('en-US')}`)

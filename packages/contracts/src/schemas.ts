@@ -528,13 +528,12 @@ export const partnerLifecycleAccountSchema = z.object({
 
 export const partnerLifecycleSiteSchema = z.object({
   siteId: z.string(),
-  // Integer alias (`user_sites.int_id`) — the int JOIN key partners denormalize
-  // into their own catalog namespaces. Nullable only for pre-0029 unbackfilled rows.
-  intId: z.number().nullable(),
+  // Older hosts include integer aliases. The public Site ID identifies the Site.
+  intId: z.number().nullable().optional(),
   // Team-scoped catalog identifier (`user_sites.catalog_site_id`, migration
   // 0032). Caller-supplied at registration or defaults to `intId`. See
   // `registerPartnerSiteSchema.catalogSiteId`.
-  catalogSiteId: z.number().nullable(),
+  catalogSiteId: z.number().nullable().optional(),
   externalSiteId: z.string().nullable(),
   requestedUrl: z.string(),
   gscPropertyUrl: z.string().nullable(),
@@ -1372,7 +1371,7 @@ export const gscdumpIndexPercentResponseSchema = z.object({
     isIndex: z.boolean(),
   }).loose()),
   summary: z.object({
-    currentPercent: z.number(),
+    currentPercent: z.number().nullable(),
     totalSitemapUrls: z.number(),
     visibleUrls: z.number(),
     change7d: z.number().nullable(),
@@ -1383,6 +1382,8 @@ export const gscdumpIndexPercentResponseSchema = z.object({
     siteUrl: z.string(),
     syncStatus: z.string().nullable(),
     newestDateSynced: z.string().nullable(),
+    visibilityState: z.string().optional(),
+    visibilityMessage: z.string().optional(),
   }).loose(),
 }).loose()
 
@@ -1424,7 +1425,7 @@ export const gscdumpTeamRowSchema = z.object({
 }).loose()
 
 export const gscdumpTeamMemberRowSchema = z.object({
-  userId: z.number(),
+  userId: z.number().optional(),
   publicId: z.string(),
   name: z.string().nullable(),
   email: z.email(),

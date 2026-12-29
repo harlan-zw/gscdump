@@ -18388,7 +18388,7 @@
     },
     "/api/partner/v1/sites/{siteId}/index-percent": {
       "get": {
-        "description": "Returns the sitemap visibility trend, invisible URLs, orphan pages, and per-sitemap counts.",
+        "description": "Returns the Sitemap visibility trend, invisible URLs, orphan pages, and per-Sitemap counts. A null currentPercent means no measurement. Older hosts can send zero with no Sitemap URLs.",
         "operationId": "partner.sites.index.percent.get",
         "parameters": [
           {
@@ -18495,6 +18495,12 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "visibilityMessage": {
+                              "type": "string"
+                            },
+                            "visibilityState": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -18575,7 +18581,10 @@
                               ]
                             },
                             "currentPercent": {
-                              "type": "number"
+                              "type": [
+                                "number",
+                                "null"
+                              ]
                             },
                             "dataDate": {
                               "type": "string"
@@ -18873,7 +18882,7 @@
               "summary": {
                 "change28d": null,
                 "change7d": null,
-                "currentPercent": 0,
+                "currentPercent": null,
                 "dataDate": "2026-06-28",
                 "totalSitemapUrls": 0,
                 "visibleUrls": 0
@@ -54868,7 +54877,6 @@
                               }
                             },
                             "required": [
-                              "userId",
                               "publicId",
                               "name",
                               "email",
@@ -66083,8 +66091,6 @@
                               },
                               "required": [
                                 "siteId",
-                                "intId",
-                                "catalogSiteId",
                                 "externalSiteId",
                                 "requestedUrl",
                                 "gscPropertyUrl",
