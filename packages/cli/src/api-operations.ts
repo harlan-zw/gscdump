@@ -3,8 +3,10 @@ import { createGscdumpV1Protocol, listHttpOperations } from '@gscdump/contracts/
 
 export type Operation = HttpV1OperationDefinition
 
-/** Every hosted v1 operation, in the order of the contract. */
-export const OPERATIONS: readonly Operation[] = listHttpOperations(createGscdumpV1Protocol()).map(({ operation }) => operation)
+/** Every hosted v1 operation, by ID. */
+export const OPERATIONS: readonly Operation[] = listHttpOperations(createGscdumpV1Protocol())
+  .map(({ operation }): Operation => operation)
+  .toSorted((left, right) => left.id < right.id ? -1 : 1)
 
 /** A CLI session and a user API key are both a `user_key`. An operation for partners only needs another key. */
 export function isCallable(operation: Operation): boolean {

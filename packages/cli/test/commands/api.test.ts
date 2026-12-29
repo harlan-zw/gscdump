@@ -189,6 +189,36 @@ describe('gscdump api', () => {
     expect(JSON.parse((await run(['--schema', '--json'], {}, spending)).stdout)).toMatchObject({ spends: 'url-inspections', requiresYes: true, effect: 'reads data, can use up URL Inspections' })
   })
 
+  it('says what each operation can use up: in the list, in its description, and before a call', async () => {
+    const list = JSON.parse((await run(['api', '--json'], { env: {} })).stdout) as { operations: Array<{ id: string, effect: string }> }
+    const effects: Record<string, string> = {}
+    for (const operation of operations.filter(({ spends }) => spends !== undefined)) {
+      const { effect, partnerOnly } = JSON.parse((await run(['api', operation.id, '--schema', '--json'], { env: {} })).stdout) as { effect: string, partnerOnly: boolean }
+      effects[operation.id] = `${effect}${partnerOnly ? ' (partners)' : ''}`
+      const spend = effect.split('can use up ')[1]!
+      expect((await run(['api', operation.id, '--schema'], { env: {} })).stdout, operation.id).toContain(`\nEffect: ${effect}\n`)
+      const refused = await run(documented(operation))
+      expect(refused, operation.id).toMatchObject({ exit: 1, requests: [] })
+      if (partnerOnly) {
+        expect(refused.stderr, operation.id).toContain('needs a partner key')
+        continue
+      }
+      expect(list.operations, operation.id).toContainEqual(expect.objectContaining({ id: operation.id, effect }))
+      expect(refused.stderr, operation.id).toContain(`can use up ${spend}: `)
+    }
+    expect(effects).toMatchInlineSnapshot(`
+      {
+        "partner.sites.indexing.google.submissions.create": "changes data, can use up Google Submissions (partners)",
+        "partner.sites.indexing.indexnow.automatic_sending.update": "changes data, can use up IndexNow URLs",
+        "partner.sites.indexing.indexnow.submissions.create": "changes data, can use up IndexNow URLs",
+        "partner.sites.indexing.inspect.create": "changes data, can use up URL Inspections",
+        "partner.sites.indexing.watched.add": "changes data, can use up URL Inspections",
+        "partner.sites.team.update": "changes data, can use up a Site of your Site allowance (partners)",
+        "partner.users.sites.create": "changes data, can use up a Site of your Site allowance",
+      }
+    `)
+  })
+
   it('lists and describes operations without a request, also without an account', async () => {
     const list = await run(['api', '--json'], { env: {} })
     const listed = JSON.parse(list.stdout) as { operations: Array<{ id: string, requiresYes: boolean }>, partnerOnly: number }
