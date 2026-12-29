@@ -3,7 +3,9 @@ import {
   analyticsRoutes,
   builderStateSchema,
   GSCDUMP_ONBOARDING_CONTRACT_VERSION,
+  gscdumpIndexPercentResponseSchema,
   gscdumpSyncProgressResponseSchema,
+  gscdumpTeamMemberRowSchema,
   indexingUrlRowSchema,
   partnerEndpointSchemas,
   partnerRoutes,
@@ -228,7 +230,30 @@ describe('@gscdump/contracts', () => {
     expect(builderStateSchema.safeParse({ dimensions: ['page'], searchType: 'blogs' }).success).toBe(false)
   })
 
-  it('validates lifecycle onboarding responses', () => {
+  it('distinguishes an unavailable Sitemap measurement from a measured zero', () => {
+    const report = {
+      trend: [],
+      invisibleUrls: [],
+      invisibleCount: 0,
+      orphanPages: [],
+      orphanCount: 0,
+      sitemaps: [],
+      summary: { currentPercent: null, totalSitemapUrls: 0, visibleUrls: 0, change7d: null, change28d: null, dataDate: '2026-12-20' },
+      meta: { siteUrl: 'example.com', syncStatus: 'synced', newestDateSynced: null, visibilityState: 'days_not_synced' },
+    }
+    expect(gscdumpIndexPercentResponseSchema.parse(report).summary.currentPercent).toBeNull()
+    const measured = { ...report, summary: { ...report.summary, currentPercent: 0, totalSitemapUrls: 40 }, meta: { ...report.meta, visibilityState: undefined } }
+    expect(gscdumpIndexPercentResponseSchema.parse(measured).summary.currentPercent).toBe(0)
+  })
+
+  it('identifies Team members by public ID with or without the old integer alias', () => {
+    const member = { publicId: 'u_1', name: null, email: 'owner@example.org', picture: null, role: 'viewer', joinedAt: 100 }
+    expect(gscdumpTeamMemberRowSchema.parse(member)).toEqual(member)
+    expect(gscdumpTeamMemberRowSchema.parse({ ...member, userId: 7 }).userId).toBe(7)
+    expect(gscdumpTeamMemberRowSchema.safeParse({ ...member, publicId: undefined, userId: 7 }).success).toBe(false)
+  })
+
+  it.each([{}, { intId: 1001, catalogSiteId: 2001 }])('validates lifecycle onboarding responses with aliases %j', (aliases) => {
     expect(partnerEndpointSchemas.getUserLifecycle.response.parse({
       contractVersion: GSCDUMP_ONBOARDING_CONTRACT_VERSION,
       userId: 'user_1',
@@ -242,8 +267,7 @@ describe('@gscdump/contracts', () => {
       },
       sites: [{
         siteId: 'site_1',
-        intId: 1001,
-        catalogSiteId: 2001,
+        ...aliases,
         externalSiteId: null,
         requestedUrl: 'sc-domain:example.com',
         gscPropertyUrl: 'sc-domain:example.com',

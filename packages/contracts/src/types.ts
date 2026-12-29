@@ -1249,7 +1249,8 @@ export interface GscdumpIndexPercentResponse {
   orphanCount: number
   sitemaps: GscdumpIndexPercentSitemap[]
   summary: {
-    currentPercent: number
+    /** Null means the Site has no measurement. Zero is a measured percentage. */
+    currentPercent: number | null
     totalSitemapUrls: number
     visibleUrls: number
     change7d: number | null
@@ -1260,6 +1261,8 @@ export interface GscdumpIndexPercentResponse {
     siteUrl: string
     syncStatus: string | null
     newestDateSynced: string | null
+    visibilityState?: string
+    visibilityMessage?: string
   }
 }
 
@@ -1418,7 +1421,8 @@ export interface GscdumpTeamRow {
 }
 
 export interface GscdumpTeamMemberRow {
-  userId: number
+  /** @deprecated Use publicId for Team member identity. */
+  userId?: number
   publicId: string
   name: string | null
   email: string
