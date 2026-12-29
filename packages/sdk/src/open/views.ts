@@ -14,7 +14,7 @@ import type {
 } from './types'
 import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS, OPEN_TARGET_MAX_CHARS, parseOpenTarget } from '@gscdump/contracts'
 import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, table, visibleLine } from './text'
-import { domainPropertyHost, noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
+import { domainPropertyHost, hostOfSiteUrl, noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
 
 export interface ViewContext {
   adapter: OpenAdapter
@@ -66,8 +66,8 @@ function normalizePageFilter(raw: string, site: OpenSiteEntry): string {
   return parsed.value.path
 }
 
-function domainScope(site: OpenSiteEntry): string | null {
-  return domainPropertyHost(site)
+function domainScope(ctx: ViewContext): string | null {
+  return domainPropertyHost(ctx.site, ctx.adapter.mode)
     ? 'Search and query totals include all hosts in the Domain property.'
     : null
 }
@@ -554,7 +554,7 @@ async function renderDaily(ctx: ViewContext): Promise<{ text: string, window: Op
   const daily = data.daily ?? []
   const text = lines(
     `${ctx.site.host}:daily  ${about}, ${windowLabel(window)} (${searchType})`,
-    domainScope(ctx.site),
+    domainScope(ctx),
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
     !hasAnyImpressions(data.totals, data.prevTotals)
@@ -596,7 +596,7 @@ async function renderPages(ctx: ViewContext): Promise<{ text: string, window: Op
     : `${sorted.length} of ${data.totalRows ?? sorted.length}`
   const text = lines(
     `${ctx.site.host}:pages  ${windowLabel(window)} (${searchType}). ${countSummary}.`,
-    domainScope(ctx.site),
+    domainScope(ctx),
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
     sorted.length > 0
@@ -638,7 +638,7 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
   const unavailableReason = sorted.length === 0 ? analyticsUnavailableReason(data) : null
   const text = lines(
     `${ctx.site.host}:queries${pageFilter ? ` for ${displayPageFilter(pageFilter)}` : ''}  ${windowLabel(window)} (${searchType}). ${countSummary}.`,
-    domainScope(ctx.site),
+    domainScope(ctx),
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
     sorted.length > 0
@@ -677,8 +677,10 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
   // Exact-URL lookup mode: `--at example.com:indexing /a /b`
   if (ctx.items.length > 0) {
     const lookupHost = ctx.targetHost ?? host
-    const lookups = await mapParallel(ctx.items, async (item) => {
-      const url = HTTP_SCHEME_RE.test(item) ? item : `https://${lookupHost}${item.startsWith('/') ? item : `/${item}`}`
+    const urls = ctx.items.map(item => HTTP_SCHEME_RE.test(item) ? item : `https://${lookupHost}${item.startsWith('/') ? item : `/${item}`}`)
+    if (ctx.adapter.mode === 'hosted' && (lookupHost !== host || urls.some(url => hostOfSiteUrl(url) !== host)))
+      throw new OpenFailure(`Use URLs on the registered host ${host} for this Site.`, 'invalid_target')
+    const lookups = await mapParallel(urls, async (url) => {
       const inspection = await ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal })
       recordStates(ctx, inspection.dataStates)
       // A Page can describe a nearby stored URL. Each batch row is an exact lookup.
@@ -931,7 +933,7 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
   const searchType = ctx.defaultSearchType
   const host = ctx.site.host
   const pageHost = ctx.targetHost ?? host
-  const hasHostMetrics = pageHost === host && !domainPropertyHost(ctx.site)
+  const hasHostMetrics = pageHost === host && !domainPropertyHost(ctx.site, ctx.adapter.mode)
   const unscoped = { _tag: 'Unknown', reason: 'This Site stores paths without the host.' } as const
 
   const [trend, queries, inspection] = await Promise.all([

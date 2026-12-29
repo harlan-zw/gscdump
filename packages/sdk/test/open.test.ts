@@ -574,6 +574,7 @@ describe('@gscdump/sdk/open', () => {
     // while preserving the requested www. host for --at indexing lookups.
     readPageInspection.mockClear()
     const domainOnlyAdapter = createFakeAdapter({
+      mode: 'local',
       listSites: vi.fn(async () => [SAMPLE_SITE]),
       readPageInspection,
     })
@@ -611,7 +612,7 @@ describe('@gscdump/sdk/open', () => {
   })
 
   it('distinguishes identical paths on different hosts in URL Inspection output', async () => {
-    const adapter = createFakeAdapter()
+    const adapter = createFakeAdapter({ mode: 'local' })
     const [batch] = await openTargets(adapter, {
       at: 'www.example.com:indexing',
       targets: ['/docs', 'https://example.com/docs'],
@@ -657,7 +658,7 @@ describe('@gscdump/sdk/open', () => {
   })
 
   it('keeps exact URL Inspection without showing another host’s path metrics', async () => {
-    const adapter = createFakeAdapter()
+    const adapter = createFakeAdapter({ mode: 'local' })
     const targets = ['https://blog.example.com/docs', 'https://www.example.com/docs']
     const pages = await openTargets(adapter, { targets, now: NOW })
     for (const page of pages) {
@@ -671,8 +672,41 @@ describe('@gscdump/sdk/open', () => {
     expect(adapter.readAnalytics).not.toHaveBeenCalled()
   })
 
-  it('keeps Domain totals off apex Page URLs even when the Site uses a URL prefix', async () => {
+  it('keeps Hosted Page metrics scoped to the registered host on a shared Domain property', async () => {
+    const client = {
+      queryFleetSummary: async () => ({
+        data: { sites: [{ siteId: 's_01', siteUrl: 'https://example.com/', gscProperty: 'sc-domain:example.com' }] },
+      }),
+      queryAnalyticsRows: async () => ({
+        data: { rows: [{ date: '2026-04-12', query: 'guide', clicks: 8, impressions: 100, position: 2 }] },
+        meta: {},
+      }),
+      listSiteIndexingUrls: async () => ({ data: { urls: [] }, meta: {} }),
+    } as unknown as GscdumpV1Client
+    const [page, list, subdomain, subdomainList, www] = await openTargets(client, {
+      targets: ['https://example.com/docs', 'example.com:queries,page=/docs', 'https://blog.example.com/docs', 'blog.example.com:pages', 'https://www.example.com/docs'],
+      now: NOW,
+    })
+    expect(page?.text).toContain('search: clicks 8')
+    expect(page?.text).toContain('"guide"')
+    expect(list?.text).toContain('"guide"')
+    expect(list?.text).not.toContain('Domain property')
+    for (const rejected of [subdomain, subdomainList, www])
+      expect(rejected?._tag).toBe('Failed')
+  })
+
+  it('rejects Hosted batch lookups outside the registered host', async () => {
+    const adapter = createFakeAdapter()
+    const [www] = await openTargets(adapter, { at: 'www.example.com:indexing', targets: ['/docs'], now: NOW })
+    const [blog] = await openTargets(adapter, { at: 'example.com:indexing', targets: ['https://blog.example.com/docs'], now: NOW })
+    expect(www?._tag).toBe('Failed')
+    expect(blog?._tag).toBe('Failed')
+    expect(adapter.readPageInspection).not.toHaveBeenCalled()
+  })
+
+  it('keeps Local Domain totals off apex Page URLs even when the Site uses a URL prefix', async () => {
     const adapter = createFakeAdapter({
+      mode: 'local',
       listSites: async () => [{ ...SAMPLE_SITE, siteUrl: 'https://example.com/', gscPropertyUrl: 'sc-domain:example.com' }],
     })
     const [page, subdomain] = await openTargets(adapter, {
@@ -712,7 +746,7 @@ describe('@gscdump/sdk/open', () => {
   })
 
   it('checks the host before converting full Page filters to paths', async () => {
-    const adapter = createFakeAdapter()
+    const adapter = createFakeAdapter({ mode: 'local' })
     const filters = ['daily,pageUrl', 'pages,page', 'queries,page']
     const rejected = await openTargets(adapter, {
       targets: filters.map(filter => `example.com:${filter}=https://blog.example.com/docs`),

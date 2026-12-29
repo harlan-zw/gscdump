@@ -171,7 +171,7 @@ export async function openTargets(
       }
 
       const sites = await loadSites()
-      const site = matchOpenSite(sites, target)
+      const site = matchOpenSite(sites, target, adapter.mode)
       const ctx = {
         adapter,
         site,
