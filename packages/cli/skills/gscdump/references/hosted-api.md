@@ -91,7 +91,6 @@ They change nothing.
 | `partner.sites.platform_properties.sql.query` | Query saved platform dates |
 | `partner.sites.position.distribution.get` | Get position distribution |
 | `partner.sites.query.trend.get` | Get unique-query trend |
-| `partner.sites.record_export.file.get` | Download a Site record export file |
 | `partner.sites.record_export.get` | Get a Site record export manifest |
 | `partner.sites.sitemaps.changes.get` | Get sitemap URL changes |
 | `partner.sites.sitemaps.export.get` | Get sitemap bulk export |

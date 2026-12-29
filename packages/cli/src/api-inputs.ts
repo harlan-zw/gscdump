@@ -30,6 +30,8 @@ interface JsonSchema {
   allOf?: JsonSchema[]
   items?: JsonSchema
   properties?: Record<string, JsonSchema>
+  /** False for a closed object. A schema for one that takes other fields too. Absent when the server drops them. */
+  additionalProperties?: boolean | JsonSchema
   required?: string[]
   description?: string
   default?: unknown
@@ -133,9 +135,9 @@ function unreadKeys(input: JsonSchema | undefined, value: unknown, root: JsonSch
     const unread = (meant.length ? meant : options).map(option => unreadKeys(option, value, root, path))
     return unread.toSorted((left, right) => left.length - right.length)[0] ?? []
   }
-  const { properties } = schema
+  const { properties, additionalProperties } = schema
   return properties
-    ? Object.entries(value).flatMap(([key, entry]) => Object.hasOwn(properties, key) ? unreadKeys(properties[key], entry, root, `${path}${key}.`) : [`${path}${key}`])
+    ? Object.entries(value).flatMap(([key, entry]) => Object.hasOwn(properties, key) ? unreadKeys(properties[key], entry, root, `${path}${key}.`) : additionalProperties ? [] : [`${path}${key}`])
     : []
 }
 

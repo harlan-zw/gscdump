@@ -18,6 +18,14 @@ export function pathOf({ id, path }: Operation): string {
   return `/api/${id.split('.')[0]}/v1${path}`
 }
 
+/** A download has no JSON answer, so `api` cannot print it. */
+export function isFile({ responses }: Operation): boolean {
+  return Object.values(responses).some(({ mediaType }) => mediaType !== undefined)
+}
+
+/** What `gscdump api` can call. */
+export const CALLABLE: readonly Operation[] = OPERATIONS.filter(operation => isCallable(operation) && !isFile(operation))
+
 const SPENDS: Readonly<Record<HttpV1Spend, string>> = {
   'sites': 'a Site of your Site allowance',
   'url-inspections': 'URL Inspections',

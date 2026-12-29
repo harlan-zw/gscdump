@@ -6,7 +6,7 @@ import process from 'node:process'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectOf, isCallable, needsYes, OPERATIONS } from '../src/api-operations'
+import { CALLABLE, effectOf, needsYes } from '../src/api-operations'
 import { runCli } from '../src/cli'
 import { CLI_SUBCOMMANDS } from '../src/command-registry'
 import { createCliRuntime } from '../src/runtime'
@@ -132,7 +132,6 @@ function listText(names: readonly string[]) {
 
 /** The operations for an agent that has no command for its task. Each row costs tokens, so it says only what a call needs. */
 function operationsText(): string {
-  const callable = OPERATIONS.filter(isCallable)
   return `<!-- Written by packages/cli/test/hosted-commands.test.ts. Run \`pnpm --filter @gscdump/cli generate\` to write it again. -->
 
 # Hosted API operations
@@ -149,7 +148,7 @@ Use a named command when there is one. Use this table when there is none.
 
 | Operation | What it does | Effect |
 | --- | --- | --- |
-${callable.filter(needsYes).map(operation => `| \`${operation.id}\` | ${operation.docs.summary} | ${effectOf(operation)} |`).join('\n')}
+${CALLABLE.filter(needsYes).map(operation => `| \`${operation.id}\` | ${operation.docs.summary} | ${effectOf(operation)} |`).join('\n')}
 
 ## Reads
 
@@ -157,7 +156,7 @@ They change nothing.
 
 | Operation | What it does |
 | --- | --- |
-${callable.filter(operation => !needsYes(operation)).map(operation => `| \`${operation.id}\` | ${operation.docs.summary} |`).join('\n')}
+${CALLABLE.filter(operation => !needsYes(operation)).map(operation => `| \`${operation.id}\` | ${operation.docs.summary} |`).join('\n')}
 `
 }
 

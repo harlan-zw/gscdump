@@ -8,7 +8,7 @@ import process from 'node:process'
 import { createGscdumpV1Client, isGscdumpV1Error } from '@gscdump/sdk/v1'
 import { defineCommand } from 'citty'
 import { bodyShapes, operationInputs, pagingOf, unreadBodyKeys } from '../api-inputs'
-import { changes, consentMessage, effectOf, isCallable, needsYes, OPERATIONS, pathOf, spendOf } from '../api-operations'
+import { CALLABLE, changes, consentMessage, effectOf, isCallable, isFile, needsYes, OPERATIONS, pathOf, spendOf } from '../api-operations'
 import { getHostedAccount, hostedCredential } from '../auth-state'
 import { apiCommandMeta } from '../command-meta'
 import { resolveCliEnvironment } from '../environment'
@@ -37,7 +37,6 @@ function nothingHappened({ code, status }: GscdumpV1Error): boolean {
 
 const PARTNER_ONLY = 'needs a partner key, and the CLI signs in as a user. Partners can call it with @gscdump/sdk'
 
-const isFile = (operation: Operation): boolean => Object.values(operation.responses).some(({ mediaType }) => mediaType !== undefined)
 const needsSite = ({ path }: Operation): boolean => path.includes('{siteId}')
 const needsUser = ({ path }: Operation): boolean => path.includes('{userId}')
 
@@ -52,11 +51,11 @@ function jsonText(value: unknown, indent?: number): string {
 }
 
 function listOperations(json: boolean): void {
-  const callable = OPERATIONS.filter(isCallable)
-  const partners = OPERATIONS.length - callable.length
+  const partners = OPERATIONS.filter(operation => !isCallable(operation)).length
+  const files = OPERATIONS.filter(operation => isCallable(operation) && isFile(operation)).map(({ id }) => id)
   if (json) {
     console.log(jsonText({
-      operations: callable.map(operation => ({
+      operations: CALLABLE.map(operation => ({
         id: operation.id,
         method: operation.method,
         path: pathOf(operation),
@@ -67,16 +66,18 @@ function listOperations(json: boolean): void {
         scopes: operation.auth.scopes,
       })),
       partnerOnly: partners,
+      files,
     }, 2))
     return
   }
   console.log([
-    `${callable.length} operations of the hosted API. Prefer a named command, when there is one.`,
-    ...callable.map(operation => `${operation.id}  ${effectOf(operation)}  ${operation.docs.summary}`),
+    `${CALLABLE.length} operations of the hosted API. Prefer a named command, when there is one.`,
+    ...CALLABLE.map(operation => `${operation.id}  ${effectOf(operation)}  ${operation.docs.summary}`),
     '',
     'Inputs and scopes: gscdump api <operation> --schema',
     'Call one: gscdump api <operation> --site <site>',
     `${partners} more operations need a partner key.`,
+    `For a file (${files.join(', ')}), run \`gscdump dump\`.`,
   ].join('\n'))
 }
 
@@ -257,24 +258,37 @@ function nextPage(paging: Paging, { data }: Page): { offset: number } | { cursor
   return hasMore === true && limit > 0 ? { offset: offset + limit } : null
 }
 
-/** A client of one operation that keeps the answer as the server sent it. The contract still checks it. */
-function rawCaller(operation: Operation, authentication: HostedAuthentication): (request: OperationRequest) => Promise<unknown> {
+interface RawCaller {
+  /** The answer as the server sent it. The contract still checks it. */
+  call: (request: OperationRequest) => Promise<unknown>
+  /** Whether a request got no answer, or an answer that is no refusal. The SDK sends some changes again after that. */
+  lostOne: () => boolean
+}
+
+function rawCaller(operation: Operation, authentication: HostedAuthentication): RawCaller {
   let raw = ''
+  let lost = 0
   const client = createGscdumpV1Client({
     apiRoot: authentication.apiRoot,
     credential: hostedCredential(authentication),
     requestContext: hostedRequestContext(resolveCliEnvironment().values),
     fetch: async (input, init) => {
       // A credential goes to the host that it belongs to, and never to one that this host names.
+      lost++
       const response = await fetch(input, { ...init, redirect: 'error' })
       raw = await response.clone().text()
+      if (response.status >= 400 && response.status < 500)
+        lost--
       return response
     },
   })
-  return async (request) => {
-    // The operation and its request come from the contract at run time, so no static type names them.
-    await client.execute(operation.id as never, request as never)
-    return JSON.parse(raw)
+  return {
+    call: async (request) => {
+      // The operation and its request come from the contract at run time, so no static type names them.
+      await client.execute(operation.id as never, request as never)
+      return JSON.parse(raw)
+    },
+    lostOne: () => lost > 0,
   }
 }
 
@@ -304,7 +318,7 @@ async function callOperation(operation: Operation, args: Record<string, unknown>
     ...(resolved ? { siteId: resolved.site.siteId } : {}),
     ...(needsUser(operation) ? { userId: (await getHostedAccount(authentication)).user.publicId } : {}),
   }
-  const call = rawCaller(operation, authentication)
+  const { call, lostOne } = rawCaller(operation, authentication)
   const paging = args.all === true ? pagingOf(operation) : null
   const indent = paging ? undefined : 2
   let position: object = {}
@@ -317,7 +331,7 @@ async function callOperation(operation: Operation, args: Record<string, unknown>
     }).catch((error: unknown) => {
       if (isGscdumpV1Error(error)) {
         // A second change can do it twice.
-        if (changes(operation) && !nothingHappened(error))
+        if (changes(operation) && (lostOne() || !nothingHappened(error)))
           Object.assign(error, { callHint: 'The change can have happened. Check the result before you send it again.' })
         printApiError(error, indent)
       }

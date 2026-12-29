@@ -33,6 +33,8 @@ interface World {
   /** The answer, or one for each request in turn. The documented example otherwise. */
   replies?: object[]
   status?: number
+  /** One status for each request in turn, in place of `status`. */
+  statuses?: number[]
   env?: Record<string, string>
   stdin?: string
   saved?: object
@@ -48,7 +50,7 @@ afterEach(async () => {
   await fs.rm(configDir, { recursive: true, force: true })
 })
 
-async function run(argv: string[], { replies, status, env = { GSCDUMP_API_KEY: KEY }, stdin, saved }: World = {}, command?: HttpV1OperationDefinition) {
+async function run(argv: string[], { replies, status, statuses, env = { GSCDUMP_API_KEY: KEY }, stdin, saved }: World = {}, command?: HttpV1OperationDefinition) {
   if (saved)
     await fs.writeFile(path.join(configDir, 'authentication.json'), JSON.stringify(saved))
   const requests: Request[] = []
@@ -64,7 +66,7 @@ async function run(argv: string[], { replies, status, env = { GSCDUMP_API_KEY: K
       .toSorted((left, right) => left.path.split('{').length - right.path.split('{').length)[0]!
     const body = replies?.[requests.length - 1] ?? operation.docs.examples.response
     bodies.push(body)
-    return Response.json(body, { status: status ?? Number(Object.keys(operation.responses)[0]) })
+    return Response.json(body, { status: statuses?.[requests.length - 1] ?? status ?? Number(Object.keys(operation.responses)[0]) })
   })
   let stdout = ''
   let stderr = ''
@@ -221,8 +223,11 @@ describe('gscdump api', () => {
 
   it('lists and describes operations without a request, also without an account', async () => {
     const list = await run(['api', '--json'], { env: {} })
-    const listed = JSON.parse(list.stdout) as { operations: Array<{ id: string, requiresYes: boolean }>, partnerOnly: number }
-    expect(listed.operations.length + listed.partnerOnly).toBe(operations.length)
+    const listed = JSON.parse(list.stdout) as { operations: Array<{ id: string, requiresYes: boolean }>, partnerOnly: number, files: string[] }
+    // A download is no JSON answer, so `api` cannot call it, and does not offer it.
+    expect(listed.files).toEqual(['partner.sites.record_export.file.get'])
+    expect(listed.operations.map(({ id }) => id)).not.toContain('partner.sites.record_export.file.get')
+    expect(listed.operations.length + listed.partnerOnly + listed.files.length).toBe(operations.length)
     expect(listed.operations).toContainEqual(expect.objectContaining({ id: 'partner.sites.delete', effect: 'changes data', requiresYes: true, requiresSite: true }))
     const text = await run(['api'], { env: {} })
     expect(text.stdout).toContain('\npartner.sites.canonical.mismatches.get  reads data  ')
@@ -256,6 +261,18 @@ describe('gscdump api', () => {
       // A call answers with JSON, so its mistakes do too.
       expect(JSON.parse(stdout), argv.join(' ')).toMatchObject({ error: { code: 'USAGE', nextCommand: null } })
     }
+  })
+
+  it('takes every field that the contract allows in a body, also one that it does not name', async () => {
+    const operation = byId('analytics.reports.query')
+    const { body } = operation.docs.examples.request as { body: { state: object } }
+    const wider = { ...body, state: { ...body.state, rowLimit: 5 } }
+    expect(operation.request.body!.safeParse(wider).success).toBe(true)
+    const { exit, requests, stderr } = await run(['api', operation.id, '--site', 'example.com', '--body', JSON.stringify(wider)])
+    expect(exit, stderr).toBe(0)
+    expect(requests).toMatchObject([{ body: { state: { rowLimit: 5 } } }])
+    // Beside `state`, the contract knows every field.
+    expect((await run(['api', operation.id, '--site', 'example.com', '--body', JSON.stringify({ ...body, dryRun: true })])).stderr).toContain('does not read dryRun.')
   })
 
   it('has no input that hides behind an option of the command itself', () => {
@@ -334,6 +351,10 @@ describe('gscdump api', () => {
       expect(lost.stderr, `${status} ${JSON.stringify(reply)}`).toContain(WARNING)
       expect(JSON.parse(lost.stdout).error.message).toContain(WARNING)
     }
+    // The SDK sends some changes again. A refusal of the second one says nothing about the first.
+    const gone = await run(remove, { statuses: [500, 404], replies: [{ error: { ...said('internal_error').error, retryable: true } }, said('site_not_found')] })
+    expect(gone.requests).toHaveLength(2)
+    expect(gone.stderr).toContain(WARNING)
     // The API said no, so nothing happened. A read changes nothing.
     for (const [status, code] of [[400, 'invalid_request'], [401, 'unauthorized'], [403, 'forbidden'], [404, 'site_not_found'], [429, 'rate_limited']] as const)
       expect((await run(remove, { status, replies: [said(code)] })).stderr, code).not.toContain('can have happened')
@@ -341,7 +362,7 @@ describe('gscdump api', () => {
   })
 
   it('prints a refusal with the code of the API, and no control codes from an answer', async () => {
-    const bad = 'Not \u001B[31myours\u001B[0m\u0007\r\u009B2K‮evil.'
+    const bad = 'Not \u001B[31myours\u001B[0m\u0007\r\u009B2K\u202Eevil.'
     const refused = await run(['api', 'partner.sites.indexing.get'], { status: 403, replies: [{ error: { code: 'forbidden', message: bad, requestId: 'req_no', retryable: false, details: { hint: bad } } }] })
     expect(refused.exit).toBe(1)
     expect(JSON.parse(refused.stdout)).toMatchObject({ error: { code: 'FAILED', nextCommand: null, api: { code: 'forbidden', status: 403, requestId: 'req_no', retryable: false, details: { hint: bad } } } })
@@ -358,6 +379,6 @@ describe('gscdump api', () => {
     for (const text of [refused.stdout, refused.stderr, listed.stdout])
       // eslint-disable-next-line no-control-regex
       expect(text).not.toMatch(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/)
-    expect(refused.stdout + listed.stdout).not.toContain('‮')
+    expect(refused.stdout + refused.stderr + listed.stdout).not.toContain('\u202E')
   })
 })

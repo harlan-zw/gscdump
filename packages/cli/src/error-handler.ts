@@ -13,7 +13,7 @@ import { isUsageError } from './command-registry'
 import { describeHostedError, describeRecordReadRefusal } from './hosted-query'
 import { HOSTED_SESSION_EXPIRED, hostedV1UnauthorizedStop, isHostedV1Error, isServerText, isSessionExpiredError } from './hosted-session'
 import { quotaStopOf } from './quota-ledger'
-import { cleanText, quotedText } from './render/layout'
+import { cleanLine, quotedText } from './render/layout'
 import { useCliRuntime } from './runtime'
 import { isUserStop, stopDetailsOf } from './stop'
 
@@ -310,7 +310,7 @@ export interface ReportCliErrorOptions {
 
 /** A message of the CLI can have lines of its own. Nothing else in it moves the cursor or changes a color. */
 function cleanMessage(text: string): string {
-  return text.split('\n').map(cleanText).join('\n')
+  return text.split('\n').map(cleanLine).join('\n')
 }
 
 /**
