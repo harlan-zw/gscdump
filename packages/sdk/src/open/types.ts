@@ -1,6 +1,7 @@
 import type {
   AnswerDataStateClient,
   GscSearchType,
+  LegacyHistoryNotice,
   OpenList,
   OpenTarget,
   SiteDataStatesClient,
@@ -80,6 +81,7 @@ export interface OpenAnalyticsResult {
   rowsTruncated?: boolean
   dataStates?: readonly OpenDataStateNotice[]
   warnings?: readonly string[]
+  legacyHistory?: LegacyHistoryNotice
   source?: 'hosted' | 'local' | 'live'
 }
 
@@ -94,6 +96,7 @@ export interface OpenFleetSiteRow {
     startDate: string | null
     endDate: string | null
     complete: boolean
+    legacyHistory?: LegacyHistoryNotice
   }
   oldestDateSynced?: string | null
   newestDateSynced?: string | null
@@ -156,8 +159,6 @@ export interface OpenPageInspection {
   userCanonical?: string | null
   dataStates?: readonly OpenDataStateNotice[]
   note?: string
-  /** The lookup stopped before the end of the stored verdicts. An exact match can exist that it did not read. */
-  incomplete?: boolean
 }
 
 export interface OpenSitemapRow {
@@ -386,11 +387,6 @@ export function hostOfSiteUrl(siteUrl: string): string {
   return parsed?.hostname ? siteHost(parsed.hostname) : siteHost(trimmed)
 }
 
-/** The same URL in two spellings, such as `https://EXAMPLE.com/a` and `https://example.com/a`. */
-export function isSameUrl(a: string, b: string): boolean {
-  return a === b || (URL.parse(a)?.href ?? a) === (URL.parse(b)?.href ?? b)
-}
-
 export function domainPropertyHost(site: OpenSiteEntry, mode: OpenAdapter['mode']): string | null {
   // Hosted Sites register one host, even when the associated property covers more.
   if (mode !== 'local')
@@ -399,31 +395,19 @@ export function domainPropertyHost(site: OpenSiteEntry, mode: OpenAdapter['mode'
   return property.toLowerCase().startsWith('sc-domain:') ? hostOfSiteUrl(property) : null
 }
 
-function ambiguousSite(wanted: string, matches: readonly OpenSiteEntry[]): OpenFailure {
-  return new OpenFailure(
-    `Multiple Sites match ${wanted}: ${matches.map(entry => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${matches[0]!.siteId}).`,
-    'site_ambiguous',
-  )
-}
-
-/** The most specific Domain property (`sc-domain:<apex>`) that covers a host. */
-function enclosingDomainSite(sites: readonly OpenSiteEntry[], wanted: string, wantedHost: string, mode: OpenAdapter['mode']): OpenSiteEntry | undefined {
-  const matches = sites.flatMap((entry) => {
-    const domain = domainPropertyHost(entry, mode)
-    return domain && (wantedHost === domain || wantedHost.endsWith(`.${domain}`)) ? [{ entry, domain }] : []
-  })
-  const [first, second] = matches.sort((a, b) => b.domain.length - a.domain.length)
-  if (first && second && first.domain.length === second.domain.length)
-    throw ambiguousSite(wanted, matches.map(({ entry }) => entry))
-  return first?.entry
-}
-
-/** The Local property that covers a Page URL. A URL prefix is first, because its paths belong to one host. */
-function coveringLocalSite(sites: readonly OpenSiteEntry[], url: string, host: string): OpenSiteEntry | undefined {
-  const [prefix] = sites
-    .filter(entry => !domainPropertyHost(entry, 'local') && url.startsWith(URL.parse(entry.siteUrl)?.href ?? entry.siteUrl))
-    .sort((a, b) => b.siteUrl.length - a.siteUrl.length)
-  return prefix ?? enclosingDomainSite(sites, host, host, 'local')
+function urlPrefixCovers(siteUrl: string, targetUrl: string): boolean {
+  if (!/^https?:\/\//i.test(siteUrl))
+    return false
+  const site = URL.parse(siteUrl)
+  const target = URL.parse(targetUrl)
+  if (!site || !target)
+    return false
+  if (site.protocol !== target.protocol || site.port !== target.port)
+    return false
+  if (siteHost(site.hostname) !== siteHost(target.hostname))
+    return false
+  const prefix = site.pathname.endsWith('/') ? site.pathname : `${site.pathname}/`
+  return target.pathname === site.pathname || target.pathname.startsWith(prefix)
 }
 
 /** Match a parsed target's Site token (`siteId`, `sc-domain:host`, or `host`) against available Sites. */
@@ -440,12 +424,6 @@ export function matchOpenSite(
   if (exactUrl.length === 1)
     return exactUrl[0]!
 
-  if (target._tag === 'Page' && mode === 'local') {
-    const covering = coveringLocalSite(sites, target.url, target.host)
-    if (covering)
-      return covering
-  }
-
   const wantedHost = target.host ?? siteHost(target.site)
   const matches = sites.filter(entry => entry.host === wantedHost)
   if (matches.length === 1)
@@ -457,13 +435,36 @@ export function matchOpenSite(
       if (domainMatch.length === 1)
         return domainMatch[0]!
     }
-    throw ambiguousSite(target.site, matches)
+    // For a Page target, prefer the most specific covering URL-prefix property when one exists.
+    if (target._tag === 'Page') {
+      const prefixMatches = matches
+        .filter(entry => urlPrefixCovers(entry.siteUrl, target.url))
+        .map(entry => ({ entry, prefixLen: URL.parse(entry.siteUrl)?.pathname.length ?? 0 }))
+        .sort((a, b) => b.prefixLen - a.prefixLen)
+      const [best, next] = prefixMatches
+      if (best && (!next || best.prefixLen > next.prefixLen))
+        return best.entry
+    }
+    throw new OpenFailure(
+      `Multiple Sites match ${target.site}: ${matches.map(entry => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${matches[0]!.siteId}).`,
+      'site_ambiguous',
+    )
   }
 
-  // A Domain property that covers the host is a better answer than the www or apex sibling below.
-  const domainSite = enclosingDomainSite(sites, target.site, wantedHost, mode)
-  if (domainSite)
-    return domainSite
+  // Prefer the most specific enclosing Domain property (`sc-domain:<apex>`) before www/apex aliases.
+  const domainMatches = sites.flatMap((entry) => {
+    const domain = domainPropertyHost(entry, mode)
+    return domain && (wantedHost === domain || wantedHost.endsWith(`.${domain}`)) ? [{ entry, domain }] : []
+  })
+  const [first, second] = domainMatches.sort((a, b) => b.domain.length - a.domain.length)
+  if (first) {
+    if (!second || first.domain.length > second.domain.length)
+      return first.entry
+    throw new OpenFailure(
+      `Multiple Sites match ${target.site}: ${domainMatches.map(({ entry }) => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${first.entry.siteId}).`,
+      'site_ambiguous',
+    )
+  }
 
   // Only Site and List shortcuts can alias www and apex. A Page needs a property covering its URL.
   const counterpart = wantedHost.startsWith('www.') ? wantedHost.slice(4) : `www.${wantedHost}`
@@ -476,7 +477,10 @@ export function matchOpenSite(
       if (domainMatch.length === 1)
         return domainMatch[0]!
     }
-    throw ambiguousSite(target.site, counterpartMatches)
+    throw new OpenFailure(
+      `Multiple Sites match ${target.site}: ${counterpartMatches.map(entry => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${counterpartMatches[0]!.siteId}).`,
+      'site_ambiguous',
+    )
   }
 
   const available = sites.length > 0

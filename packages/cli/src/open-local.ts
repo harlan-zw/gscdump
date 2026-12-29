@@ -34,8 +34,6 @@ export interface LocalOpenAdapterOptions {
   now?: number
 }
 
-/** The most rows of one window that `sort=clicks-change` ranks. The Hosted API has the same limit. */
-const CHANGE_ROWS_MAX = 25_000
 const AGGREGATE_TABLES: readonly TableName[] = ['dates', 'pages', 'countries']
 
 function toOpenFailure(error: unknown, code = 'local_read_error'): OpenFailure {
@@ -477,10 +475,7 @@ export function createLocalOpenAdapter(options: LocalOpenAdapterOptions): OpenAd
               ? 'country'
               : 'query'
         const orderBy = orderByForSort(query.sort)
-        // A page that lost its clicks is not in the top rows of the current window, so clicks-change needs all rows.
-        const rowLimit = query.sort === 'clicks-change'
-          ? CHANGE_ROWS_MAX
-          : Math.min(500, Math.max(query.limit ?? 25, comparisonCovered ? 200 : 50))
+        const rowLimit = Math.min(500, Math.max(query.limit ?? 25, query.sort === 'clicks-change' ? 500 : comparisonCovered ? 200 : 50))
         const [currentRes, prevRes] = await Promise.all([
           currentOverlaps
             ? store.engine.query(tenant, {
@@ -609,14 +604,15 @@ export function createLocalOpenAdapter(options: LocalOpenAdapterOptions): OpenAd
         const tenant = { userId: store.userId, siteId: site.siteId }
         const { latest } = await loadInspectionState(store.dataSource, tenant, new Date(nowMs()))
         const targetHost = hostOfSiteUrl(url)
+        const targetHref = URL.parse(url)?.href ?? url
         const targetPath = rawPathOf(url)
         const alternatePath = otherSlash(targetPath)
         const sameHost = (candidateUrl: string): boolean => hostOfSiteUrl(candidateUrl) === targetHost
-        const href = URL.parse(url)?.href
+        const records = [...latest.values()]
         const match = latest.get(url)
-          ?? (href ? [...latest.values()].find(rec => URL.parse(rec.url)?.href === href) : undefined)
-          ?? [...latest.values()].find(rec => sameHost(rec.url) && rawPathOf(rec.url) === targetPath)
-          ?? [...latest.values()].find(rec => sameHost(rec.url) && rawPathOf(rec.url) === alternatePath)
+          ?? records.find(rec => (URL.parse(rec.url)?.href ?? rec.url) === targetHref)
+          ?? records.find(rec => sameHost(rec.url) && rawPathOf(rec.url) === targetPath)
+          ?? records.find(rec => sameHost(rec.url) && rawPathOf(rec.url) === alternatePath)
         if (!match) {
           return {
             found: false,

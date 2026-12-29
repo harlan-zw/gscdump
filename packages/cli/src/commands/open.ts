@@ -159,7 +159,7 @@ export const openCommand = defineCommand({
     if (startDate && endDate && startDate > endDate)
       throw commandLineError('--end must be on or after --start.')
     if (startDate && endDate && inclusiveDayCount(startDate, endDate) > OPEN_MAX_DAYS)
-      throw commandLineError(`--start to --end can span at most ${OPEN_MAX_DAYS} days.`)
+      throw commandLineError(`Date range cannot exceed ${OPEN_MAX_DAYS} days.`)
 
     const searchType = parseSearchType(args.type, '--type') ?? 'web'
     const { adapter } = await resolveOpenAdapter(args as Record<string, unknown>)

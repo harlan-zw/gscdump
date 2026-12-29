@@ -30,12 +30,10 @@ export type OpenTargetParseResult
     | { _tag: 'Err', error: string }
 
 const HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
-// Hosted IDs, then the IDs of a Local Store: `encodeSiteId` in `gscdump/tenant`
-// writes `d_example.com` for a Domain property and `h_example.com` for a URL prefix.
-const SITE_ID_RE = /^(?:s_[\w-]+|(?:[dh]|sc-creator-profile)_[\w.-]+)$/
-const MS_PER_DAY = 86_400_000
+const SITE_ID_RE = /^(?:s_[\w-]+|[dh]_[\w.-]+)$/
 const HTTP_SCHEME_RE = /^https?:\/\//i
 const ANY_SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//i
+const MS_PER_DAY = 86_400_000
 
 /** Normalize a hostname for Site matching: trim, lowercase, drop trailing dot. */
 export function siteHost(value: string): string {
@@ -63,7 +61,7 @@ function parseSiteToken(token: string): { site: string, host: string | null } | 
 /**
  * Parse one `open` target:
  * - `sites`
- * - `<host>` / `sc-domain:<host>` / `<siteId>` (Hosted `s_...`, Local `d_...` or `h_...`)
+ * - `<host>` / `sc-domain:<host>` / `<siteId>`
  * - `<site>:<list>[,key=value...]`
  * - `https://<host>/<path>` (full Page URL; commas stay part of the URL)
  */
@@ -181,12 +179,17 @@ export const openTargetsRequestSchema = z.strictObject({
       message: 'endDate must be on or after startDate.',
     })
   }
-  if (value.startDate && value.endDate && (Date.parse(value.endDate) - Date.parse(value.startDate)) / MS_PER_DAY + 1 > OPEN_MAX_DAYS) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['startDate'],
-      message: `startDate to endDate can span at most ${OPEN_MAX_DAYS} days.`,
-    })
+  if (value.startDate && value.endDate && value.startDate <= value.endDate) {
+    const startMs = Date.parse(`${value.startDate}T00:00:00Z`)
+    const endMs = Date.parse(`${value.endDate}T00:00:00Z`)
+    const span = Math.floor((endMs - startMs) / MS_PER_DAY) + 1
+    if (span > OPEN_MAX_DAYS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['endDate'],
+        message: `Date range cannot exceed ${OPEN_MAX_DAYS} days.`,
+      })
+    }
   }
 })
 

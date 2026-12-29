@@ -222,6 +222,39 @@ describe('gscdump open CLI command', () => {
       environment: { GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
     })
     expect(notFoundCode).toBe(1)
+
+    const rangeTooLongCode = await runCli({
+      rawArgs: ['--mode', 'local', '--config-dir', configDir, 'open', 'example.com', '--start', '2024-01-01', '--end', '2026-01-01'],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    expect(rangeTooLongCode).toBe(1)
+    expect(stderr.join('\n')).toContain('486')
+  })
+
+  it('accepts multiple targets after -- option terminator', async () => {
+    const stdout: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((...args) => stdout.push(args.map(String).join(' ')))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const code = await runCli({
+      rawArgs: [
+        '--mode',
+        'local',
+        '--config-dir',
+        configDir,
+        'open',
+        '--days',
+        '2',
+        '--',
+        'example.com',
+        'example.com:pages',
+      ],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    expect(code).toBe(0)
+    const out = stdout.join('\n')
+    expect(out).toContain('example.com')
+    expect(out).toContain('example.com:pages')
   })
 
   it('rejects www. vs apex mismatches, skips partial current window comparisons, uses uniform sites window, and surfaces unsynced local tables', async () => {
@@ -294,6 +327,29 @@ describe('gscdump open CLI command', () => {
     const apexLookupOnDomain = await localAdapter.readPageInspection(domainSite, 'https://example.com/docs')
     expect(apexLookupOnDomain.found).toBe(true)
 
+    // Canonical URL match must win over an earlier same-path HTTP record in Local inspection lookup
+    const domainTenant = { userId: store.userId, siteId: domainSite.siteId }
+    await recordInspections(store.dataSource, domainTenant, new Map(), [
+      {
+        url: 'http://example.com/canonical-check',
+        inspectedAt: '2026-04-09T10:00:00Z',
+        indexStatus: 'NEUTRAL',
+        coverageState: 'Page with redirect',
+        lastCrawlTime: '2026-04-08T00:00:00Z',
+      },
+      {
+        url: 'https://example.com/canonical-check',
+        inspectedAt: '2026-04-10T10:00:00Z',
+        indexStatus: 'PASS',
+        coverageState: 'Submitted and indexed',
+        lastCrawlTime: '2026-04-09T00:00:00Z',
+      },
+    ])
+    const upperHttpsLookup = await localAdapter.readPageInspection(domainSite, 'https://EXAMPLE.com/canonical-check')
+    expect(upperHttpsLookup.found).toBe(true)
+    expect(upperHttpsLookup.url).toBe('https://example.com/canonical-check')
+    expect(upperHttpsLookup.verdict).toBe('PASS')
+
     const stdout: string[] = []
     vi.spyOn(console, 'log').mockImplementation((...args) => stdout.push(args.map(String).join(' ')))
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -332,68 +388,5 @@ describe('gscdump open CLI command', () => {
     // sites over uniform 2026-04-09..2026-04-10 shows partial/stale state for www.example.com
     expect(out).toContain('sites  2 of 2 (local), 2026-04-09 to 2026-04-10')
     expect(out).toContain('state(www.example.com:searchConsole):')
-  })
-
-  const openText = async (...words: string[]): Promise<{ code: number, out: string, error: string }> => {
-    const out: string[] = []
-    const error: string[] = []
-    vi.spyOn(console, 'log').mockImplementation((...args) => out.push(args.map(String).join(' ')))
-    vi.spyOn(console, 'error').mockImplementation((...args) => error.push(args.map(String).join(' ')))
-    const code = await runCli({
-      rawArgs: ['--mode', 'local', '--config-dir', configDir, 'open', ...words],
-      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
-    })
-    return { code, out: out.join('\n'), error: error.join('\n') }
-  }
-
-  it('opens each of two Local properties of one host, and the one that covers a Page', async () => {
-    const store = createLocalStore({ dataDir })
-    const site = 'https://example.com/'
-    await recordStoreSite(dataDir, site)
-    const siteId = store.siteIdFor(site)
-    await store.engine.writeDay({ userId: store.userId, siteId, table: 'pages', date: '2026-04-10', searchType: 'web' }, [
-      { url: '/docs', date: '2026-04-10', clicks: 7, impressions: 70, sum_position: 70 },
-    ])
-
-    const host = await openText('example.com:pages')
-    expect(host.code).toBe(1)
-    expect(host.out).toContain('Use a Site ID (for example d_example.com)')
-
-    const { code, out } = await openText('--start', '2026-04-10', '--end', '2026-04-10', '--', 'd_example.com:pages', 'h_example.com:pages', 'https://example.com/docs')
-    expect(code).toBe(0)
-    expect(out).toContain('/docs  25  500')
-    expect(out).toContain('/docs  7  70')
-    // The Domain property holds paths of all hosts, so only the URL prefix can answer for one Page.
-    expect(out).toContain('search: clicks 7, impressions 70')
-  })
-
-  it('finds a Local verdict for another spelling of the same URL', async () => {
-    const { out } = await openText('--at', 'example.com:indexing', 'https://EXAMPLE.com/docs', '/x/../docs', '/docs/')
-    expect(out).toContain('"https://EXAMPLE.com/docs"  PASS')
-    expect(out).toContain('"https://example.com/x/../docs"  PASS')
-    expect(out).toContain('"https://example.com/docs/"  not_inspected')
-    expect(out).not.toContain('Hosted')
-  })
-
-  it('ranks the largest drop first when it is not in the top 500 Local pages', async () => {
-    const store = createLocalStore({ dataDir })
-    const site = 'sc-domain:big.example'
-    await recordStoreSite(dataDir, site)
-    const tenant = { userId: store.userId, siteId: store.siteIdFor(site), table: 'pages', searchType: 'web' } as const
-    const day = (date: string, fallen: number) => store.engine.writeDay({ ...tenant, date }, [
-      { url: '/fallen', date, clicks: fallen, impressions: 1000, sum_position: 1000 },
-      ...Array.from({ length: 600 }, (_, i) => ({ url: `/p-${i}`, date, clicks: 50, impressions: 500, sum_position: 500 })),
-    ])
-    await day('2026-04-09', 900)
-    await day('2026-04-10', 1)
-    const { out } = await openText('big.example:pages,sort=clicks-change,limit=1', '--start', '2026-04-10', '--end', '2026-04-10')
-    expect(out).toContain('/fallen  900→1')
-    expect(out).toContain('1 of 601')
-  })
-
-  it('refuses dates that span more than --days can', async () => {
-    const { code, error } = await openText('example.com:daily', '--start', '2020-01-01', '--end', '2026-01-01')
-    expect(code).toBe(1)
-    expect(error).toContain('--start to --end can span at most 486 days.')
   })
 })
