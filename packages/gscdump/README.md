@@ -44,6 +44,8 @@ const client = googleSearchConsole('ya29.xxx', {
 
 Request hooks run after authentication. The client awaits each hook, including arrays of hooks.
 If you omit retry settings, requests use three retries and respect Google's `Retry-After` header.
+`timeout` is the deadline of each attempt, body included. The default is 30 seconds. A `signal` cancels the whole call and does not replace the deadline.
+A URL Inspection, an Indexing API notification, and a Sitemap submission are not repeated when no answer comes back, because Google can have counted them.
 
 Use `gscdump/query` to build a request. `client.query()` paginates through Google's 25,000-row pages and yields each non-empty batch.
 
