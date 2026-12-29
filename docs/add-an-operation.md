@@ -73,7 +73,7 @@ A call that can use up an allowance names it in `spends`, also when that happens
 | `indexnow-urls` | URLs that a Site can send with IndexNow in a day |
 | `google-submissions` | URLs that a Site can send to the Google Indexing API in a day |
 
-The OpenAPI documents show it as `x-gscdump-spends`. `gscdump api` asks before such a call.
+The OpenAPI documents show it as `x-gscdump-spends`. A client can then ask before such a call.
 
 ## An operation that exists
 
