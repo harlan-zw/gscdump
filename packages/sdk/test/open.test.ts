@@ -610,6 +610,31 @@ describe('@gscdump/sdk/open', () => {
     expect(wwwFallback[1]?.text).toContain('No Site matches blog.example.com')
   })
 
+  it('rejects a full Page URL on a different URL-prefix host', async () => {
+    const adapter = createFakeAdapter({
+      listSites: async () => [{ ...SAMPLE_SITE, siteUrl: 'https://www.example.com/', host: 'www.example.com' }],
+    })
+    const [page] = await openTargets(adapter, { targets: ['https://example.com/docs'], now: NOW })
+    expect(page?._tag).toBe('Failed')
+    expect(adapter.readAnalytics).not.toHaveBeenCalled()
+    expect(adapter.readPageInspection).not.toHaveBeenCalled()
+  })
+
+  it('keeps exact URL Inspection without showing another host’s path metrics', async () => {
+    const adapter = createFakeAdapter()
+    const targets = ['https://blog.example.com/docs', 'https://www.example.com/docs']
+    const pages = await openTargets(adapter, { targets, now: NOW })
+    for (const page of pages) {
+      expect(page._tag).toBe('Opened')
+      expect(page.text).toContain('search: unknown')
+      expect(page.text).toContain('queries: unknown')
+      expect(page.text).toContain('indexing: verdict PASS')
+      expect(page.text).not.toContain('page=/docs')
+      expect(adapter.readPageInspection).toHaveBeenCalledWith(SAMPLE_SITE, page.target, expect.anything())
+    }
+    expect(adapter.readAnalytics).not.toHaveBeenCalled()
+  })
+
   it('skips hosted comparison when the current window is only partially covered', async () => {
     const queryAnalyticsRows = vi.fn(async () => ({
       data: { rows: [{ date: '2026-04-06', clicks: 20, impressions: 200, ctr: 0.1, position: 3 }] },

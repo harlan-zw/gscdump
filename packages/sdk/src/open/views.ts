@@ -914,10 +914,17 @@ export async function renderList(ctx: ViewContext, list: OpenList): Promise<{ te
 export async function renderPage(ctx: ViewContext, url: string, path: string): Promise<{ text: string, window: OpenWindow }> {
   const window = resolveCtxWindow(ctx)
   const searchType = ctx.defaultSearchType
+  const host = ctx.site.host
+  const pageHost = ctx.targetHost ?? host
+  const unscoped = { _tag: 'Unknown', reason: 'This Site stores paths without the host.' } as const
 
   const [trend, queries, inspection] = await Promise.all([
-    settle(ctx.adapter.readAnalytics(ctx.site, { kind: 'timeseries', window, searchType, page: path, includeComparison: true, signal: ctx.signal })),
-    settle(ctx.adapter.readAnalytics(ctx.site, { kind: 'page-queries', window, searchType, page: path, limit: 10, includeComparison: true, signal: ctx.signal })),
+    pageHost === host
+      ? settle(ctx.adapter.readAnalytics(ctx.site, { kind: 'timeseries', window, searchType, page: path, includeComparison: true, signal: ctx.signal }))
+      : unscoped,
+    pageHost === host
+      ? settle(ctx.adapter.readAnalytics(ctx.site, { kind: 'page-queries', window, searchType, page: path, limit: 10, includeComparison: true, signal: ctx.signal }))
+      : unscoped,
     settle(ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal })),
   ])
 
@@ -928,10 +935,11 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
   if (inspection._tag === 'Read')
     recordStates(ctx, inspection.data.dataStates)
 
-  const host = ctx.site.host
-  const pageHost = ctx.targetHost ?? host
   const text = lines(
     `${pageHost}${path}  ${windowLabel(window)} (${searchType})`,
+    pageHost === host && ctx.site.siteUrl.toLowerCase().startsWith('sc-domain:')
+      ? 'Search and query totals include this path across all hosts in the Domain property.'
+      : null,
     ...formatDataStates(ctx.dataStates),
     part(trend, 'search', (data) => {
       if (!hasAnyImpressions(data.totals, data.prevTotals))
@@ -965,7 +973,9 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
       )
     }),
     ...(trend._tag === 'Read' ? (trend.data.warnings ?? []).map(visibleLine) : []),
-    `next: ${host}:daily,page=${path} | ${host}:queries,page=${path} | ${host}:indexing`,
+    pageHost === host
+      ? `next: ${host}:daily,page=${path} | ${host}:queries,page=${path} | ${host}:indexing`
+      : `next: ${pageHost}:indexing`,
   )
   return { text, window }
 }

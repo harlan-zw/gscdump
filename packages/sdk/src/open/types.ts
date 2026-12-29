@@ -387,7 +387,7 @@ export function hostOfSiteUrl(siteUrl: string): string {
 /** Match a parsed target's Site token (`siteId`, `sc-domain:host`, or `host`) against available Sites. */
 export function matchOpenSite(
   sites: readonly OpenSiteEntry[],
-  target: { site: string, host: string | null },
+  target: Exclude<OpenTarget, { _tag: 'Sites' }>,
 ): OpenSiteEntry {
   const byId = sites.find(entry => entry.siteId === target.site)
   if (byId)
@@ -414,9 +414,9 @@ export function matchOpenSite(
     )
   }
 
-  // Fall back to the `www.` / apex counterpart when no exact host matches.
+  // Only Site and List shortcuts can alias www and apex. A Page needs a property covering its URL.
   const counterpart = wantedHost.startsWith('www.') ? wantedHost.slice(4) : `www.${wantedHost}`
-  const counterpartMatches = sites.filter(entry => entry.host === counterpart)
+  const counterpartMatches = target._tag === 'Page' ? [] : sites.filter(entry => entry.host === counterpart)
   if (counterpartMatches.length === 1)
     return counterpartMatches[0]!
   if (counterpartMatches.length > 1) {
