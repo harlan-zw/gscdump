@@ -115,12 +115,11 @@ export interface HttpV1ResourceReference {
   idFrom: `params.${string}` | 'principal.id'
 }
 
-export interface HttpV1OperationDefinition {
+interface HttpV1OperationBase {
   id: string
   method: HttpV1Method
   path: `/${string}`
   visibility: HttpV1Visibility
-  semantics: HttpV1Semantics
   auth: {
     credentials: readonly HttpV1Credential[]
     scopes: readonly HttpV1Scope[]
@@ -137,11 +136,6 @@ export interface HttpV1OperationDefinition {
     reads: readonly HttpV1ResourceReference[]
     changes: readonly HttpV1ResourceReference[]
   }
-  /**
-   * What a call can use up, now or later. A call that starts something with a
-   * cost says so too, such as a watched URL that Google is asked about again.
-   */
-  spends?: HttpV1Spend
   lifecycle: {
     introduced: `${number}.${number}.${number}`
     deprecated?: `${number}.${number}.${number}`
@@ -157,6 +151,19 @@ export interface HttpV1OperationDefinition {
     }
   }
 }
+
+/**
+ * `spends` is what a call can use up, now or later. A call that starts something with a
+ * cost says so too, such as a watched URL that Google is asked about again.
+ *
+ * `sites` counts what an account has, so a repeat changes nothing. Every other spend goes
+ * down with use, and a lost answer does not say whether it did. Such a call is sent once.
+ */
+type HttpV1SpendRule
+  = | { spends?: 'sites', semantics: HttpV1Semantics }
+    | { spends: Exclude<HttpV1Spend, 'sites'>, semantics: HttpV1Semantics & { retry: 'never' } }
+
+export type HttpV1OperationDefinition = HttpV1OperationBase & HttpV1SpendRule
 
 export interface HttpV1Surface<
   TOperations extends Readonly<Record<string, HttpV1OperationDefinition>> = Readonly<Record<string, HttpV1OperationDefinition>>,
@@ -374,8 +381,8 @@ function assertOperation(operation: HttpV1OperationDefinition): void {
     throw new TypeError(`${operation.id}: user_key queries must use primary consistency`)
   }
 
-  if (operation.semantics.idempotent && operation.semantics.retry !== 'idempotent')
-    throw new TypeError(`${operation.id}: idempotent operations must use the idempotent retry policy`)
+  if (operation.semantics.kind === 'query' && operation.semantics.retry !== 'idempotent')
+    throw new TypeError(`${operation.id}: query operations must use the idempotent retry policy`)
   if (!operation.semantics.idempotent && operation.semantics.retry !== 'never')
     throw new TypeError(`${operation.id}: non-idempotent operations cannot be retried automatically`)
   if (operation.auth.credentials.length === 0 || operation.auth.scopes.length === 0)

@@ -98,6 +98,9 @@ A call that can use up an allowance names it in `spends`, also when that happens
 
 The OpenAPI documents show it as `x-gscdump-spends`. `gscdump api` asks before such a call.
 
+A call that spends anything but `sites` must have `retry: 'never'`, or it does not compile.
+A lost answer does not say whether the quota went down. Give an operation that submits a Sitemap `retry: 'never'` too.
+
 ## An operation that exists
 
 Its ID, path, scopes and fields are public. Do not rename or remove one.

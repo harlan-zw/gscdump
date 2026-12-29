@@ -6,8 +6,6 @@ import { createGscdumpV1Protocol } from '../packages/contracts/src/v1/operations
 
 const docsRoot = fileURLToPath(new URL('.', import.meta.url))
 
-const numberWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
-
 async function rateLimitTableRowCount(): Promise<number> {
   const contract = await readFile(`${docsRoot}hosted-api-v1.md`, 'utf8')
   const section = contract.split(/^## /m).find(chunk => chunk.startsWith('Rate limits and lifecycle signaling'))
@@ -45,10 +43,8 @@ describe('hosted-v1 guide doc consistency', () => {
       throw new Error('missing "## Idempotency and retries" section in docs/gscdump-sdk/api/2.hosted-http.md')
     const registryIds = publicNeverRetryOperationIds()
     const bullets = [...section.matchAll(/^- `([a-z][a-z0-9._]+)`$/gm)].map(match => match[1]).sort()
-    const countWord = section.match(/^(\w+) mutations are non-idempotent/m)?.[1]?.toLowerCase()
-    expect(countWord, `doc says "${countWord}" mutations but the registry has ${registryIds.length}`).toBe(
-      numberWords[registryIds.length],
-    )
+    const count = section.match(/^These (\d+) mutations use/m)?.[1]
+    expect(count, `doc says "${count}" mutations but the registry has ${registryIds.length}`).toBe(String(registryIds.length))
     expect(bullets, 'doc list does not match the public retry:"never" registry operations').toEqual(registryIds)
   })
 })

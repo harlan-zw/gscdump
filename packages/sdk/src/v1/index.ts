@@ -6,6 +6,7 @@ export {
 export type {
   CreateGscdumpV1ClientOptions,
   GscdumpV1Client,
+  GscdumpV1ClientErrorCode,
   GscdumpV1CredentialResolver,
   GscdumpV1ErrorOptions,
   GscdumpV1ExecuteOptions,

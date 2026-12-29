@@ -120,7 +120,9 @@ A mutation response means its declared synchronous effects completed. If work
 continues asynchronously, the endpoint returns `202` with an explicit job
 resource; it does not return a successful synchronous shape while dropping an
 unawaited effect. Each descriptor declares intrinsic idempotency and retry
-semantics. Current v1 does not define a result-replay contract for
+semantics. An operation that submits a URL or a Sitemap, or that spends URL
+Inspections or Submissions, is never retried automatically, even when it is
+idempotent. Current v1 does not define a result-replay contract for
 `Idempotency-Key`.
 
 ## HTTP compatibility and errors

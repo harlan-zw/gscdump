@@ -51,7 +51,10 @@ export interface GscdumpV1RetryOptions {
   maxAttempts?: number
   /** Deterministic exponential-backoff base. Defaults to 250 ms. */
   baseDelayMs?: number
-  /** Backoff ceiling. Defaults to 2 seconds. Retry-After can exceed this ceiling. */
+  /**
+   * Backoff ceiling. Defaults to 2 seconds. Retry-After can exceed this ceiling, up to 60 seconds.
+   * The client does not wait for a longer one: it throws the error at once.
+   */
   maxDelayMs?: number
 }
 
@@ -77,14 +80,22 @@ export interface GscdumpV1ExecuteOptions {
   idempotencyKey?: string
 }
 
-export type GscdumpV1SdkErrorCode
-  = GscdumpV1ErrorEnvelope['error']['code']
-    | 'aborted'
+/**
+ * The codes that the SDK gives an error itself. Every other code came from the API.
+ *
+ * `upstream_unavailable` is a 408, a 429, or a 5xx without a v1 error, such as a
+ * gateway page. The API did not write it, so it says nothing about the contract.
+ */
+export type GscdumpV1ClientErrorCode
+  = | 'aborted'
     | 'credential_resolution'
     | 'network_error'
     | 'protocol_error'
     | 'request_validation'
     | 'response_validation'
+    | 'upstream_unavailable'
+
+export type GscdumpV1SdkErrorCode = GscdumpV1ErrorEnvelope['error']['code'] | GscdumpV1ClientErrorCode
 
 export interface GscdumpV1ErrorOptions {
   code: GscdumpV1SdkErrorCode
@@ -162,6 +173,7 @@ interface PreparedRequest {
 }
 
 const DEFAULT_API_ROOT = 'https://gscdump.com/api'
+const MAX_RETRY_AFTER_MS = 60_000
 
 function validationDetails(cause: unknown): Record<string, unknown> {
   if (typeof cause === 'object' && cause !== null && 'issues' in cause)
@@ -194,6 +206,11 @@ function responseValidationError(
     details: validationDetails(cause),
     cause,
   })
+}
+
+/** Statuses that say "not now". Without a v1 error, the edge or a crash wrote the answer. */
+function isUnavailableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500
 }
 
 function clampInteger(value: number | undefined, fallback: number, min: number, max: number): number {
@@ -446,25 +463,27 @@ function awaitWithAbort<T>(
   })
 }
 
-function parseRetryAfter(value: string | null, now: number): number | undefined {
+/** Milliseconds, or 0 when the header is absent or unreadable. */
+function parseRetryAfter(value: string | null, now: number): number {
   if (value === null)
-    return undefined
+    return 0
   const seconds = Number(value)
   if (Number.isFinite(seconds) && seconds >= 0)
     return Math.ceil(seconds * 1_000)
   const date = Date.parse(value)
-  if (Number.isNaN(date))
-    return undefined
-  return Math.max(0, date - now)
+  return Number.isNaN(date) ? 0 : Math.max(0, date - now)
 }
 
+/** How long to wait for the next attempt, or null when the server asks for more than the client may wait. */
 function retryDelay(
   attempt: number,
-  retryAfter: string | null,
+  retryAfterMs: number,
   options: ResolvedRetryOptions,
-): number {
+): number | null {
+  if (retryAfterMs > Math.max(MAX_RETRY_AFTER_MS, options.maxDelayMs))
+    return null
   const exponential = Math.min(options.maxDelayMs, options.baseDelayMs * 2 ** Math.max(0, attempt - 1))
-  return Math.max(exponential, parseRetryAfter(retryAfter, Date.now()) ?? 0)
+  return Math.max(exponential, retryAfterMs)
 }
 
 function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
@@ -481,13 +500,6 @@ function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
     }
     signal?.addEventListener('abort', onAbort, { once: true })
   })
-}
-
-async function readJson(response: Response): Promise<unknown> {
-  const text = await response.text()
-  if (!text)
-    return null
-  return JSON.parse(text) as unknown
 }
 
 function requestIdFrom(response: Response): string | undefined {
@@ -632,8 +644,19 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
     }
     return pending
 
+    /** Waits until the next attempt, or throws the error when there is none. */
+    async function waitOrThrow(error: GscdumpV1Error, attempt: number, retryAfterMs = 0): Promise<void> {
+      const delay = canRetry && error.retryable && attempt < retryOptions.maxAttempts
+        ? retryDelay(attempt, retryAfterMs, retryOptions)
+        : null
+      if (delay === null)
+        throw error
+      await waitForRetry(delay, operation, executeOptions)
+    }
+
     async function performRequest(): Promise<unknown> {
-      for (let attempt = 1; attempt <= retryOptions.maxAttempts; attempt++) {
+      // `waitOrThrow` ends the loop at the last attempt.
+      for (let attempt = 1; ; attempt++) {
         if (executeOptions.signal?.aborted) {
           throw abortedRequestError(operation, executeOptions)
         }
@@ -650,6 +673,17 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
         if (executeOptions.signal?.aborted)
           throw abortedRequestError(operation, executeOptions)
 
+        const connectionLost = (cause: unknown): GscdumpV1Error => isAbortError(cause, executeOptions.signal)
+          ? abortedRequestError(operation, executeOptions, cause)
+          : new GscdumpV1Error({
+              code: 'network_error',
+              message: `${operation.id}: network request failed`,
+              requestId: executeOptions.requestId,
+              retryable: canRetry,
+              details: { attempts: attempt },
+              cause,
+            })
+
         let response: Response
         try {
           response = await fetchImpl(url, {
@@ -660,21 +694,8 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
           })
         }
         catch (cause) {
-          if (isAbortError(cause, executeOptions.signal)) {
-            throw abortedRequestError(operation, executeOptions, cause)
-          }
-          if (canRetry && attempt < retryOptions.maxAttempts) {
-            await waitForRetry(retryDelay(attempt, null, retryOptions), operation, executeOptions)
-            continue
-          }
-          throw new GscdumpV1Error({
-            code: 'network_error',
-            message: `${operation.id}: network request failed`,
-            requestId: executeOptions.requestId,
-            retryable: canRetry,
-            details: { attempts: attempt },
-            cause,
-          })
+          await waitOrThrow(connectionLost(cause), attempt)
+          continue
         }
 
         const requestId = requestIdFrom(response) ?? executeOptions.requestId
@@ -689,17 +710,38 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
             throw responseValidationError(operation.id, response.status, requestId, cause)
           }
         }
-        let payload: unknown
+        let text: string
         try {
-          payload = await readJson(response)
+          text = await response.text()
         }
         catch (cause) {
-          if (isAbortError(cause, executeOptions.signal))
-            throw abortedRequestError(operation, executeOptions, cause)
-          throw responseValidationError(operation.id, response.status, requestId, cause)
+          await waitOrThrow(connectionLost(cause), attempt)
+          continue
         }
         if (executeOptions.signal?.aborted)
           throw abortedRequestError(operation, executeOptions)
+
+        const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'), Date.now())
+        const unreadable = (cause: unknown): GscdumpV1Error => isUnavailableStatus(response.status)
+          ? new GscdumpV1Error({
+              code: 'upstream_unavailable',
+              message: `${operation.id}: the API is not available now (status ${response.status})`,
+              status: response.status,
+              requestId,
+              retryable: canRetry,
+              details: { attempts: attempt, ...(retryAfterMs > 0 && { retryAfterMs }) },
+              cause,
+            })
+          : responseValidationError(operation.id, response.status, requestId, cause)
+
+        let payload: unknown
+        try {
+          payload = text ? JSON.parse(text) : null
+        }
+        catch (cause) {
+          await waitOrThrow(unreadable(cause), attempt, retryAfterMs)
+          continue
+        }
 
         if (responseContract) {
           try {
@@ -726,7 +768,8 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
           envelope = protocol.schemas.errorEnvelope.client.parse(payload)
         }
         catch (cause) {
-          throw responseValidationError(operation.id, response.status, requestId, cause)
+          await waitOrThrow(unreadable(cause), attempt, retryAfterMs)
+          continue
         }
         if (!(operation.errors as readonly string[]).includes(envelope.error.code)) {
           throw new GscdumpV1Error({
@@ -739,31 +782,15 @@ export function createGscdumpV1Client(options: CreateGscdumpV1ClientOptions): Gs
           })
         }
 
-        const apiError = new GscdumpV1Error({
+        await waitOrThrow(new GscdumpV1Error({
           code: envelope.error.code,
           message: envelope.error.message,
           status: response.status,
           requestId: envelope.error.requestId,
           retryable: envelope.error.retryable,
           details: envelope.error.details ?? {},
-        })
-        if (canRetry && apiError.retryable && attempt < retryOptions.maxAttempts) {
-          await waitForRetry(
-            retryDelay(attempt, response.headers.get('retry-after'), retryOptions),
-            operation,
-            executeOptions,
-          )
-          continue
-        }
-        throw apiError
+        }), attempt, retryAfterMs)
       }
-
-      throw new GscdumpV1Error({
-        code: 'network_error',
-        message: `${operationId}: retry budget exhausted`,
-        retryable: false,
-        details: {},
-      })
     }
   }
 
