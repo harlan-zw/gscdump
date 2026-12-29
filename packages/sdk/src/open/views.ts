@@ -12,7 +12,7 @@ import type {
   OpenSortKey,
   OpenWindow,
 } from './types'
-import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS, parseOpenTarget } from '@gscdump/contracts'
+import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS, OPEN_TARGET_MAX_CHARS, parseOpenTarget } from '@gscdump/contracts'
 import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, table, visibleLine } from './text'
 import { noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
 
@@ -681,10 +681,10 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
       const url = HTTP_SCHEME_RE.test(item) ? item : `https://${lookupHost}${item.startsWith('/') ? item : `/${item}`}`
       const inspection = await ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal })
       recordStates(ctx, inspection.dataStates)
-      return { item, inspection }
+      return { url, inspection }
     })
-    const rows = lookups.map(({ item, inspection }) => [
-      pathOf(item),
+    const rows = lookups.map(({ url, inspection }) => [
+      quoted(url, OPEN_TARGET_MAX_CHARS),
       inspection.found ? (inspection.verdict ?? 'unknown') : 'not_inspected',
       inspection.found ? quoted(inspection.coverageState ?? 'unknown', 60) : 'unknown',
       inspection.found ? day(inspection.lastCrawlTime) : '-',
@@ -692,7 +692,7 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
     ])
     return {
       text: lines(
-        `${host}:indexing  ${ctx.items.length} URLs checked against stored Google URL Inspection verdicts`,
+        `${lookupHost}:indexing  ${ctx.items.length} URLs checked against stored Google URL Inspection verdicts`,
         ...formatDataStates(ctx.dataStates),
         table(['url', 'verdict', 'coverage state', 'last crawl', 'checked'], rows),
         'not_inspected means no stored URL Inspection verdict was found; it does not mean excluded or indexed.',
@@ -742,7 +742,7 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
   for (const [coverageState, items] of grouped) {
     groupLines.push(`${quoted(coverageState, 80)} (${items.length}):`)
     for (const item of items)
-      groupLines.push(`  ${pathOf(item.url)}  crawl ${day(item.lastCrawlTime)}  checked ${day(item.lastCheckedAt)}`)
+      groupLines.push(`  ${quoted(item.url, OPEN_TARGET_MAX_CHARS)}  crawl ${day(item.lastCrawlTime)}  checked ${day(item.lastCheckedAt)}`)
   }
 
   return {

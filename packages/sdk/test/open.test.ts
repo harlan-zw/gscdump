@@ -610,6 +610,20 @@ describe('@gscdump/sdk/open', () => {
     expect(wwwFallback[1]?.text).toContain('No Site matches blog.example.com')
   })
 
+  it('distinguishes identical paths on different hosts in URL Inspection output', async () => {
+    const adapter = createFakeAdapter()
+    const [batch] = await openTargets(adapter, {
+      at: 'www.example.com:indexing',
+      targets: ['/docs', 'https://example.com/docs'],
+      now: NOW,
+    })
+    expect(batch?.text).toContain('www.example.com:indexing')
+    expect(batch?.text).toContain('https://www.example.com/docs')
+    expect(batch?.text).toContain('https://example.com/docs')
+    const [list] = await openTargets(adapter, { targets: ['example.com:indexing'], now: NOW })
+    expect(list?.text).toContain('https://example.com/old')
+  })
+
   it('rejects a full Page URL on a different URL-prefix host', async () => {
     const adapter = createFakeAdapter({
       listSites: async () => [{ ...SAMPLE_SITE, siteUrl: 'https://www.example.com/', host: 'www.example.com' }],
