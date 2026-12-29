@@ -1,6 +1,7 @@
 import type {
   AnswerDataStateClient,
   GscSearchType,
+  LegacyHistoryNotice,
   OpenList,
   OpenTarget,
   SiteDataStatesClient,
@@ -80,6 +81,7 @@ export interface OpenAnalyticsResult {
   rowsTruncated?: boolean
   dataStates?: readonly OpenDataStateNotice[]
   warnings?: readonly string[]
+  legacyHistory?: LegacyHistoryNotice
   source?: 'hosted' | 'local' | 'live'
 }
 
@@ -94,6 +96,7 @@ export interface OpenFleetSiteRow {
     startDate: string | null
     endDate: string | null
     complete: boolean
+    legacyHistory?: LegacyHistoryNotice
   }
   oldestDateSynced?: string | null
   newestDateSynced?: string | null
@@ -392,6 +395,21 @@ export function domainPropertyHost(site: OpenSiteEntry, mode: OpenAdapter['mode'
   return property.toLowerCase().startsWith('sc-domain:') ? hostOfSiteUrl(property) : null
 }
 
+function urlPrefixCovers(siteUrl: string, targetUrl: string): boolean {
+  if (!/^https?:\/\//i.test(siteUrl))
+    return false
+  const site = URL.parse(siteUrl)
+  const target = URL.parse(targetUrl)
+  if (!site || !target)
+    return false
+  if (site.protocol !== target.protocol || site.port !== target.port)
+    return false
+  if (siteHost(site.hostname) !== siteHost(target.hostname))
+    return false
+  const prefix = site.pathname.endsWith('/') ? site.pathname : `${site.pathname}/`
+  return target.pathname === site.pathname || target.pathname.startsWith(prefix)
+}
+
 /** Match a parsed target's Site token (`siteId`, `sc-domain:host`, or `host`) against available Sites. */
 export function matchOpenSite(
   sites: readonly OpenSiteEntry[],
@@ -417,8 +435,33 @@ export function matchOpenSite(
       if (domainMatch.length === 1)
         return domainMatch[0]!
     }
+    // For a Page target, prefer the most specific covering URL-prefix property when one exists.
+    if (target._tag === 'Page') {
+      const prefixMatches = matches
+        .filter(entry => urlPrefixCovers(entry.siteUrl, target.url))
+        .map(entry => ({ entry, prefixLen: URL.parse(entry.siteUrl)?.pathname.length ?? 0 }))
+        .sort((a, b) => b.prefixLen - a.prefixLen)
+      const [best, next] = prefixMatches
+      if (best && (!next || best.prefixLen > next.prefixLen))
+        return best.entry
+    }
     throw new OpenFailure(
       `Multiple Sites match ${target.site}: ${matches.map(entry => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${matches[0]!.siteId}).`,
+      'site_ambiguous',
+    )
+  }
+
+  // Prefer the most specific enclosing Domain property (`sc-domain:<apex>`) before www/apex aliases.
+  const domainMatches = sites.flatMap((entry) => {
+    const domain = domainPropertyHost(entry, mode)
+    return domain && (wantedHost === domain || wantedHost.endsWith(`.${domain}`)) ? [{ entry, domain }] : []
+  })
+  const [first, second] = domainMatches.sort((a, b) => b.domain.length - a.domain.length)
+  if (first) {
+    if (!second || first.domain.length > second.domain.length)
+      return first.entry
+    throw new OpenFailure(
+      `Multiple Sites match ${target.site}: ${domainMatches.map(({ entry }) => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${first.entry.siteId}).`,
       'site_ambiguous',
     )
   }
@@ -436,21 +479,6 @@ export function matchOpenSite(
     }
     throw new OpenFailure(
       `Multiple Sites match ${target.site}: ${counterpartMatches.map(entry => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${counterpartMatches[0]!.siteId}).`,
-      'site_ambiguous',
-    )
-  }
-
-  // Fall back to the most specific enclosing Domain property (`sc-domain:<apex>`) for subdomain targets.
-  const domainMatches = sites.flatMap((entry) => {
-    const domain = domainPropertyHost(entry, mode)
-    return domain && (wantedHost === domain || wantedHost.endsWith(`.${domain}`)) ? [{ entry, domain }] : []
-  })
-  const [first, second] = domainMatches.sort((a, b) => b.domain.length - a.domain.length)
-  if (first) {
-    if (!second || first.domain.length > second.domain.length)
-      return first.entry
-    throw new OpenFailure(
-      `Multiple Sites match ${target.site}: ${domainMatches.map(({ entry }) => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${first.entry.siteId}).`,
       'site_ambiguous',
     )
   }

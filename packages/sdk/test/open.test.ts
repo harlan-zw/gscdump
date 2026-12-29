@@ -6,6 +6,7 @@ import {
   fittedOpenText,
   open,
   OPEN_TARGETS_MAX,
+  OpenFailure,
   openTargets,
   quoted,
 } from '../src/open/index'
@@ -288,14 +289,19 @@ describe('@gscdump/sdk/open', () => {
     expect(quoted(null)).toBe('none')
   })
 
-  it('fits output within byte budget and names omitted targets', () => {
+  it('fits output within byte budget and names omitted targets including omission notices', () => {
     const text = fittedOpenText([
       { _tag: 'Opened', target: 'a.com', text: 'A'.repeat(200) },
       { _tag: 'Opened', target: 'b.com', text: 'B'.repeat(200) },
-    ], 250)
+    ], 400)
+    expect(new TextEncoder().encode(JSON.stringify(text)).byteLength).toBeLessThanOrEqual(400)
     expect(text).toContain('A'.repeat(200))
     expect(text).not.toContain('B'.repeat(200))
     expect(text).toContain('"b.com"')
+
+    // Tiny budget also never exceeds maxBytes even for omission notice alone
+    const tiny = fittedOpenText([{ _tag: 'Opened', target: 'a.com', text: 'A'.repeat(200) }], 100)
+    expect(new TextEncoder().encode(JSON.stringify(tiny)).byteLength).toBeLessThanOrEqual(100)
   })
 
   it('wires createHostedOpenAdapter to GscdumpV1Client and propagates meta.dataState', async () => {
@@ -795,18 +801,34 @@ describe('@gscdump/sdk/open', () => {
     expect(queryAnalyticsRows).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the full Local Site count and limits the ranking to the Sites read', async () => {
+  it('reads every Local Site before ranking top 25 and names omitted Sites', async () => {
     const sites = Array.from({ length: 30 }, (_, i) => ({
       ...SAMPLE_SITE,
-      siteId: `s_${i}`,
-      siteUrl: `sc-domain:site${i}.test`,
-      host: `site${i}.test`,
+      siteId: `d_site${String(i).padStart(2, '0')}.test`,
+      siteUrl: `sc-domain:site${String(i).padStart(2, '0')}.test`,
+      host: `site${String(i).padStart(2, '0')}.test`,
     }))
-    const adapter = createFakeAdapter({ mode: 'local', readFleet: undefined, listSites: async () => sites })
+    const readAnalytics = vi.fn(async (site: OpenSiteEntry, query) => ({
+      window: query.window,
+      coverage: { startDate: '2026-01-01', endDate: '2026-04-12', complete: true },
+      totals: site.host === 'site29.test'
+        ? { clicks: 10, impressions: 500, ctr: 0.02, position: 8 }
+        : { clicks: 100, impressions: 1000, ctr: 0.1, position: 5 },
+      prevTotals: site.host === 'site29.test'
+        ? { clicks: 500, impressions: 5000, ctr: 0.1, position: 4 }
+        : { clicks: 100, impressions: 1000, ctr: 0.1, position: 5 },
+      daily: [],
+    }))
+    const adapter = createFakeAdapter({ mode: 'local', readFleet: undefined, listSites: async () => sites, readAnalytics })
     const [result] = await openTargets(adapter, { targets: ['sites'], now: NOW })
+    expect(result?._tag).toBe('Opened')
+    expect(readAnalytics).toHaveBeenCalledTimes(30)
     expect(result?.text).toContain('25 of 30 (local)')
-    expect(result?.text).toContain('This ranking covers only the first 25 Sites.')
-    expect(adapter.readAnalytics).toHaveBeenCalledTimes(25)
+    // The big drop on site29.test must rank at the top, not get dropped before sorting
+    expect(result?.text).toContain('site29.test  500→10 (-98%)')
+    // Sites omitted beyond the top 25 are named
+    expect(result?.text).toContain('Remaining Sites:')
+    expect(result?.text).toContain('site28.test')
   })
 
   it('queries all Sites over the same header window in renderSites fallback and surfaces dataStates and holds', async () => {
@@ -1051,5 +1073,291 @@ describe('@gscdump/sdk/open', () => {
     expect(first[0]?.text).not.toContain('temporary\nfailure')
     await expect(retryAdapter.listSites()).resolves.toEqual([SAMPLE_SITE])
     expect(listSites).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens Local d_/h_ Site IDs, resolves Page targets to covering URL-prefix properties, and prefers enclosing Domain properties over www siblings', async () => {
+    const domainSite: OpenSiteEntry = {
+      ...SAMPLE_SITE,
+      siteId: 'd_example.com',
+      siteUrl: 'sc-domain:example.com',
+      host: 'example.com',
+    }
+    const urlPrefixSite: OpenSiteEntry = {
+      ...SAMPLE_SITE,
+      siteId: 'h_example.com',
+      siteUrl: 'https://example.com/',
+      host: 'example.com',
+    }
+    const wwwBlogSite: OpenSiteEntry = {
+      ...SAMPLE_SITE,
+      siteId: 'h_www.blog.example.com',
+      siteUrl: 'https://www.blog.example.com/',
+      host: 'www.blog.example.com',
+    }
+    const localAdapter = createFakeAdapter({
+      mode: 'local',
+      listSites: async () => [domainSite, urlPrefixSite, wwwBlogSite],
+    })
+
+    const res = await openTargets(localAdapter, {
+      targets: [
+        'd_example.com',
+        'h_example.com:pages',
+        'https://example.com/docs',
+        'blog.example.com:indexing',
+      ],
+      now: NOW,
+    })
+    expect(res.every(item => item._tag === 'Opened')).toBe(true)
+    expect(res[0]?.meta?.siteId).toBe('d_example.com')
+    expect(res[1]?.meta?.siteId).toBe('h_example.com')
+    // Page target resolves to covering URL-prefix property instead of failing site_ambiguous
+    expect(res[2]?.meta?.siteId).toBe('h_example.com')
+    expect(res[2]?.text).toContain('search: clicks 100→120 (+20%)')
+    // Enclosing Domain property sc-domain:example.com wins over sibling https://www.blog.example.com/
+    expect(res[3]?.meta?.siteId).toBe('d_example.com')
+  })
+
+  it('forwards Hosted legacyHistory and comparison warnings across analytics and fleet views', async () => {
+    const queryAnalyticsRows = vi.fn()
+      // current timeseries
+      .mockResolvedValueOnce({
+        data: { rows: [{ date: '2026-04-12', clicks: 50, impressions: 1000, ctr: 0.05, position: 6 }] },
+        meta: {
+          requestId: 'r1',
+          surface: 'analytics',
+          version: '1.0',
+          sourceName: 'primary',
+          sourceKind: 'sql',
+          queryMs: 2,
+          warnings: ['Current window note'],
+        },
+      })
+      // previous timeseries (carries legacyHistory + comparison warning)
+      .mockResolvedValueOnce({
+        data: { rows: [{ date: '2026-03-15', clicks: 40, impressions: 800, ctr: 0.05, position: 7 }] },
+        meta: {
+          requestId: 'r2',
+          surface: 'analytics',
+          version: '1.0',
+          sourceName: 'primary',
+          sourceKind: 'sql',
+          queryMs: 2,
+          warnings: ['Comparison window note'],
+          legacyHistory: {
+            _tag: 'LegacyHistory',
+            historicalHostScope: 'unverified',
+            dates: ['2026-03-14', '2026-03-15'],
+          },
+        },
+      })
+      // page-queries current + previous
+      .mockResolvedValueOnce({
+        data: { rows: [{ query: 'docs', clicks: 30, impressions: 500, ctr: 0.06, position: 4 }] },
+        meta: { requestId: 'r3', surface: 'analytics', version: '1.0', sourceName: 'primary', sourceKind: 'sql', queryMs: 2 },
+      })
+      .mockResolvedValueOnce({
+        data: { rows: [] },
+        meta: {
+          requestId: 'r4',
+          surface: 'analytics',
+          version: '1.0',
+          sourceName: 'primary',
+          sourceKind: 'sql',
+          queryMs: 2,
+          warnings: ['Comparison query note'],
+        },
+      })
+
+    const listSiteIndexingUrls = vi.fn(async () => ({
+      data: {
+        urls: [],
+        pagination: { total: 0, limit: 500, offset: 0, hasMore: false },
+        meta: { siteUrl: 'https://example.com/', status: 'all', issue: null },
+      },
+      meta: { requestId: 'r5', surface: 'partner', version: '1.0' },
+    }))
+    const queryFleetSummary = vi.fn(async () => ({
+      data: {
+        window: { startDate: '2026-03-16', endDate: '2026-04-12', days: 28 },
+        searchType: 'web',
+        sortBy: 'clicksDelta',
+        sortDir: 'asc',
+        sortFormula: 'clicksDelta asc',
+        sites: [{
+          _tag: 'Ok',
+          siteId: 's_01',
+          siteUrl: 'https://example.com/',
+          gscProperty: 'sc-domain:example.com',
+          partner: null,
+          sameSiteUrlAs: [],
+          syncStatus: 'synced',
+          oldestDateSynced: '2026-01-01',
+          newestDateSynced: '2026-04-12',
+          coverage: {
+            startDate: '2026-03-16',
+            endDate: '2026-04-12',
+            complete: true,
+            legacyHistory: {
+              _tag: 'LegacyHistory',
+              historicalHostScope: 'unverified',
+              dates: ['2026-03-16'],
+            },
+          },
+          totals: { clicks: 50, impressions: 1000, ctr: 0.05, position: 6 },
+        }],
+        deduplicatedTotals: {
+          _tag: 'Complete',
+          uniqueSiteUrls: 1,
+          includedSiteIds: ['s_01'],
+          excludedDuplicateSiteIds: [],
+          failedSiteIds: [],
+          totals: { clicks: 50, impressions: 1000, ctr: 0.05, position: 6 },
+        },
+      },
+      meta: { requestId: 'r6', surface: 'analytics', version: '1.0' },
+    }))
+
+    const hostedSite: OpenSiteEntry = { ...SAMPLE_SITE, siteUrl: 'https://example.com/' }
+    const adapter = createHostedOpenAdapter({
+      client: { queryAnalyticsRows, listSiteIndexingUrls, queryFleetSummary } as unknown as GscdumpV1Client,
+      sites: [hostedSite],
+      now: NOW,
+    })
+
+    const [pageRes] = await openTargets(adapter, { targets: ['https://example.com/docs'], now: NOW })
+    expect(pageRes?._tag).toBe('Opened')
+    expect(pageRes?.text).toContain('host scope is unverified for 2 legacy dates (2026-03-14..2026-03-15)')
+    expect(pageRes?.text).toContain('Current window note')
+    expect(pageRes?.text).toContain('Comparison window note')
+    expect(pageRes?.text).toContain('Comparison query note')
+
+    const [fleetRes] = await openTargets(adapter, { targets: ['sites'], now: NOW })
+    expect(fleetRes?._tag).toBe('Opened')
+    expect(fleetRes?.text).toContain('legacy-host-scope')
+    expect(fleetRes?.text).toContain('host scope is unverified for 1 legacy date (2026-03-16)')
+  })
+
+  it('trims oversized single-target output at a row boundary, enforces OPEN_MAX_DAYS on explicit dates, normalizes batch inspection URLs, paginates Hosted inspection lookup, and refuses truncated clicks-change', async () => {
+    // 1. Oversized single entry trims at a line boundary within byte budget
+    const bigLines = ['example.com:indexing  100 URLs', ...Array.from({ length: 100 }, (_, i) => `"https://example.com/${'a'.repeat(120)}/${i}"  PASS`)]
+    const fitted = fittedOpenText([{ _tag: 'Opened', target: 'example.com:indexing', text: bigLines.join('\n') }], 1_000)
+    expect(new TextEncoder().encode(JSON.stringify(fitted)).byteLength).toBeLessThanOrEqual(1_000)
+    expect(fitted).toContain('lines omitted')
+
+    // 2. Explicit date ranges > 486 days rejected at call and filter levels
+    const adapter = createFakeAdapter()
+    const [callTooLong] = await openTargets(adapter, {
+      targets: ['example.com'],
+      startDate: '2024-01-01',
+      endDate: '2026-01-01',
+      now: NOW,
+    })
+    expect(callTooLong?._tag).toBe('Failed')
+    expect(callTooLong?.text).toContain('486')
+
+    const [filterTooLong] = await openTargets(adapter, {
+      targets: ['example.com:daily,start=2024-01-01,end=2026-01-01'],
+      now: NOW,
+    })
+    expect(filterTooLong?._tag).toBe('Failed')
+    expect(filterTooLong?.text).toContain('486')
+
+    // 3. Equivalent URL spellings match in --at batch indexing while keeping trailing slash exact
+    const urlAdapter = createFakeAdapter({
+      listSites: async () => [{ ...SAMPLE_SITE, siteUrl: 'https://example.com/' }],
+      readPageInspection: vi.fn(async (_site: OpenSiteEntry, _url: string) => ({
+        found: true,
+        url: 'https://example.com/docs',
+        verdict: 'PASS',
+        coverageState: 'Submitted and indexed',
+        lastCrawlTime: '2026-04-10T00:00:00Z',
+        lastCheckedAt: '2026-04-11T00:00:00Z',
+      })),
+    })
+    const [batchRes] = await openTargets(urlAdapter, {
+      at: 'example.com:indexing',
+      targets: ['https://EXAMPLE.com/docs', 'https://example.com/docs/'],
+      now: NOW,
+    })
+    expect(batchRes?._tag).toBe('Opened')
+    expect(batchRes?.text).toContain('"https://EXAMPLE.com/docs"  PASS')
+    expect(batchRes?.text).toContain('"https://example.com/docs/"  not_inspected')
+
+    // 4. Hosted readPageInspection paginates past page 1 and reports lookup_incomplete if capped
+    const listSiteIndexingUrls = vi.fn()
+      .mockResolvedValueOnce({
+        data: {
+          urls: [{ url: 'https://example.com/docs/other', verdict: 'PASS', coverageState: 'Indexed', lastCrawlTime: null, lastCheckedAt: null, googleCanonical: null, userCanonical: null }],
+          pagination: { total: 600, limit: 500, offset: 0, hasMore: true },
+          meta: { siteUrl: 'https://example.com/', status: 'all', issue: null },
+        },
+        meta: { requestId: 'p1', surface: 'partner', version: '1.0' },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          urls: [{ url: 'https://example.com/docs', verdict: 'PASS', coverageState: 'Submitted and indexed', lastCrawlTime: '2026-04-10T00:00:00Z', lastCheckedAt: '2026-04-11T00:00:00Z', googleCanonical: null, userCanonical: null }],
+          pagination: { total: 600, limit: 500, offset: 1, hasMore: false },
+          meta: { siteUrl: 'https://example.com/', status: 'all', issue: null },
+        },
+        meta: { requestId: 'p2', surface: 'partner', version: '1.0' },
+      })
+    const pagedAdapter = createHostedOpenAdapter({
+      client: { listSiteIndexingUrls } as unknown as GscdumpV1Client,
+      sites: [{ ...SAMPLE_SITE, siteUrl: 'https://example.com/' }],
+      now: NOW,
+    })
+    const foundOnPage2 = await pagedAdapter.readPageInspection(SAMPLE_SITE, 'https://example.com/docs')
+    expect(foundOnPage2.found).toBe(true)
+    expect(listSiteIndexingUrls).toHaveBeenCalledTimes(2)
+
+    const alwaysMoreClient = {
+      listSiteIndexingUrls: vi.fn(async () => ({
+        data: {
+          urls: [{ url: 'http://example.com/docs', verdict: 'PASS', coverageState: 'Indexed', lastCrawlTime: null, lastCheckedAt: null, googleCanonical: null, userCanonical: null }],
+          pagination: { total: 10_000, limit: 500, offset: 0, hasMore: true },
+          meta: { siteUrl: 'https://example.com/', status: 'all', issue: null },
+        },
+        meta: { requestId: 'p_inf', surface: 'partner', version: '1.0' },
+      })),
+    } as unknown as GscdumpV1Client
+    const incompleteAdapter = createHostedOpenAdapter({
+      client: alwaysMoreClient,
+      sites: [{ ...SAMPLE_SITE, siteUrl: 'https://example.com/' }],
+      now: NOW,
+    })
+    // Even when a nearby same-path HTTP verdict exists, hasMore=true without an exact HTTPS match must report lookup_incomplete
+    await expect(incompleteAdapter.readPageInspection(SAMPLE_SITE, 'https://example.com/docs')).rejects.toThrow(/exceeded/i)
+
+    // 4b. When every --at inspection lookup fails with a hard error (e.g. 403), propagate failure instead of returning Opened
+    const forbiddenAdapter = createFakeAdapter({
+      listSites: async () => [{ ...SAMPLE_SITE, siteUrl: 'https://example.com/' }],
+      readPageInspection: vi.fn(async () => {
+        throw new OpenFailure('Forbidden (403)', 'forbidden')
+      }),
+    })
+    const [forbiddenRes] = await openTargets(forbiddenAdapter, {
+      at: 'example.com:indexing',
+      targets: ['/a', '/b'],
+      now: NOW,
+    })
+    expect(forbiddenRes?._tag).toBe('Failed')
+    expect(forbiddenRes?.error?.code).toBe('forbidden')
+
+    // 5. Truncated sort=clicks-change is refused instead of printing partial rankings
+    const truncAdapter = createFakeAdapter({
+      readAnalytics: vi.fn(async (_site, query) => ({
+        window: query.window,
+        coverage: { startDate: '2026-01-01', endDate: '2026-04-12', complete: true },
+        totals: { clicks: 1000, impressions: 10_000, ctr: 0.1, position: 5 },
+        prevTotals: { clicks: 900, impressions: 9_000, ctr: 0.1, position: 5 },
+        rows: [{ key: '/a', clicks: 10, impressions: 100, ctr: 0.1, position: 5, prevClicks: 20, prevImpressions: 200, prevCtr: 0.1, prevPosition: 5 }],
+        totalRows: 1,
+        rowsTruncated: true,
+      })),
+    })
+    const [truncRes] = await openTargets(truncAdapter, { targets: ['example.com:pages,sort=clicks-change'], now: NOW })
+    expect(truncRes?._tag).toBe('Failed')
+    expect(truncRes?.text).toContain('clicks-change')
   })
 })

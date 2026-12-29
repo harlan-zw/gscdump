@@ -222,6 +222,39 @@ describe('gscdump open CLI command', () => {
       environment: { GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
     })
     expect(notFoundCode).toBe(1)
+
+    const rangeTooLongCode = await runCli({
+      rawArgs: ['--mode', 'local', '--config-dir', configDir, 'open', 'example.com', '--start', '2024-01-01', '--end', '2026-01-01'],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    expect(rangeTooLongCode).toBe(1)
+    expect(stderr.join('\n')).toContain('486')
+  })
+
+  it('accepts multiple targets after -- option terminator', async () => {
+    const stdout: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((...args) => stdout.push(args.map(String).join(' ')))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const code = await runCli({
+      rawArgs: [
+        '--mode',
+        'local',
+        '--config-dir',
+        configDir,
+        'open',
+        '--days',
+        '2',
+        '--',
+        'example.com',
+        'example.com:pages',
+      ],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    expect(code).toBe(0)
+    const out = stdout.join('\n')
+    expect(out).toContain('example.com')
+    expect(out).toContain('example.com:pages')
   })
 
   it('rejects www. vs apex mismatches, skips partial current window comparisons, uses uniform sites window, and surfaces unsynced local tables', async () => {
@@ -293,6 +326,29 @@ describe('gscdump open CLI command', () => {
     expect(wwwLookupOnDomain.found).toBe(false)
     const apexLookupOnDomain = await localAdapter.readPageInspection(domainSite, 'https://example.com/docs')
     expect(apexLookupOnDomain.found).toBe(true)
+
+    // Canonical URL match must win over an earlier same-path HTTP record in Local inspection lookup
+    const domainTenant = { userId: store.userId, siteId: domainSite.siteId }
+    await recordInspections(store.dataSource, domainTenant, new Map(), [
+      {
+        url: 'http://example.com/canonical-check',
+        inspectedAt: '2026-04-09T10:00:00Z',
+        indexStatus: 'NEUTRAL',
+        coverageState: 'Page with redirect',
+        lastCrawlTime: '2026-04-08T00:00:00Z',
+      },
+      {
+        url: 'https://example.com/canonical-check',
+        inspectedAt: '2026-04-10T10:00:00Z',
+        indexStatus: 'PASS',
+        coverageState: 'Submitted and indexed',
+        lastCrawlTime: '2026-04-09T00:00:00Z',
+      },
+    ])
+    const upperHttpsLookup = await localAdapter.readPageInspection(domainSite, 'https://EXAMPLE.com/canonical-check')
+    expect(upperHttpsLookup.found).toBe(true)
+    expect(upperHttpsLookup.url).toBe('https://example.com/canonical-check')
+    expect(upperHttpsLookup.verdict).toBe('PASS')
 
     const stdout: string[] = []
     vi.spyOn(console, 'log').mockImplementation((...args) => stdout.push(args.map(String).join(' ')))

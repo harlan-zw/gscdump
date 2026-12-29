@@ -30,6 +30,22 @@ describe('open target contracts', () => {
       _tag: 'Ok',
       value: { _tag: 'Site', site: 's_01abcXYZ', host: null },
     })
+    expect(parseOpenTarget('d_example.com')).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'Site', site: 'd_example.com', host: null },
+    })
+    expect(parseOpenTarget('h_example.com')).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'Site', site: 'h_example.com', host: null },
+    })
+    expect(parseOpenTarget('d_example.com:pages')).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'List', site: 'd_example.com', host: null, list: 'pages', filters: {} },
+    })
+    expect(parseOpenTarget('h_example.com_docs:clicks')).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'List', site: 'h_example.com_docs', host: null, list: 'clicks', filters: {} },
+    })
   })
 
   it('parses every supported list and key=value filters', () => {
@@ -114,6 +130,8 @@ describe('open target contracts', () => {
     // Date bounds validation
     expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], startDate: '2026-03-01' }).success).toBe(false)
     expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], startDate: '2026-03-28', endDate: '2026-03-01' }).success).toBe(false)
+    expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], startDate: '2024-01-01', endDate: '2026-01-01' }).success).toBe(false)
+    expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], startDate: '2025-01-01', endDate: '2026-04-30' }).success).toBe(true)
     expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], days: 0 }).success).toBe(false)
     expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], days: 28 }).success).toBe(true)
   })

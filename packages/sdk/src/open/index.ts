@@ -4,7 +4,7 @@ import type { OpenAdapter, OpenedTarget, OpenRequest, OpenSiteEntry } from './ty
 import { OPEN_ITEMS_MAX, OPEN_MAX_DAYS, OPEN_TARGETS_MAX, parseOpenTarget } from '@gscdump/contracts'
 import { createHostedOpenAdapter } from './hosted'
 import { formatDataStates, lines, visibleLine } from './text'
-import { matchOpenSite, OpenFailure } from './types'
+import { inclusiveDayCount, matchOpenSite, OpenFailure } from './types'
 import { mapParallel, renderList, renderPage, renderSite, renderSites } from './views'
 
 export { createHostedOpenAdapter } from './hosted'
@@ -66,28 +66,93 @@ function wireBytes(text: string): number {
   return encoder.encode(JSON.stringify(text)).byteLength
 }
 
+function clipToBytes(text: string, maxBytes: number): string {
+  if (wireBytes(text) <= maxBytes)
+    return text
+  let lo = 0
+  let hi = text.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    const slice = text.slice(0, mid).replace(/[\uD800-\uDBFF]$/, '')
+    if (wireBytes(slice) <= maxBytes)
+      lo = mid
+    else
+      hi = mid - 1
+  }
+  return text.slice(0, lo).replace(/[\uD800-\uDBFF]$/, '')
+}
+
+function makeOmittedTargetsFooter(omitted: readonly string[]): string {
+  return `Not shown because the reply reached its byte budget: ${omitted.map(t => JSON.stringify(t.slice(0, 160))).join(', ')}. Open them in another call or add limit=<rows>.`
+}
+
+function trimEntryToBudget(entry: OpenedTarget, maxBytes: number, extraFooter?: string): string {
+  const rows = entry.text.split('\n')
+  const targetLabel = JSON.stringify(entry.target.slice(0, 160))
+  const makeFooter = (omittedLines: number): string => {
+    const lineNote = `Not shown because the reply reached its byte budget: ${omittedLines} lines omitted from ${targetLabel}. Open fewer items or add limit=<rows>.`
+    return extraFooter ? `${lineNote}\n\n${extraFooter}` : lineNote
+  }
+
+  const kept: string[] = []
+  for (let i = 0; i < rows.length; i++) {
+    const candidate = [...kept, rows[i]!]
+    const remaining = rows.length - candidate.length
+    const suffix = remaining > 0 ? makeFooter(remaining) : extraFooter
+    const separator = remaining > 0 ? '\n' : '\n\n'
+    const text = suffix ? `${candidate.join('\n')}${separator}${suffix}` : candidate.join('\n')
+    if (wireBytes(text) <= maxBytes)
+      kept.push(rows[i]!)
+    else
+      break
+  }
+  if (kept.length === 0)
+    return clipToBytes(makeFooter(rows.length), maxBytes)
+  const omittedLines = rows.length - kept.length
+  const body = kept.join('\n')
+  if (omittedLines > 0)
+    return clipToBytes(`${body}\n${makeFooter(omittedLines)}`, maxBytes)
+  return extraFooter ? clipToBytes(`${body}\n\n${extraFooter}`, maxBytes) : body
+}
+
 /**
- * Join opened target texts up to `maxBytes`, naming any targets omitted so no
- * requested target disappears silently.
+ * Join opened target texts up to `maxBytes`, naming any targets or rows omitted
+ * so no requested target disappears silently.
  */
 export function fittedOpenText(opened: readonly OpenedTarget[], maxBytes = DEFAULT_TEXT_BYTE_BUDGET): string {
-  const shown: string[] = []
+  if (opened.length === 0)
+    return ''
+  const full = opened.map(entry => entry.text).join('\n\n')
+  if (wireBytes(full) <= maxBytes)
+    return full
+
+  const shown: OpenedTarget[] = []
   const omitted: string[] = []
-  let bytes = 0
-  for (const entry of opened) {
-    const size = wireBytes(entry.text)
-    if (shown.length === 0 || bytes + size <= maxBytes) {
-      shown.push(entry.text)
-      bytes += size
+  for (let i = 0; i < opened.length; i++) {
+    const entry = opened[i]!
+    const rest = opened.slice(i + 1).map(item => item.target)
+    const footer = rest.length > 0 ? makeOmittedTargetsFooter(rest) : undefined
+    const candidateParts = [...shown.map(item => item.text), entry.text, ...(footer ? [footer] : [])]
+    if (wireBytes(candidateParts.join('\n\n')) <= maxBytes) {
+      shown.push(entry)
     }
     else {
-      omitted.push(entry.target)
+      omitted.push(...opened.slice(i).map(item => item.target))
+      break
     }
   }
-  if (omitted.length > 0) {
-    shown.push(`Not shown because the reply reached its byte budget: ${omitted.map(t => JSON.stringify(t.slice(0, 160))).join(', ')}. Open them in another call or add limit=<rows>.`)
+
+  if (shown.length === 0) {
+    const first = opened[0]!
+    const rest = opened.slice(1).map(item => item.target)
+    const extraFooter = rest.length > 0 ? makeOmittedTargetsFooter(rest) : undefined
+    return trimEntryToBudget(first, maxBytes, extraFooter)
   }
-  return shown.join('\n\n')
+
+  const parts = shown.map(item => item.text)
+  if (omitted.length > 0)
+    parts.push(makeOmittedTargetsFooter(omitted))
+  return clipToBytes(parts.join('\n\n'), maxBytes)
 }
 
 function validateRequestBounds(request: OpenRequest): string | null {
@@ -107,6 +172,8 @@ function validateRequestBounds(request: OpenRequest): string | null {
     return 'endDate must be YYYY-MM-DD.'
   if (startDate && endDate && startDate > endDate)
     return 'endDate must be on or after startDate.'
+  if (startDate && endDate && inclusiveDayCount(startDate, endDate) > OPEN_MAX_DAYS)
+    return `Date range cannot exceed ${OPEN_MAX_DAYS} days.`
   return null
 }
 
