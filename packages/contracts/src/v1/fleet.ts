@@ -54,7 +54,7 @@ export const fleetSummaryV1RequestSchema = z.strictObject({
     trajectory: z.boolean().default(false).describe('Include the Trajectory of each Site over its whole record, not over the window (default: false).'),
   }).optional().describe('More evidence for each Site.'),
   sortBy: z.enum(FLEET_SUMMARY_SORT_FIELDS).default('clicks').describe('Metric to order Sites by (default: clicks). Use clicksDelta with sortDir asc for the largest drops first.'),
-  sortDir: z.enum(['asc', 'desc']).default('desc').describe('Sort direction: desc (default, largest first) or asc (largest drop first for deltas).'),
+  sortDir: z.enum(['asc', 'desc']).default('desc').describe('Sort direction: desc (default, largest first) or asc. For a change in clicks or impressions, asc puts the largest drop first. A positive positionDelta is a worse position.'),
 }).superRefine((value, context) => {
   if (Boolean(value.startDate) !== Boolean(value.endDate) || (value.period === 'custom' && !value.startDate))
     context.addIssue({ code: 'custom', path: ['startDate'], message: 'Custom windows require both startDate and endDate.' })

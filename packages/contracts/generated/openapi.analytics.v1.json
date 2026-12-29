@@ -1035,7 +1035,7 @@
                   },
                   "sortDir": {
                     "default": "desc",
-                    "description": "Sort direction: desc (default, largest first) or asc (largest drop first for deltas).",
+                    "description": "Sort direction: desc (default, largest first) or asc. For a change in clicks or impressions, asc puts the largest drop first. A positive positionDelta is a worse position.",
                     "enum": [
                       "asc",
                       "desc"
