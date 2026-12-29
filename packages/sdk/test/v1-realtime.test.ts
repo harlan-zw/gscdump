@@ -1092,7 +1092,89 @@ describe('@gscdump/sdk/v1 realtime state machine', () => {
     expect(ticketCalls).toBe(3)
   })
 
-  it.each([1006, 1011, 1013])('reconnects accepted sockets after retryable close %i', async (code) => {
+  it('connects again when ready never comes', async () => {
+    const runtime = new FakeRuntime()
+    let ticketCalls = 0
+    const client = createGscdumpRealtimeV1Client({
+      runtime,
+      cursorStore: new MemoryCursorStore({ streamId: STREAM, sequence: '0' }),
+      ticketProvider: () => ticket(runtime, '0', ++ticketCalls),
+      applyEvent: async () => {},
+      resync: async () => {},
+    })
+    await client.start()
+    runtime.sockets[0]!.open()
+    await runtime.advance(9_999)
+    expect(client.getSnapshot().transport).toBe('handshaking')
+    await runtime.advance(1)
+    expect(client.getSnapshot()).toMatchObject({ transport: 'waiting', error: { code: 'handshake_timeout', retryable: true } })
+    expect(runtime.sockets[0]!.closes).toHaveLength(1)
+
+    await runtime.advance(500)
+    expect(ticketCalls).toBe(2)
+    runtime.sockets[1]!.open()
+    runtime.sockets[1]!.message(ready(runtime, '0'))
+    await settle()
+    await runtime.advance(20_000)
+    expect(client.getSnapshot()).toMatchObject({ transport: 'live', freshness: 'fresh', error: null })
+    client.stop()
+  })
+
+  it('connects again when the socket does not open before its ticket expires', async () => {
+    const runtime = new FakeRuntime()
+    let ticketCalls = 0
+    const client = createGscdumpRealtimeV1Client({
+      runtime,
+      cursorStore: new MemoryCursorStore({ streamId: STREAM, sequence: '0' }),
+      ticketProvider: () => ticket(runtime, '0', ++ticketCalls),
+      applyEvent: async () => {},
+      resync: async () => {},
+    })
+    await client.start()
+    await runtime.advance(59_999)
+    expect(client.getSnapshot().transport).toBe('connecting')
+    await runtime.advance(1)
+    expect(client.getSnapshot()).toMatchObject({ transport: 'waiting', error: { code: 'handshake_timeout' } })
+    await runtime.advance(500)
+    expect(ticketCalls).toBe(2)
+    client.stop()
+  })
+
+  it('reads frames that carry a field it does not know', async () => {
+    const runtime = new FakeRuntime()
+    const store = new MemoryCursorStore({ streamId: STREAM, sequence: '0' })
+    const applied: string[] = []
+    const client = createGscdumpRealtimeV1Client({
+      runtime,
+      cursorStore: store,
+      ticketProvider: () => ticket(runtime, '1'),
+      applyEvent: async (event) => { applied.push(event.id) },
+      resync: async () => {},
+    })
+    const newer = (frame: unknown): unknown => JSON.parse(JSON.stringify(frame), (key, value: unknown) =>
+      value && typeof value === 'object' && !Array.isArray(value) ? { ...value, futureField: 1 } : value)
+
+    await client.start()
+    const socket = runtime.sockets[0]!
+    socket.open()
+    const cursor = { streamId: STREAM, sequence: '0' }
+    const through = { streamId: STREAM, sequence: '1' }
+    socket.message(newer(ready(runtime, '1')))
+    socket.message(newer({ type: 'replay.begin', after: cursor, through }))
+    socket.message(newer({ type: 'batch', events: [durableEvent('1')] }))
+    socket.message(newer({ type: 'replay.end', through }))
+    socket.message(newer(durableEvent('2')))
+    socket.message(newer(ephemeralEvent()))
+    await settleUntil(() => ackSequences(socket).length === 2)
+
+    expect(client.getSnapshot()).toMatchObject({ transport: 'live', freshness: 'fresh', error: null })
+    expect(applied).toEqual(['evt_1', 'evt_2'])
+    expect(store.value).toEqual({ streamId: STREAM, sequence: '2' })
+    client.stop()
+  })
+
+  // 1001 is a server that goes away, 1005 a close without a code, 1014 a bad gateway.
+  it.each([1006, 1011, 1013, 1001, 1005, 1014, 4999])('reconnects accepted sockets after retryable close %i', async (code) => {
     const runtime = new FakeRuntime()
     let ticketCalls = 0
     const client = createGscdumpRealtimeV1Client({

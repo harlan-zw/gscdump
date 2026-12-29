@@ -110,9 +110,14 @@ export const REALTIME_V1_EVENT_SEMANTICS = {
   }
 >
 
+/**
+ * The producer refuses a frame with a key that the protocol does not name. A `client` drops
+ * the key, so a field that gscdump.com adds never stops an older SDK.
+ */
 // The exact inferred return preserves schema-derived DTO types for consumers.
 // eslint-disable-next-line ts/explicit-function-return-type
-export function createRealtimeV1Schemas() {
+export function createRealtimeV1Schemas(side: 'producer' | 'client' = 'producer') {
+  const object: typeof z.strictObject = side === 'client' ? z.object : z.strictObject
   const sequence = z.string().regex(/^(0|[1-9]\d*)$/)
   const opaquePublicId = z.string().regex(/^[\w-]+$/)
   const publicUserId = z.string().regex(/^u_[\w-]+$/)
@@ -130,11 +135,11 @@ export function createRealtimeV1Schemas() {
     const parsed = new URL(value)
     return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === value
   }, 'origin must be an exact HTTP(S) origin without a path, query, or fragment.')
-  const cursor = z.strictObject({
+  const cursor = object({
     streamId,
     sequence,
   })
-  const streamHead = z.strictObject({
+  const streamHead = object({
     streamId,
     sequence,
   })
@@ -216,7 +221,7 @@ export function createRealtimeV1Schemas() {
   })
 
   const knownResourceType = z.enum(REALTIME_V1_RESOURCE_TYPES)
-  const resourceChange = z.strictObject({
+  const resourceChange = object({
     // Unknown resource names are intentionally parseable. Older clients use
     // the subject-level purge rule instead of treating them as harmless.
     type: z.string().regex(/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+$/),
@@ -240,10 +245,10 @@ export function createRealtimeV1Schemas() {
     }
   })
   const subject = z.discriminatedUnion('type', [
-    z.strictObject({ type: z.literal('partner'), id: publicPartnerId }),
-    z.strictObject({ type: z.literal('team'), id: publicTeamId }),
-    z.strictObject({ type: z.literal('user'), id: publicUserId }),
-    z.strictObject({ type: z.literal('site'), id: publicSiteId }),
+    object({ type: z.literal('partner'), id: publicPartnerId }),
+    object({ type: z.literal('team'), id: publicTeamId }),
+    object({ type: z.literal('user'), id: publicUserId }),
+    object({ type: z.literal('site'), id: publicSiteId }),
   ])
   const eventBase = {
     type: z.literal('event'),
@@ -258,7 +263,7 @@ export function createRealtimeV1Schemas() {
     correlationId: publicRequestId.nullable(),
     data: z.json(),
   }
-  const durableEvent = z.strictObject({
+  const durableEvent = object({
     ...eventBase,
     cursor,
     changes: z.array(resourceChange).min(1),
@@ -284,7 +289,7 @@ export function createRealtimeV1Schemas() {
       }
     }
   })
-  const ephemeralEvent = z.strictObject({
+  const ephemeralEvent = object({
     ...eventBase,
     cursor: z.null(),
     changes: z.array(resourceChange).max(0),
@@ -301,28 +306,28 @@ export function createRealtimeV1Schemas() {
   })
   const event = z.union([durableEvent, ephemeralEvent])
 
-  const helloFrame = z.strictObject({
+  const helloFrame = object({
     type: z.literal('hello'),
     protocolVersion: z.literal(GSCDUMP_REALTIME_PROTOCOL_VERSION),
     sdkVersion: z.string().min(1),
     resume: cursor.nullable(),
   })
-  const ackFrame = z.strictObject({
+  const ackFrame = object({
     type: z.literal('ack'),
     cursor,
   })
-  const readyFrame = z.strictObject({
+  const readyFrame = object({
     type: z.literal('ready'),
     protocolVersion: z.literal(GSCDUMP_REALTIME_PROTOCOL_VERSION),
     connectionId: z.string().regex(/^conn_[\w-]+$/),
     streamId,
     replayFloor: streamHead,
     head: streamHead,
-    limits: z.strictObject({
+    limits: object({
       maxBatchEvents: z.number().int().positive().max(GSCDUMP_REALTIME_LIMITS.batchMaxEvents),
       maxUnackedEvents: z.number().int().positive().max(GSCDUMP_REALTIME_ACK_POLICY.hardLagEvents),
     }),
-    heartbeat: z.strictObject({
+    heartbeat: object({
       ping: z.literal(GSCDUMP_REALTIME_PING),
       pong: z.literal(GSCDUMP_REALTIME_PONG),
     }),
@@ -335,7 +340,7 @@ export function createRealtimeV1Schemas() {
       context.addIssue({ code: 'custom', message: 'replayFloor cannot be ahead of head.', path: ['replayFloor'] })
     }
   })
-  const replayBeginFrame = z.strictObject({
+  const replayBeginFrame = object({
     type: z.literal('replay.begin'),
     after: cursor.nullable(),
     through: cursor,
@@ -349,11 +354,11 @@ export function createRealtimeV1Schemas() {
       context.addIssue({ code: 'custom', message: 'Replay through cannot be behind after.', path: ['through'] })
     }
   })
-  const replayEndFrame = z.strictObject({
+  const replayEndFrame = object({
     type: z.literal('replay.end'),
     through: cursor,
   })
-  const batchFrame = z.strictObject({
+  const batchFrame = object({
     type: z.literal('batch'),
     events: z.array(durableEvent).min(1).max(GSCDUMP_REALTIME_LIMITS.batchMaxEvents),
   }).superRefine((frame, context) => {
@@ -378,10 +383,10 @@ export function createRealtimeV1Schemas() {
       }
     }
   })
-  const resyncRequiredFrame = z.strictObject({
+  const resyncRequiredFrame = object({
     type: z.literal('resync.required'),
     reason: z.enum(['cursor_expired', 'retention_gap', 'sequence_gap', 'stream_mismatch']),
-    scope: z.strictObject({
+    scope: object({
       type: z.literal('stream'),
       streamId,
     }),
@@ -395,9 +400,9 @@ export function createRealtimeV1Schemas() {
       })
     }
   })
-  const realtimeErrorFrame = z.strictObject({
+  const realtimeErrorFrame = object({
     type: z.literal('error'),
-    error: z.strictObject({
+    error: object({
       code: z.enum(['invalid_frame', 'protocol_mismatch', 'policy_violation', 'overloaded', 'internal_error']),
       message: z.string().min(1),
       retryable: z.boolean(),
