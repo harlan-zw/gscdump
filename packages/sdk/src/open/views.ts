@@ -1,4 +1,4 @@
-import type { GscSearchType, OpenList } from '@gscdump/contracts'
+import type { GscSearchType, LegacyHistoryNotice, OpenList } from '@gscdump/contracts'
 import type {
   OpenAdapter,
   OpenAnalyticsResult,
@@ -14,7 +14,7 @@ import type {
 } from './types'
 import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS, OPEN_TARGET_MAX_CHARS, parseOpenTarget } from '@gscdump/contracts'
 import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, table, visibleLine } from './text'
-import { domainPropertyHost, hostOfSiteUrl, noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
+import { domainPropertyHost, hostOfSiteUrl, inclusiveDayCount, noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
 
 export interface ViewContext {
   adapter: OpenAdapter
@@ -172,6 +172,8 @@ function resolveCtxWindow(ctx: ViewContext): OpenWindow {
     throw new OpenFailure('Provide both startDate and endDate together.', 'invalid_filter')
   if (startDate && endDate && startDate > endDate)
     throw new OpenFailure('endDate must be on or after startDate.', 'invalid_filter')
+  if (startDate && endDate && inclusiveDayCount(startDate, endDate) > OPEN_MAX_DAYS)
+    throw new OpenFailure(`Date range cannot exceed ${OPEN_MAX_DAYS} days.`, 'invalid_filter')
   return resolveOpenWindow({
     days,
     startDate,
@@ -202,6 +204,45 @@ function coverageLine(coverage: { startDate: string | null, endDate: string | nu
     return null
   const range = coverage.startDate && coverage.endDate ? `${coverage.startDate} to ${coverage.endDate}` : 'unknown range'
   return `coverage: ${range} (${coverage.complete ? 'complete' : 'partial'})`
+}
+
+function mergeLegacyHistories(...notices: ReadonlyArray<LegacyHistoryNotice | undefined>): LegacyHistoryNotice | undefined {
+  const dates = [...new Set(notices.flatMap(notice => notice?.dates ?? []))].sort()
+  if (dates.length === 0)
+    return undefined
+  return {
+    _tag: 'LegacyHistory',
+    historicalHostScope: 'unverified',
+    dates,
+  }
+}
+
+function legacyHistoryLine(notice: LegacyHistoryNotice | undefined, prefix?: string): string | null {
+  if (!notice?.dates.length)
+    return null
+  const sorted = [...new Set(notice.dates)].sort()
+  const range = sorted.length === 1 ? sorted[0]! : `${sorted[0]!}..${sorted.at(-1)!}`
+  const label = prefix ? `warning (${prefix})` : 'warning'
+  return `${label}: host scope is unverified for ${sorted.length} legacy ${sorted.length === 1 ? 'date' : 'dates'} (${range}); rows may include other hosts.`
+}
+
+function dedupeWarnings(...lists: ReadonlyArray<readonly string[] | undefined>): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const list of lists) {
+    for (const item of list ?? []) {
+      const clean = visibleLine(item)
+      if (clean && !seen.has(clean)) {
+        seen.add(clean)
+        out.push(clean)
+      }
+    }
+  }
+  return out
+}
+
+function canonicalHref(value: string): string {
+  return URL.parse(value)?.href ?? value
 }
 
 function dimensionCells(row: OpenDimensionRow, includeComparison: boolean): string[] {
@@ -286,9 +327,7 @@ export async function renderSites(
       warnings.push(...fleet.warnings)
   }
   else {
-    if (sites.length > siteLimit)
-      warnings.push(`This ranking covers only the first ${siteLimit} Sites.`)
-    const settled = await mapParallel(sites.slice(0, siteLimit), async (site): Promise<OpenFleetSiteRow> => {
+    const settled = await mapParallel(sites, async (site): Promise<OpenFleetSiteRow> => {
       try {
         const res = await adapter.readAnalytics(site, {
           kind: 'timeseries',
@@ -303,7 +342,7 @@ export async function renderSites(
             siteUrl: site.siteUrl,
             host: site.host,
             status: res.coverage?.complete ? 'empty' : 'not_synced',
-            coverage: res.coverage,
+            coverage: res.coverage ? { ...res.coverage, ...(res.legacyHistory ? { legacyHistory: res.legacyHistory } : {}) } : undefined,
             oldestDateSynced: site.oldestDateSynced,
             newestDateSynced: site.newestDateSynced,
             dataStates: res.dataStates,
@@ -317,7 +356,7 @@ export async function renderSites(
           status: 'ok',
           totals: res.totals ?? ZERO_METRICS,
           ...(res.prevTotals ? { prevTotals: res.prevTotals } : {}),
-          coverage: res.coverage,
+          coverage: res.coverage ? { ...res.coverage, ...(res.legacyHistory ? { legacyHistory: res.legacyHistory } : {}) } : undefined,
           oldestDateSynced: site.oldestDateSynced,
           newestDateSynced: site.newestDateSynced,
           dataStates: res.dataStates,
@@ -346,6 +385,12 @@ export async function renderSites(
   const siteById = new Map(sites.map(site => [site.siteId, site]))
   const collectedStates: OpenDataStateNotice[] = []
   const shown = fleetRows.slice(0, siteLimit)
+  const omittedRows = fleetRows.slice(siteLimit)
+  if (omittedRows.length > 0) {
+    const named = omittedRows.slice(0, 10).map(row => row.host).join(', ')
+    const extra = omittedRows.length > 10 ? ` (+${omittedRows.length - 10} more)` : ''
+    warnings.push(`Showing top ${siteLimit} of ${totalSites} Sites ranked by click change. Remaining Sites: ${named}${extra}.`)
+  }
   const tableRows = shown.map((row) => {
     const siteEntry = siteById.get(row.siteId)
     const rowStates: OpenDataStateNotice[] = [...(row.dataStates ?? [])]
@@ -382,6 +427,12 @@ export async function renderSites(
     }
     if (row.coverage?.complete === false)
       addTag('partial')
+    if (row.coverage?.legacyHistory?.dates.length) {
+      addTag('legacy-host-scope')
+      const line = legacyHistoryLine(row.coverage.legacyHistory, row.host)
+      if (line)
+        warnings.push(line)
+    }
 
     const clicksCell = row.status === 'ok' && row.totals
       ? row.prevTotals
@@ -444,6 +495,8 @@ export async function renderSite(ctx: ViewContext): Promise<{ text: string, wind
         return `search: ${emptySearchNotice(ctx, data.coverage)}`
       return `search (${searchType}): ${metricsSummaryLine(data.totals ?? ZERO_METRICS, data.prevTotals)}`
     }),
+    trend._tag === 'Read' ? legacyHistoryLine(trend.data.legacyHistory) : null,
+    ...(trend._tag === 'Read' ? dedupeWarnings(trend.data.warnings) : []),
     part(indexing, 'indexing', (data) => {
       if (data.totalUrls === 0)
         return 'indexing: no stored URL Inspection verdicts (unknown, not zero or indexed)'
@@ -483,6 +536,20 @@ async function renderClicks(ctx: ViewContext): Promise<{ text: string, window: O
   if (countries._tag === 'Read')
     recordStates(ctx, countries.data.dataStates)
   const host = ctx.site.host
+  const clicksLegacy = mergeLegacyHistories(
+    trend.legacyHistory,
+    pages._tag === 'Read' ? pages.data.legacyHistory : undefined,
+    queries._tag === 'Read' ? queries.data.legacyHistory : undefined,
+    devices._tag === 'Read' ? devices.data.legacyHistory : undefined,
+    countries._tag === 'Read' ? countries.data.legacyHistory : undefined,
+  )
+  const clicksWarnings = dedupeWarnings(
+    trend.warnings,
+    pages._tag === 'Read' ? pages.data.warnings : undefined,
+    queries._tag === 'Read' ? queries.data.warnings : undefined,
+    devices._tag === 'Read' ? devices.data.warnings : undefined,
+    countries._tag === 'Read' ? countries.data.warnings : undefined,
+  )
 
   if (!hasAnyImpressions(trend.totals, trend.prevTotals)) {
     return {
@@ -491,8 +558,9 @@ async function renderClicks(ctx: ViewContext): Promise<{ text: string, window: O
         `${host}:clicks  ${windowLabel(window)}`,
         ...formatDataStates(ctx.dataStates),
         coverageLine(trend.coverage),
+        legacyHistoryLine(clicksLegacy),
         emptySearchNotice(ctx, trend.coverage),
-        ...(trend.warnings ?? []).map(visibleLine),
+        ...clicksWarnings,
       ),
     }
   }
@@ -502,7 +570,8 @@ async function renderClicks(ctx: ViewContext): Promise<{ text: string, window: O
     ...formatDataStates(ctx.dataStates),
     coverageLine(trend.coverage),
     metricsSummaryLine(trend.totals ?? ZERO_METRICS, trend.prevTotals),
-    ...(trend.warnings ?? []).map(visibleLine),
+    legacyHistoryLine(clicksLegacy),
+    ...clicksWarnings,
     part(pages, 'pages', (data) => {
       const rows = sortDimensionRows(data.rows ?? [], 'clicks').slice(0, limit)
       if (!rows.length) {
@@ -562,6 +631,7 @@ async function renderDaily(ctx: ViewContext): Promise<{ text: string, window: Op
     domainScope(ctx),
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
+    legacyHistoryLine(data.legacyHistory),
     !hasAnyImpressions(data.totals, data.prevTotals)
       ? emptySearchNotice(ctx, data.coverage)
       : lines(
@@ -570,7 +640,7 @@ async function renderDaily(ctx: ViewContext): Promise<{ text: string, window: Op
             ? table(['date', 'clicks', 'impressions', 'ctr', 'pos'], daily.map(row => [row.date, count(row.clicks), count(row.impressions), ctrText(row.ctr), count(row.position)]))
             : 'No daily rows in the current window.',
         ),
-    ...(data.warnings ?? []).map(visibleLine),
+    ...dedupeWarnings(data.warnings),
     'filters: days, startDate, endDate, searchType, page, query',
   )
   return { text, window }
@@ -594,6 +664,8 @@ async function renderPages(ctx: ViewContext): Promise<{ text: string, window: Op
     signal: ctx.signal,
   })
   recordStates(ctx, data.dataStates)
+  if (sort === 'clicks-change' && data.rowsTruncated)
+    throw new OpenFailure(`sort=clicks-change cannot rank accurately when the source hits its row cap. Narrow the slice with page=, or run SQL via ${ctx.site.host}:tables.`, 'sort_truncated')
   const sorted = sortDimensionRows(data.rows ?? [], sort).slice(0, limit)
   const hasComp = Boolean(data.prevTotals)
   const countSummary = data.rowsTruncated
@@ -604,11 +676,11 @@ async function renderPages(ctx: ViewContext): Promise<{ text: string, window: Op
     domainScope(ctx),
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
+    legacyHistoryLine(data.legacyHistory),
     sorted.length > 0
       ? table(['page', 'clicks', 'impressions', 'ctr', 'pos'], sorted.map(row => [pathOf(row.key), ...dimensionCells(row, hasComp)]))
       : emptySearchNotice(ctx, data.coverage),
-    data.rowsTruncated && sort === 'clicks-change' && 'clicks-change ranks rows within the top fetched rows by clicks; unknown means a row fell outside the comparison slice.',
-    ...(data.warnings ?? []).map(visibleLine),
+    ...dedupeWarnings(data.warnings),
     'filters: days, startDate, endDate, searchType, limit, sort=clicks|impressions|clicks-change|position, page',
   )
   return { text, window }
@@ -635,6 +707,8 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
     signal: ctx.signal,
   })
   recordStates(ctx, data.dataStates)
+  if (sort === 'clicks-change' && data.rowsTruncated)
+    throw new OpenFailure(`sort=clicks-change cannot rank accurately when the source hits its row cap. Narrow the slice with page= or query=, or run SQL via ${ctx.site.host}:tables.`, 'sort_truncated')
   const sorted = sortDimensionRows(data.rows ?? [], sort).slice(0, limit)
   const hasComp = Boolean(data.prevTotals)
   const countSummary = data.rowsTruncated
@@ -646,6 +720,7 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
     domainScope(ctx),
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
+    legacyHistoryLine(data.legacyHistory),
     sorted.length > 0
       ? table(['query', 'clicks', 'impressions', 'ctr', 'pos'], sorted.map(row => [quoted(row.key), ...dimensionCells(row, hasComp)]))
       : normalizedPage
@@ -653,9 +728,8 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
             ? `queries: unknown (${unavailableReason})`
             : 'No search queries reported for this page in this window. Google omits rare queries, so the page can still hold clicks.')
         : emptySearchNotice(ctx, data.coverage),
-    data.rowsTruncated && sort === 'clicks-change' && 'clicks-change ranks rows within the top fetched rows by clicks; unknown means a row fell outside the comparison slice.',
     sorted.length > 0 && 'Google omits rare queries, so listed query clicks can be lower than Site or page totals.',
-    ...(data.warnings ?? []).map(visibleLine),
+    ...dedupeWarnings(data.warnings),
     'filters: days, startDate, endDate, searchType, limit, sort=clicks|impressions|clicks-change|position, page, query',
   )
   return { text, window }
@@ -686,18 +760,34 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
     if (ctx.adapter.mode === 'hosted' && (lookupHost !== host || urls.some(url => hostOfSiteUrl(url) !== host)))
       throw new OpenFailure(`Use URLs on the registered host ${host} for this Site.`, 'invalid_target')
     const lookups = await mapParallel(urls, async (url) => {
-      const inspection = await ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal })
+      const settled = await settle(ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal }))
+      if (settled._tag === 'Unknown')
+        return { url, status: 'unknown' as const, reason: settled.reason }
+      const inspection = settled.data
       recordStates(ctx, inspection.dataStates)
-      // A Page can describe a nearby stored URL. Each batch row is an exact lookup.
-      return { url, inspection: inspection.found && inspection.url === url ? inspection : null }
+      // A Page can describe a nearby stored URL. Each batch row is an exact canonical URL lookup.
+      const exact = inspection.found && canonicalHref(inspection.url) === canonicalHref(url) ? inspection : null
+      return { url, status: 'read' as const, inspection: exact }
     })
-    const rows = lookups.map(({ url, inspection }) => [
-      quoted(url, OPEN_TARGET_MAX_CHARS),
-      inspection ? (inspection.verdict ?? 'unknown') : 'not_inspected',
-      inspection ? quoted(inspection.coverageState ?? 'unknown', 60) : 'unknown',
-      inspection ? day(inspection.lastCrawlTime) : '-',
-      inspection ? day(inspection.lastCheckedAt) : 'never',
-    ])
+    const rows = lookups.map((entry) => {
+      if (entry.status === 'unknown') {
+        return [
+          quoted(entry.url, OPEN_TARGET_MAX_CHARS),
+          'unknown',
+          quoted(entry.reason, 60),
+          '-',
+          'unknown',
+        ]
+      }
+      const { url, inspection } = entry
+      return [
+        quoted(url, OPEN_TARGET_MAX_CHARS),
+        inspection ? (inspection.verdict ?? 'unknown') : 'not_inspected',
+        inspection ? quoted(inspection.coverageState ?? 'unknown', 60) : 'unknown',
+        inspection ? day(inspection.lastCrawlTime) : '-',
+        inspection ? day(inspection.lastCheckedAt) : 'never',
+      ]
+    })
     return {
       text: lines(
         `${lookupHost}:indexing  ${ctx.items.length} URLs checked against stored Google URL Inspection verdicts`,
@@ -958,6 +1048,15 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
   if (inspection._tag === 'Read')
     recordStates(ctx, inspection.data.dataStates)
 
+  const pageLegacy = mergeLegacyHistories(
+    trend._tag === 'Read' ? trend.data.legacyHistory : undefined,
+    queries._tag === 'Read' ? queries.data.legacyHistory : undefined,
+  )
+  const pageWarnings = dedupeWarnings(
+    trend._tag === 'Read' ? trend.data.warnings : undefined,
+    queries._tag === 'Read' ? queries.data.warnings : undefined,
+  )
+
   const text = lines(
     `${pageHost}${path}  ${windowLabel(window)} (${searchType})`,
     ...formatDataStates(ctx.dataStates),
@@ -966,6 +1065,7 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
         return `search: ${emptySearchNotice(ctx, data.coverage)}`
       return `search: ${metricsSummaryLine(data.totals ?? ZERO_METRICS, data.prevTotals)}`
     }),
+    legacyHistoryLine(pageLegacy),
     part(inspection, 'indexing', (data) => {
       if (!data.found)
         return `indexing: no stored URL Inspection verdict (unknown)${data.note ? `. ${visibleLine(data.note)}` : ''}`
@@ -974,7 +1074,7 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
         : data.googleCanonical && pathOf(data.googleCanonical) !== path
           ? `  googleCanonical ${quoted(data.googleCanonical, 120)}`
           : ''
-      const storedAs = data.url !== url ? ` (stored as ${quoted(data.url, 120)})` : ''
+      const storedAs = canonicalHref(data.url) !== canonicalHref(url) ? ` (stored as ${quoted(data.url, 120)})` : ''
       return `indexing: verdict ${data.verdict ?? 'unknown'}, coverage ${quoted(data.coverageState ?? 'unknown', 80)}, crawl ${day(data.lastCrawlTime)}, checked ${day(data.lastCheckedAt)}${storedAs}${canonicalNote}`
     }),
     part(queries, 'queries', (data) => {
@@ -992,7 +1092,7 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
         'Google omits rare queries, so page clicks can exceed listed query clicks.',
       )
     }),
-    ...(trend._tag === 'Read' ? (trend.data.warnings ?? []).map(visibleLine) : []),
+    ...pageWarnings,
     hasHostMetrics
       ? `next: ${host}:daily,page=${path} | ${host}:queries,page=${path} | ${host}:indexing`
       : `next: ${pageHost}:indexing`,

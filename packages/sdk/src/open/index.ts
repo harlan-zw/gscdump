@@ -4,7 +4,7 @@ import type { OpenAdapter, OpenedTarget, OpenRequest, OpenSiteEntry } from './ty
 import { OPEN_ITEMS_MAX, OPEN_MAX_DAYS, OPEN_TARGETS_MAX, parseOpenTarget } from '@gscdump/contracts'
 import { createHostedOpenAdapter } from './hosted'
 import { formatDataStates, lines, visibleLine } from './text'
-import { matchOpenSite, OpenFailure } from './types'
+import { inclusiveDayCount, matchOpenSite, OpenFailure } from './types'
 import { mapParallel, renderList, renderPage, renderSite, renderSites } from './views'
 
 export { createHostedOpenAdapter } from './hosted'
@@ -66,23 +66,47 @@ function wireBytes(text: string): number {
   return encoder.encode(JSON.stringify(text)).byteLength
 }
 
+function trimEntryToBudget(entry: OpenedTarget, maxBytes: number): string {
+  const rows = entry.text.split('\n')
+  const targetLabel = JSON.stringify(entry.target.slice(0, 160))
+  const makeFooter = (omittedLines: number): string =>
+    `Not shown because the reply reached its byte budget: ${omittedLines} lines omitted from ${targetLabel}. Open fewer items or add limit=<rows>.`
+
+  const kept: string[] = []
+  for (let i = 0; i < rows.length; i++) {
+    const candidate = [...kept, rows[i]!]
+    const remaining = rows.length - candidate.length
+    const text = remaining > 0 ? `${candidate.join('\n')}\n${makeFooter(remaining)}` : candidate.join('\n')
+    if (wireBytes(text) <= maxBytes) {
+      kept.push(rows[i]!)
+    }
+    else {
+      break
+    }
+  }
+  if (kept.length === 0)
+    return makeFooter(rows.length)
+  const omittedLines = rows.length - kept.length
+  return omittedLines > 0 ? `${kept.join('\n')}\n${makeFooter(omittedLines)}` : kept.join('\n')
+}
+
 /**
- * Join opened target texts up to `maxBytes`, naming any targets omitted so no
- * requested target disappears silently.
+ * Join opened target texts up to `maxBytes`, naming any targets or rows omitted
+ * so no requested target disappears silently.
  */
 export function fittedOpenText(opened: readonly OpenedTarget[], maxBytes = DEFAULT_TEXT_BYTE_BUDGET): string {
   const shown: string[] = []
   const omitted: string[] = []
-  let bytes = 0
   for (const entry of opened) {
-    const size = wireBytes(entry.text)
-    if (shown.length === 0 || bytes + size <= maxBytes) {
+    if (shown.length === 0) {
+      shown.push(wireBytes(entry.text) <= maxBytes ? entry.text : trimEntryToBudget(entry, maxBytes))
+      continue
+    }
+    const candidate = `${shown.join('\n\n')}\n\n${entry.text}`
+    if (wireBytes(candidate) <= maxBytes)
       shown.push(entry.text)
-      bytes += size
-    }
-    else {
+    else
       omitted.push(entry.target)
-    }
   }
   if (omitted.length > 0) {
     shown.push(`Not shown because the reply reached its byte budget: ${omitted.map(t => JSON.stringify(t.slice(0, 160))).join(', ')}. Open them in another call or add limit=<rows>.`)
@@ -107,6 +131,8 @@ function validateRequestBounds(request: OpenRequest): string | null {
     return 'endDate must be YYYY-MM-DD.'
   if (startDate && endDate && startDate > endDate)
     return 'endDate must be on or after startDate.'
+  if (startDate && endDate && inclusiveDayCount(startDate, endDate) > OPEN_MAX_DAYS)
+    return `Date range cannot exceed ${OPEN_MAX_DAYS} days.`
   return null
 }
 

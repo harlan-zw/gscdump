@@ -1,4 +1,4 @@
-import type { GscSearchType } from '@gscdump/contracts'
+import type { GscSearchType, LegacyHistoryNotice } from '@gscdump/contracts'
 import type { NormalizedFilterV1 } from '@gscdump/contracts/v1/browser'
 import type { GscdumpV1Client } from '../v1/http'
 import type {
@@ -204,6 +204,41 @@ function comparisonFullyCovered(site: OpenSiteEntry, window: OpenWindow): boolea
   return false
 }
 
+function mergeWarnings(...lists: ReadonlyArray<readonly string[] | undefined>): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const list of lists) {
+    for (const warning of list ?? []) {
+      if (warning && !seen.has(warning)) {
+        seen.add(warning)
+        out.push(warning)
+      }
+    }
+  }
+  return out
+}
+
+function mergeLegacyHistory(
+  current: LegacyHistoryNotice | undefined,
+  previous: LegacyHistoryNotice | undefined,
+): LegacyHistoryNotice | undefined {
+  const dates = [...new Set([...(current?.dates ?? []), ...(previous?.dates ?? [])])].sort()
+  if (dates.length === 0)
+    return undefined
+  return {
+    _tag: 'LegacyHistory',
+    historicalHostScope: 'unverified',
+    dates,
+  }
+}
+
+function canonicalHref(value: string): string {
+  return URL.parse(value)?.href ?? value
+}
+
+const INSPECTION_PAGE_LIMIT = 500
+const INSPECTION_MAX_PAGES = 5
+
 function buildRowsFilter(range: { startDate: string, endDate: string }, page?: string, query?: string): NormalizedFilterV1 {
   const filters: NormalizedFilterV1['_filters'] = [
     { dimension: 'date', operator: 'between', expression: range.startDate, expression2: range.endDate },
@@ -280,7 +315,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
     range: { startDate: string, endDate: string },
     searchType: GscSearchType,
     extra: { page?: string, query?: string, rowLimit?: number, orderBy?: { column: 'clicks' | 'impressions' | 'position' | 'date', dir: 'asc' | 'desc' }, signal?: AbortSignal },
-  ): Promise<{ rows: Record<string, unknown>[], dataState: OpenDataStateNotice | null, warnings: string[] }> {
+  ): Promise<{ rows: Record<string, unknown>[], dataState: OpenDataStateNotice | null, warnings: string[], legacyHistory?: LegacyHistoryNotice }> {
     try {
       const response = await client.queryAnalyticsRows(
         {
@@ -300,6 +335,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         rows: response.data.rows,
         dataState: fromAnswerDataState(response.meta.dataState),
         warnings: response.meta.warnings ?? [],
+        ...(response.meta.legacyHistory ? { legacyHistory: response.meta.legacyHistory } : {}),
       }
     }
     catch (error) {
@@ -346,6 +382,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
                 startDate: site.coverage.startDate,
                 endDate: site.coverage.endDate,
                 complete: site.coverage.complete,
+                ...(site.coverage.legacyHistory ? { legacyHistory: site.coverage.legacyHistory } : {}),
               },
             }
           }
@@ -395,6 +432,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         const daily = toDailyRows(current.rows)
         const totals = daily.length > 0 ? aggregateMetrics(current.rows) : null
         const prevTotals = previous && previous.rows.length > 0 ? aggregateMetrics(previous.rows) : null
+        const legacyHistory = mergeLegacyHistory(current.legacyHistory, previous?.legacyHistory)
         return {
           window,
           coverage,
@@ -402,7 +440,8 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
           prevTotals,
           daily,
           dataStates: collectStates(site, ['searchConsole'], now(), [current.dataState, previous?.dataState ?? null]),
-          warnings: current.warnings,
+          warnings: mergeWarnings(current.warnings, previous?.warnings),
+          ...(legacyHistory ? { legacyHistory } : {}),
           source: 'hosted',
         }
       }
@@ -442,6 +481,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         currentTruncated,
         previousTruncated,
       })
+      const legacyHistory = mergeLegacyHistory(current.legacyHistory, previous?.legacyHistory)
       return {
         window,
         coverage,
@@ -451,7 +491,8 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         totalRows: rows.length,
         rowsTruncated: currentTruncated || previousTruncated,
         dataStates: collectStates(site, ['searchConsole'], now(), [current.dataState, previous?.dataState ?? null]),
-        warnings: current.warnings,
+        warnings: mergeWarnings(current.warnings, previous?.warnings),
+        ...(legacyHistory ? { legacyHistory } : {}),
         source: 'hosted',
       }
     },
@@ -531,20 +572,50 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
     async readPageInspection(site: OpenSiteEntry, url: string, opts?: { signal?: AbortSignal }): Promise<OpenPageInspection> {
       try {
         const targetHost = hostOfSiteUrl(url)
+        const targetHref = canonicalHref(url)
         const targetPath = rawPathOf(url)
         const alternatePath = otherSlash(targetPath)
-        const response = await client.listSiteIndexingUrls(
-          {
-            params: { siteId: site.siteId },
-            query: { search: targetPath, limit: 100, offset: 0 },
-          },
-          { signal: opts?.signal },
-        )
-        const dataStates = collectStates(site, ['indexing'], now(), [fromAnswerDataState(response.meta.dataState)])
         const sameHost = (candidateUrl: string): boolean => hostOfSiteUrl(candidateUrl) === targetHost
-        const match = response.data.urls.find(row => row.url === url)
-          ?? response.data.urls.find(row => sameHost(row.url) && rawPathOf(row.url) === targetPath)
-          ?? response.data.urls.find(row => sameHost(row.url) && rawPathOf(row.url) === alternatePath)
+
+        type UrlRow = Awaited<ReturnType<GscdumpV1Client['listSiteIndexingUrls']>>['data']['urls'][number]
+        let exactMatch: UrlRow | undefined
+        let samePathMatch: UrlRow | undefined
+        let altPathMatch: UrlRow | undefined
+        const answerStates: (OpenDataStateNotice | null)[] = []
+        let offset = 0
+        let hasMore = false
+
+        for (let page = 0; page < INSPECTION_MAX_PAGES; page++) {
+          const response = await client.listSiteIndexingUrls(
+            {
+              params: { siteId: site.siteId },
+              query: { search: targetPath, limit: INSPECTION_PAGE_LIMIT, offset, count: 0 },
+            },
+            { signal: opts?.signal },
+          )
+          answerStates.push(fromAnswerDataState(response.meta.dataState))
+          const urls = response.data.urls
+          exactMatch ??= urls.find(row => row.url === url || canonicalHref(row.url) === targetHref)
+          if (exactMatch) {
+            hasMore = false
+            break
+          }
+          samePathMatch ??= urls.find(row => sameHost(row.url) && rawPathOf(row.url) === targetPath)
+          altPathMatch ??= urls.find(row => sameHost(row.url) && rawPathOf(row.url) === alternatePath)
+          hasMore = Boolean(response.data.pagination.hasMore)
+          if (!hasMore || urls.length === 0)
+            break
+          offset += urls.length
+        }
+
+        const dataStates = collectStates(site, ['indexing'], now(), answerStates)
+        const match = exactMatch ?? samePathMatch ?? altPathMatch
+        if (!match && hasMore) {
+          throw new OpenFailure(
+            `Hosted inspection lookup exceeded ${INSPECTION_PAGE_LIMIT * INSPECTION_MAX_PAGES} matching URLs; verdict status is unknown.`,
+            'lookup_incomplete',
+          )
+        }
         if (!match) {
           return {
             found: false,

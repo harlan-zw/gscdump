@@ -1,5 +1,5 @@
 import type { OpenAdapter, OpenedTarget, OpenSiteEntry } from '@gscdump/sdk/open'
-import { createHostedOpenAdapter, hostOfSiteUrl, OPEN_ITEMS_MAX, OPEN_MAX_DAYS, OPEN_TARGETS_MAX, openTargets } from '@gscdump/sdk/open'
+import { createHostedOpenAdapter, hostOfSiteUrl, inclusiveDayCount, OPEN_ITEMS_MAX, OPEN_MAX_DAYS, OPEN_TARGETS_MAX, openTargets } from '@gscdump/sdk/open'
 import { createGscdumpV1Client } from '@gscdump/sdk/v1'
 import { defineCommand } from 'citty'
 import { getHostedAccount, hostedCredential, parseAuthentication, resolveAuthentication } from '../auth-state'
@@ -158,6 +158,8 @@ export const openCommand = defineCommand({
       throw commandLineError('Invalid --end date. Use a valid YYYY-MM-DD calendar date.')
     if (startDate && endDate && startDate > endDate)
       throw commandLineError('--end must be on or after --start.')
+    if (startDate && endDate && inclusiveDayCount(startDate, endDate) > OPEN_MAX_DAYS)
+      throw commandLineError(`Date range cannot exceed ${OPEN_MAX_DAYS} days.`)
 
     const searchType = parseSearchType(args.type, '--type') ?? 'web'
     const { adapter } = await resolveOpenAdapter(args as Record<string, unknown>)

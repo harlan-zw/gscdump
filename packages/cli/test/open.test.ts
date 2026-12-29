@@ -222,6 +222,39 @@ describe('gscdump open CLI command', () => {
       environment: { GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
     })
     expect(notFoundCode).toBe(1)
+
+    const rangeTooLongCode = await runCli({
+      rawArgs: ['--mode', 'local', '--config-dir', configDir, 'open', 'example.com', '--start', '2024-01-01', '--end', '2026-01-01'],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    expect(rangeTooLongCode).toBe(1)
+    expect(stderr.join('\n')).toContain('486')
+  })
+
+  it('accepts multiple targets after -- option terminator', async () => {
+    const stdout: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((...args) => stdout.push(args.map(String).join(' ')))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const code = await runCli({
+      rawArgs: [
+        '--mode',
+        'local',
+        '--config-dir',
+        configDir,
+        'open',
+        '--days',
+        '2',
+        '--',
+        'example.com',
+        'example.com:pages',
+      ],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    expect(code).toBe(0)
+    const out = stdout.join('\n')
+    expect(out).toContain('example.com')
+    expect(out).toContain('example.com:pages')
   })
 
   it('rejects www. vs apex mismatches, skips partial current window comparisons, uses uniform sites window, and surfaces unsynced local tables', async () => {
