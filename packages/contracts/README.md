@@ -19,6 +19,7 @@ The [producer inventory](https://github.com/harlan-zw/gscdump/blob/main/docs/hos
 Each operation has one descriptor with its method, path, schemas, credentials, scopes, ownership rules, consistency, and retry behavior.
 Descriptors distinguish queries from mutations independently of HTTP method.
 Every public operation has schemas and a unique method/path pair.
+`spends` names the allowance that a call can use up, now or later.
 
 Response object schemas are additive for consumers: parsers accept unknown
 object keys while validating known fields. Producer contract tests remain

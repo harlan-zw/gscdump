@@ -698,6 +698,7 @@
   validateBingTotalsFacets: function
 ./v1/paths:
   createGscdumpV1Paths: function
+  GSCDUMP_V1_SDK_METHODS: object
   isUnknownHttpV1OperationError: function
 ./v1/realtime:
   createRealtimeV1Schemas: function

@@ -56,12 +56,15 @@ operation. A descriptor MUST declare:
 - resource-ownership checks in addition to scopes;
 - request parameters/body schema and success/error schemas;
 - consistency requirement;
-- idempotency behavior for mutations.
+- idempotency behavior for mutations;
+- the allowance that a call can use up, now or later, when there is one.
 
 There is no `noSchema` escape hatch in v1. Two logical actions MUST NOT share
 one method/path descriptor and rely on an untyped body switch. Producer route,
 contract descriptor, SDK method, documentation, and contract test are one
 change.
+
+[Add an operation](./add-an-operation.md) gives the steps.
 
 Every v1 descriptor has schemas.
 The host inventory matches 55 of them to routes.
