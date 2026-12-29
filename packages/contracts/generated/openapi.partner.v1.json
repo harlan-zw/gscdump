@@ -29882,6 +29882,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "indexnow-urls",
         "x-gscdump-visibility": "public"
       }
     },
@@ -30529,6 +30530,7 @@
           "retry": "idempotent",
           "sideEffects": "state"
         },
+        "x-gscdump-spends": "indexnow-urls",
         "x-gscdump-visibility": "public"
       }
     },
@@ -32202,7 +32204,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "urls": {
-                    "description": "1 to 10 Page URLs on the Site host. Each one uses a URL Inspection. Leave out URLs with a fragment (#).",
+                    "description": "1 to 10 Page URLs on the Site host. Each one uses a URL Inspection. One URL with a fragment (#) refuses the whole call.",
                     "items": {
                       "format": "uri",
                       "type": "string"
@@ -34584,7 +34586,7 @@
             }
           },
           {
-            "description": "Only URLs with this issue type, as partner.sites.indexing.diagnostics.get names it. An unknown name filters nothing: all URLs come back, marked with that name.",
+            "description": "Only URLs with this issue type, as partner.sites.indexing.diagnostics.get names it. An unknown name gives 400 with the names to use.",
             "in": "query",
             "name": "issue",
             "required": false,
@@ -53138,7 +53140,7 @@
         "x-gscdump-examples": {
           "request": {
             "body": {
-              "teamId": "t_01"
+              "teamId": "11111111-1111-4111-8111-111111111111"
             },
             "params": {
               "siteId": "s_01"
@@ -53147,7 +53149,7 @@
           "response": {
             "data": {
               "ok": true,
-              "teamId": "t_01"
+              "teamId": "11111111-1111-4111-8111-111111111111"
             },
             "meta": {
               "requestId": "req_01",
@@ -53489,14 +53491,14 @@
             },
             "query": {
               "endDate": "2026-06-28",
-              "identifier": "/docs",
+              "identifier": "https://example.com/docs",
               "startDate": "2026-06-01",
               "type": "topKeyword"
             }
           },
           "response": {
             "data": {
-              "value": null
+              "value": "example docs"
             },
             "meta": {
               "requestId": "req_01",

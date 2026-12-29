@@ -79,6 +79,29 @@ describe('the script that writes the v1 contracts', () => {
     expect(await generatedIndex()).toBe(before)
   })
 
+  it.each([
+    ['execute', 'the SDK client has a method with this name'],
+    ['siteReads', 'the generated index exports this name'],
+  ])('refuses the name %s, which the generated code needs', async (name, why) => {
+    await writeFile(operationFile('new-read'), read(name, 'partner.sites.test.name', '/sites/{siteId}/test-name'))
+    for (const args of [[], ['--check']]) {
+      const { status, stderr } = run(...args)
+      expect(status).toBe(1)
+      expect(stderr).toContain(`the name ${name}`)
+      expect(stderr).toContain(why)
+      expect(stderr).toContain('packages/contracts/src/v1/operations/new-read.ts')
+    }
+  })
+
+  it('writes the generated files again when they are gone', async () => {
+    const files = ['src/v1/operations/index.generated.ts', 'src/v1/operations/types.generated.ts', 'src/v1/route-catalog.generated.ts', 'generated/openapi.partner.v1.json']
+    for (const file of files)
+      await rm(join(copy, file))
+    expect(run()).toEqual({ status: 0, stderr: '' })
+    for (const file of files)
+      expect(await readFile(join(copy, file), 'utf8') === await readFile(join(contracts, file), 'utf8'), file).toBe(true)
+  })
+
   it('finds a hidden read when the generated files already have it', async () => {
     await writeFile(operationFile('new-read'), read('createSite', 'partner.sites.test.name', '/sites/{siteId}/test-name'))
     const index = await generatedIndex()

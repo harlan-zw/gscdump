@@ -85,7 +85,8 @@ function whatOf({ description, options, minimum, maximum, default: fallback }: O
   const limits = minimum !== undefined && maximum !== undefined
     ? `${minimum} to ${maximum}`
     : minimum !== undefined ? `${minimum} or more` : maximum !== undefined ? `at most ${maximum}` : ''
-  return [description, options?.join('|'), limits, fallback === undefined ? '' : `default ${JSON.stringify(fallback)}`].filter(Boolean).join(', ')
+  const facts = [options?.join('|'), limits, fallback === undefined ? '' : `default ${JSON.stringify(fallback)}`].filter(Boolean).join(', ')
+  return [facts, description].filter(Boolean).join('  ')
 }
 
 function answerFields(operation: Operation): string[] {

@@ -6,7 +6,7 @@ import { pageOf500 } from '../operation-parts'
 const indexingUrlsQuery = z.strictObject({
   ...pageOf500,
   status: z.enum(['indexed', 'not_indexed', 'pending']).optional().describe('Verdict filter: indexed (PASS), not_indexed (FAIL, PARTIAL, or NEUTRAL), or pending (no verdict yet).'),
-  issue: z.string().optional().describe('Only URLs with this issue type, as partner.sites.indexing.diagnostics.get names it. An unknown name filters nothing: all URLs come back, marked with that name.'),
+  issue: z.string().optional().describe('Only URLs with this issue type, as partner.sites.indexing.diagnostics.get names it. An unknown name gives 400 with the names to use.'),
   search: z.string().optional().describe('Only URLs that contain this text. Upper and lower case are different.'),
   count: z.union([
     z.literal(0),

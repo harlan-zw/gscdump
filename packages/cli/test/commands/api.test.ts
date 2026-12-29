@@ -212,6 +212,8 @@ describe('gscdump api', () => {
       {
         "partner.sites.indexing.google.submissions.create": "changes data, can use up Google Submissions (partners)",
         "partner.sites.indexing.indexnow.automatic_sending.update": "changes data, can use up IndexNow URLs",
+        "partner.sites.indexing.indexnow.connection.switch_host": "changes data, can use up IndexNow URLs",
+        "partner.sites.indexing.indexnow.connection.verify": "changes data, can use up IndexNow URLs",
         "partner.sites.indexing.indexnow.submissions.create": "changes data, can use up IndexNow URLs",
         "partner.sites.indexing.inspect.create": "changes data, can use up URL Inspections",
         "partner.sites.indexing.watched.add": "changes data, can use up URL Inspections",
@@ -234,9 +236,9 @@ describe('gscdump api', () => {
 
     const urls = await run(['api', 'partner.sites.indexing.urls.list', '--schema'], { env: {} })
     expect(urls.stdout).toMatch(/^partner\.sites\.indexing\.urls\.list {2}GET \/api\/partner\/v1\/sites\/\{siteId\}\/indexing\/urls\n/)
-    expect(urls.stdout).toMatch(/\n--limit {2}integer {2}optional {2}1 to 500\n/)
+    expect(urls.stdout).toMatch(/\n--limit {2}integer {2}optional {2}1 to 500 {2}Maximum rows to return \(1 to 500, default 100\)\.\n/)
     const action = await run(['api', 'partner.sites.sitemaps.action.create', '--schema'], { env: {} })
-    expect(action.stdout).toMatch(/\n--body {2}json {2}required, in one of these forms:\n1\. action {2}string {2}required {2}submit\n1\. sitemapUrl /)
+    expect(action.stdout).toMatch(/\n--body {2}json {2}required, in one of these forms:\n1\. action {2}string {2}required {2}submit {2}Send this Sitemap to Google\.\n1\. sitemapUrl /)
     expect([...list.requests, ...text.requests, ...urls.requests, ...action.requests]).toEqual([])
   })
 

@@ -22,8 +22,8 @@ export const getTopAssociation = defineSiteRead({
     description: 'Returns the single best-performing page for a keyword, or keyword for a page, over the window.',
     tags: ['Analytics'],
     example: {
-      query: { type: 'topKeyword', identifier: '/docs', startDate: '2026-06-01', endDate: '2026-06-28' },
-      data: { value: null },
+      query: { type: 'topKeyword', identifier: 'https://example.com/docs', startDate: '2026-06-01', endDate: '2026-06-28' },
+      data: { value: 'example docs' },
     },
   },
 })

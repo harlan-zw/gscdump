@@ -15,9 +15,14 @@ interface TreeShakeCase {
   expectAsyncChunks?: boolean
 }
 
-// These grow with each operation, so nobody edits a number for a new one. A
-// larger share means that something else came in.
-const OPERATIONS = Object.keys(OPERATION_ROUTES).length
+/**
+ * A bundle that grows with each operation, so nobody edits a number for a new
+ * one. It has the size that was measured with 117 operations, with 500 B of
+ * room, and a little more for each operation since then.
+ */
+function growing(measured: number, forEachNew: number): number {
+  return measured + 500 + (Object.keys(OPERATION_ROUTES).length - 117) * forEachNew
+}
 
 const cases: readonly TreeShakeCase[] = [
   { entry: 'packages/gscdump/dist/index.mjs', exportName: 'MS_PER_DAY', maxBytes: 100 },
@@ -102,22 +107,22 @@ const cases: readonly TreeShakeCase[] = [
   {
     entry: 'packages/contracts/dist/v1/http.mjs',
     exportName: 'createGscdumpV1Protocol',
-    // Measured: 264,215 B for 117 operations. About 19,600 B of it are the words for the inputs.
-    maxBytes: OPERATIONS * 2_300,
+    // About 19,600 B of it are the words for the inputs. A plain read adds about 560 B.
+    maxBytes: growing(264_351, 1_000),
     allowedImports: ['zod'],
   },
   {
     entry: 'packages/contracts/dist/v1/paths.mjs',
     exportName: 'createGscdumpV1Paths',
-    // Measured: 15,182 B for 117 operations.
-    maxBytes: OPERATIONS * 135,
+    // A plain read adds about 105 B.
+    maxBytes: growing(15_367, 150),
   },
   {
     entry: 'packages/sdk/dist/v1/http.mjs',
     exportName: 'createGscdumpV1Client',
     // The names of the methods come from the paths entry, which has no Zod. The
     // schemas still load on the first call.
-    maxBytes: 9_500,
+    maxBytes: 9_000,
     allowedImports: ['@gscdump/contracts/v1/paths'],
     allowedDynamicImports: ['@gscdump/contracts/v1/http'],
   },

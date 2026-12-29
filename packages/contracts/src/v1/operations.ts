@@ -372,7 +372,7 @@ export function createGscdumpV1Protocol() {
     searchType: searchTypeInput,
   })
   const indexingInspectRequest = z.strictObject({
-    urls: z.array(z.string().url()).min(1).max(10).describe('1 to 10 Page URLs on the Site host. Each one uses a URL Inspection. Leave out URLs with a fragment (#).'),
+    urls: z.array(z.string().url()).min(1).max(10).describe('1 to 10 Page URLs on the Site host. Each one uses a URL Inspection. One URL with a fragment (#) refuses the whole call.'),
   })
   const keywordSparklinesResponse = defineSuccessResponse(defineResponseObject(gscdumpKeywordSparklinesResponseSchema.shape), partnerResponseMeta)
   const permissionRecoveryResponse = defineSuccessResponse(defineResponseObject({
@@ -1148,6 +1148,8 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        // Later: when Automatic sending is still on, a key that verifies again starts it again.
+        spends: 'indexnow-urls',
         lifecycle: { introduced: '1.7.0' },
         docs: { summary: 'Verify IndexNow key file', description: 'Checks the key file on the exact Site host.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' } }, response: { data: { _tag: 'connected', host: 'example.com', keyLocation: 'https://example.com/abc12345.txt', verifiedAt: '2026-09-30T00:00:00.000Z', automaticSending: { _tag: 'off' } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1163,6 +1165,8 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        // Later: when Automatic sending is still on, a key that verifies again starts it again.
+        spends: 'indexnow-urls',
         lifecycle: { introduced: '1.8.0' },
         docs: { summary: 'Switch IndexNow host', description: 'Moves the stored IndexNow connection to an allowed sibling host (apex or www.) on domain properties without rotating the stored key, then runs verification immediately.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { host: 'www.example.com' } }, response: { data: { _tag: 'connected', host: 'www.example.com', keyLocation: 'https://www.example.com/abc12345.txt', verifiedAt: '2026-09-30T00:00:00.000Z', automaticSending: { _tag: 'off' } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -2559,8 +2563,8 @@ export function createGscdumpV1Protocol() {
           description: 'Binds or unbinds (teamId: null) a partner-owned site to a partner-owned team.',
           tags: ['Teams'],
           examples: {
-            request: { params: { siteId: 's_01' }, body: { teamId: 't_01' } },
-            response: { data: { ok: true, teamId: 't_01' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } },
+            request: { params: { siteId: 's_01' }, body: { teamId: '11111111-1111-4111-8111-111111111111' } },
+            response: { data: { ok: true, teamId: '11111111-1111-4111-8111-111111111111' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } },
           },
         },
       }),

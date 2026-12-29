@@ -867,6 +867,8 @@ describe('@gscdump/contracts/v1 generated documents', () => {
     expect(Object.fromEntries(spends)).toEqual({
       'partner.sites.indexing.google.submissions.create': 'google-submissions',
       'partner.sites.indexing.indexnow.automatic_sending.update': 'indexnow-urls',
+      'partner.sites.indexing.indexnow.connection.switch_host': 'indexnow-urls',
+      'partner.sites.indexing.indexnow.connection.verify': 'indexnow-urls',
       'partner.sites.indexing.indexnow.submissions.create': 'indexnow-urls',
       'partner.sites.indexing.inspect.create': 'url-inspections',
       'partner.sites.indexing.watched.add': 'url-inspections',

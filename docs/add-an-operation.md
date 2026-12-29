@@ -62,7 +62,7 @@ The host then needs its own files, in `gscdump.com`.
 
 ## Words for an input
 
-The OpenAPI documents show these words. A person or an agent reads them before a call.
+The OpenAPI documents and `gscdump api <operation> --schema` show these words. A person or an agent reads them before a call.
 A test fails for a query, path, header or body input without a description.
 
 ```ts
@@ -94,7 +94,7 @@ A call that can use up an allowance names it in `spends`, also when that happens
 | `indexnow-urls` | URLs that a Site can send with IndexNow in a day |
 | `google-submissions` | URLs that a Site can send to the Google Indexing API in a day |
 
-The OpenAPI documents show it as `x-gscdump-spends`. A client can then ask before such a call.
+The OpenAPI documents show it as `x-gscdump-spends`. `gscdump api` asks before such a call.
 
 ## An operation that exists
 
