@@ -13,6 +13,7 @@ import { isUsageError } from './command-registry'
 import { describeHostedError, describeRecordReadRefusal } from './hosted-query'
 import { HOSTED_SESSION_EXPIRED, hostedV1UnauthorizedStop, isHostedV1Error, isSessionExpiredError } from './hosted-session'
 import { quotaStopOf } from './quota-ledger'
+import { cleanText } from './render/layout'
 import { useCliRuntime } from './runtime'
 import { isUserStop, stopDetailsOf } from './stop'
 
@@ -302,6 +303,11 @@ export interface ReportCliErrorOptions {
   writeStdout?: (text: string) => void
 }
 
+/** A message can quote a server, and a server can quote a website. Only the end of a line stays. */
+function cleanMessage(text: string): string {
+  return text.split('\n').map(cleanText).join('\n')
+}
+
 /**
  * Print a thrown value to stderr in its final form. The shell calls this once.
  * Under JSON output, every failure also prints `{ error: { code, message, nextCommand } }` on stdout.
@@ -316,15 +322,15 @@ export async function reportCliError(error: unknown, options: ReportCliErrorOpti
     case 'usage':
       if (options.usage)
         lines.push(await options.usage(), '')
-      lines.push(red(report.message))
+      lines.push(red(cleanMessage(report.message)))
       break
     case 'stop':
-      lines.push(report.message)
+      lines.push(cleanMessage(report.message))
       break
     case 'expected':
-      lines.push(red(`Error: ${report.message}`))
+      lines.push(red(`Error: ${cleanMessage(report.message)}`))
       if (report.hint)
-        lines.push(report.hint)
+        lines.push(cleanMessage(report.hint))
       if (report.showAuthSources && options.authSources)
         lines.push('', await options.authSources())
       break
