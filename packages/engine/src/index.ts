@@ -55,6 +55,7 @@ export type {
   Row,
   RunSQLOptions,
   SearchType,
+  SearchTypeScope,
   StorageEngine,
   SyncState,
   SyncStateDetail,

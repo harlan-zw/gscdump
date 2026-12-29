@@ -68,7 +68,7 @@ export async function runAnalyzerFromSource(
     throw new AnalyzerCapabilityError(params.type, ['executeSql'])
   assertSatisfies(analyzer, source)
 
-  const buildCtx = { adapter: source.adapter, siteId: source.siteId }
+  const buildCtx = { adapter: source.adapter, siteId: source.siteId, searchType: source.searchType }
   let plan: Plan
   try {
     plan = analyzer.build(params, buildCtx)

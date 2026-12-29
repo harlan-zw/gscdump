@@ -97,7 +97,7 @@ export const queryCanonicalVariantsRollup: RollupDef = {
     const parts = await engine.listPartitions({
       ctx,
       table: 'queries',
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
     })
     if (parts.length === 0)
       return []
@@ -125,7 +125,7 @@ export const queryCanonicalVariantsRollup: RollupDef = {
       const { rows } = await engine.runSQL({
         ctx,
         table: 'queries',
-        ...(searchType !== undefined ? { searchType } : {}),
+        searchType,
         fileSets,
         sql: `
           SELECT
@@ -233,7 +233,7 @@ export const queryCanonicalDailyRollup: RollupDef = {
       engine,
       ctx,
       table: 'queries',
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
       ...(useDim ? { extraFileSets: { QUERY_DIM: { table: 'queries', keys: [dimStore.parquetKey(ctx)] } } } : {}),
       // `(query_canonical × date)` row count scales with distinct canonicals, not
       // input bytes, so a byte-sized window can still over-produce on a high-
@@ -317,7 +317,7 @@ export async function rebuildCanonicalDailyResumable(opts: {
   engine: RollupEngine
   ctx: TenantCtx
   dataSource: DataSource
-  searchType?: SearchType
+  searchType: SearchType
   builtAt: number
   windowOffset: number
   /** Resume the `windowOffset` window at this shard offset (0 = window start). */
@@ -331,13 +331,12 @@ export async function rebuildCanonicalDailyResumable(opts: {
   deadlineMs: number
 }): Promise<{ done: boolean, nextWindowOffset: number, nextPageOffset: number, windowsTotal: number, windowsBuilt: number, rowsWritten: number }> {
   const { engine, ctx, dataSource, searchType, builtAt, windowOffset, deadlineMs } = opts
-  const sType = searchType !== undefined ? { searchType } : {}
   const startPageOffset = opts.pageOffset ?? 0
   const pageRows = opts.pageRows ?? ROLLUP_PAGE_ROWS_DAILY
   const maxWindowDays = opts.maxWindowDays ?? DAILY_MAX_WINDOW_DAYS
   const shardCount = Math.max(1, Math.floor(opts.shardCount ?? 1))
 
-  const parts = await engine.listPartitions({ ctx, table: 'queries', ...sType })
+  const parts = await engine.listPartitions({ ctx, table: 'queries', searchType })
   const windows = planRollupWindows(parts.map(p => ({ partition: p.partition, bytes: p.bytes })), undefined, maxWindowDays)
   const windowsTotal = windows.length
 
@@ -378,7 +377,7 @@ export async function rebuildCanonicalDailyResumable(opts: {
       const result = await engine.runSQL({
         ctx,
         table: 'queries',
-        ...sType,
+        searchType,
         fileSets: { FILES: { table: 'queries', partitions: w.partitions }, ...extraFileSets },
         sql: `${coreSql}\nORDER BY date, query_canonical\nLIMIT ${pageRows}`,
       })

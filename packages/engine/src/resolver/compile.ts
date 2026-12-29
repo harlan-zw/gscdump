@@ -33,6 +33,7 @@ import { sql } from 'drizzle-orm'
 import { and, gte, impressions } from 'gscdump/query'
 import { buildLogicalComparisonPlan, buildLogicalPlan } from 'gscdump/query/plan'
 import { LOST_ROW_SQL } from '../comparison-rows'
+import { requireTenantValue } from './tenant'
 
 const COMPARISON_FILTER_SQL: Record<ComparisonFilter, SQL> = {
   new: sql`AND COALESCE(p.impressions, 0) = 0 AND COALESCE(c.impressions, 0) > 0`,
@@ -132,17 +133,7 @@ interface BuiltScope<TK extends string> {
   /** Every WHERE predicate except the Site, search type, and date range. */
   filterPredicates: SQL[]
   having: SQL[]
-  dimFilters: InternalFilter[]
   queryCanonicalUsed: boolean
-}
-
-function toInternalDimensionFilters(filters: LogicalDimensionFilter[]): InternalFilter[] {
-  return filters.map(filter => ({
-    dimension: filter.dimension,
-    operator: filter.operator,
-    expression: filter.expression,
-    expression2: filter.expression2,
-  }))
 }
 
 function toInternalMetricFilters(filters: LogicalMetricFilter[]): InternalFilter[] {
@@ -201,36 +192,23 @@ function buildScope<TK extends string>(
   state: BuilderState,
   options: ResolverOptions<TK>,
 ): BuiltScope<TK> {
-  const { adapter, siteId, searchType } = options
+  const { adapter } = options
   const plan = buildLogicalPlan(state, adapter.capabilities)
   const tableKey = adapter.tableKeyForDataset(plan.dataset)
 
-  const dimFilters = toInternalDimensionFilters(plan.dimensionFilters)
   const metricFilters = toInternalMetricFilters(plan.metricFilters)
   const prefilters = toInternalMetricFilters(plan.prefilters)
   const groupByDims = plan.groupByDimensions
   const hasDate = plan.hasDate
   const metrics = plan.metrics
   const queryCanonicalUsed = groupByDims.includes('queryCanonical')
-    || plan.dimensionFilters.some(filter => filter.dimension === 'queryCanonical')
+    || plan.filteredDimensions.includes('queryCanonical')
 
-  const tenantPredicates: SQL[] = []
-  if (adapter.siteIdColRef && siteId != null)
-    tenantPredicates.push(sql`${adapter.siteIdColRef(tableKey)} = ${siteId}`)
-  if (adapter.searchTypeColRef && searchType != null)
-    tenantPredicates.push(sql`${adapter.searchTypeColRef(tableKey)} = ${searchType}`)
+  const tenantPredicates = tenantPredicatesFor(options, tableKey)
   const filterPredicates: SQL[] = [...adapter.prefilterPredicates(prefilters, tableKey)]
-  // Prefer the tree (preserves OR groups); fall back to flat AND of leaves
-  // for plans built without tree support (older callers).
-  const dimSql = plan.dimensionFilterTree
-    ? compileFilterTree(plan.dimensionFilterTree, adapter, tableKey)
-    : undefined
-  if (dimSql) {
+  const dimSql = compileFilterTree(plan.dimensionFilterTree, adapter, tableKey)
+  if (dimSql)
     filterPredicates.push(dimSql)
-  }
-  else if (!plan.dimensionFilterTree) {
-    filterPredicates.push(...adapter.dimensionPredicates(dimFilters, tableKey))
-  }
   const tl = adapter.topLevelPredicate(topLevelFilters(plan), tableKey)
   if (tl)
     filterPredicates.push(tl)
@@ -248,9 +226,20 @@ function buildScope<TK extends string>(
     tenantPredicates,
     filterPredicates,
     having,
-    dimFilters,
     queryCanonicalUsed,
   }
+}
+
+/** The Site and search type of a read. Every statement takes them from here. */
+function tenantPredicatesFor<TK extends string>(options: ResolverOptions<TK>, tableKey: TK): SQL[] {
+  const { adapter } = options
+  if (adapter.scope === 'none')
+    return []
+  const site = sql`${adapter.siteIdColRef(tableKey)} = ${requireTenantValue(options.siteId, 'siteId', adapter)}`
+  if (adapter.scope === 'site')
+    return [site]
+  const searchType = requireTenantValue(options.searchType, 'searchType', adapter)
+  return searchType === 'all' ? [site] : [site, sql`${adapter.searchTypeColRef(tableKey)} = ${searchType}`]
 }
 
 function datePredicates<TK extends string>(
@@ -692,7 +681,7 @@ export function buildExtrasQueries<TK extends string>(
   options: ResolverOptions<TK>,
   queryCanonicalKeys?: readonly string[],
 ): ExtraQuery[] {
-  const { adapter, siteId, searchType } = options
+  const { adapter } = options
   const plan = buildLogicalPlan(state, adapter.capabilities)
   const dims = plan.groupByDimensions
   const extras: ExtraQuery[] = []
@@ -706,13 +695,7 @@ export function buildExtrasQueries<TK extends string>(
   const t = schema[queriesKey]!
   const table = adapter.fromSql(queriesKey, { queryCanonical: true })
 
-  const whereParts: SQL[] = []
-  if (adapter.siteIdColRef && siteId != null)
-    whereParts.push(sql`${adapter.siteIdColRef(queriesKey)} = ${siteId}`)
-  if (adapter.searchTypeColRef && searchType != null)
-    whereParts.push(sql`${adapter.searchTypeColRef(queriesKey)} = ${searchType}`)
-  whereParts.push(sql`${adapter.dateColRef(queriesKey)} >= ${plan.dateRange.startDate}`)
-  whereParts.push(sql`${adapter.dateColRef(queriesKey)} <= ${plan.dateRange.endDate}`)
+  const whereParts: SQL[] = [...tenantPredicatesFor(options, queriesKey), ...datePredicates(adapter, queriesKey, plan.dateRange)]
 
   const outerQueryCol = sql.raw('query')
   // Key on the total canonical derived from query_dim, with raw query as the
@@ -723,7 +706,7 @@ export function buildExtrasQueries<TK extends string>(
     const keys = [...new Set(queryCanonicalKeys)].map(key => sql`${key}`)
     whereParts.push(sql`${canonKey} IN (${joinComma(keys)})`)
   }
-  const whereExpr = whereParts.length > 0 ? sql`WHERE ${joinAnd(whereParts)}` : sql``
+  const whereExpr = sql`WHERE ${joinAnd(whereParts)}`
   const q = sql`WITH per_variant AS (SELECT ${canonKey} as joinKey, ${t.query} as query, SUM(${t.clicks}) as clicks, SUM(${t.impressions}) as impressions, SUM(${t.sum_position}) as sum_pos, ROW_NUMBER() OVER (PARTITION BY ${canonKey} ORDER BY SUM(${t.clicks}) DESC, SUM(${t.impressions}) DESC, ${t.query} ASC) as rn, COUNT(*) OVER (PARTITION BY ${canonKey}) as variantCount FROM ${table} ${whereExpr} GROUP BY ${canonKey}, ${t.query}) SELECT joinKey, MAX(variantCount) as variantCount, MAX(CASE WHEN rn = 1 THEN ${outerQueryCol} END) as canonicalName, STRING_AGG(CASE WHEN rn <= 10 THEN ${outerQueryCol} || ':::' || clicks || ':::' || impressions || ':::' || CAST(ROUND(CAST(sum_pos AS REAL) / NULLIF(impressions, 0) + 1, 1) AS TEXT) END, '||') as variants FROM per_variant GROUP BY joinKey`
 
   const compiled = compileCollapsed(adapter, q)

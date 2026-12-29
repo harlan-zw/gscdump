@@ -28,7 +28,7 @@ function planCoveredByCanonicalRollup(plan: LogicalQueryPlan): boolean {
     return false
   // Filters may reference only date / queryCanonical — both present in the
   // rollup. A raw `query` filter needs the dropped `query` column.
-  if (!plan.dimensionFilters.every(f => ALLOWED_FILTER_DIMS.has(f.dimension)))
+  if (!plan.filteredDimensions.every(dimension => ALLOWED_FILTER_DIMS.has(dimension)))
     return false
   // Per-row metric prefilters and the top-level page filter operate on the raw
   // (query × date) grain, which the pre-summed rollup no longer has.

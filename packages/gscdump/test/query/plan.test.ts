@@ -31,14 +31,16 @@ describe('buildLogicalPlan', () => {
     }))
 
     expect(plan.dataset).toBe('queries')
-    expect(plan.dimensionFilters).toEqual([
-      {
+    expect(plan.filteredDimensions).toEqual(['queryCanonical'])
+    expect(plan.dimensionFilterTree).toEqual({
+      kind: 'leaf',
+      filter: {
         dimension: 'queryCanonical',
         operator: 'equals',
         expression: 'seo tools',
         expression2: undefined,
       },
-    ])
+    })
   })
 
   it('gates regex support at plan time', () => {
@@ -60,7 +62,7 @@ describe('buildLogicalPlan', () => {
       } as any,
     }), { regex: true })
 
-    expect(plan.dimensionFilters[0]?.operator).toBe('includingRegex')
+    expect(plan.dimensionFilterTree).toMatchObject({ kind: 'leaf', filter: { operator: 'includingRegex' } })
   })
 })
 

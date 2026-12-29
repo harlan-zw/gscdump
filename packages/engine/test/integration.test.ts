@@ -79,7 +79,7 @@ describe('integration: real DuckDB + filesystem', () => {
     }
 
     const state = stateForRange('2026-03-01', '2026-03-31')
-    const q1 = await engine.query({ userId: 'u1', siteId: 's1' }, state)
+    const q1 = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, state)
 
     expect(q1.rows.length).toBe(2)
     const root = q1.rows.find(r => r.page === '/')!
@@ -93,7 +93,7 @@ describe('integration: real DuckDB + filesystem', () => {
       { raw: 15, d7: 15, d30: 999 },
     )
 
-    const q3 = await engine.query({ userId: 'u1', siteId: 's1' }, state)
+    const q3 = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, state)
     expect(q3.rows.length).toBe(2)
     expect(q3.objectKeys.length).toBe(1)
     expect(q3.objectKeys[0]).toContain('monthly/2026-03')
@@ -124,7 +124,7 @@ describe('integration: real DuckDB + filesystem', () => {
       } as any,
     }
 
-    const result = await engine.query({ userId: 'u1', siteId: 's1' }, state)
+    const result = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, state)
     expect(result.rows).toHaveLength(1)
     expect(result.rows[0].page).toBe('/high')
   }, 30_000)

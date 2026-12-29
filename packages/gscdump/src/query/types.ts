@@ -71,6 +71,15 @@ export interface Filter<C = object> {
   readonly _groupType?: 'and' | 'or'
 }
 
+/**
+ * A condition that every row must meet: a date range, a search type, a metric
+ * threshold, or `topLevel`. `or()` does not accept one, because each of them
+ * applies to the whole query and never to one branch.
+ */
+export interface RowConditionFilter<C = object> extends Filter<C> {
+  readonly __rowCondition: true
+}
+
 // Merge constraints utility (for and())
 export type MergeConstraints<F extends Filter<any>[]> = UnionToIntersection<
   F[number]['_constraints']

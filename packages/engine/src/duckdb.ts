@@ -19,7 +19,7 @@ import type {
 } from './storage'
 import { encodeJsonBigintSafe } from '@gscdump/lakehouse/bigint'
 import { coerceRows } from './coerce'
-import { substituteNamedFiles } from './parquet-plan'
+import { substituteNamedFiles } from './named-files'
 import { dateColumnsFor, SCHEMAS, TABLE_METADATA } from './schema'
 import { sqlEscape } from './sql-bind'
 import { dateReplaceClause as buildDateReplaceClause } from './sql-fragments'

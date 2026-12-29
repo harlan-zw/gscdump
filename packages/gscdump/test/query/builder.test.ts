@@ -124,20 +124,40 @@ describe('gSCQueryBuilder', () => {
       ])
     })
 
-    it('preserves OR groups spanning different dimensions', () => {
+    it('sends a list of exact values as one case-sensitive regex', () => {
       const body = gsc
-        .select('country')
+        .select('page')
         .where(and(
-          or(
-            eq(country, Countries.USA),
-            eq(device, Devices.MOBILE),
-          ),
           between(date, '2024-01-01', '2024-01-31'),
+          inArray(page, ['https://example.com/a?b=1', 'https://example.com/c', 'https://example.com/c']),
         ))
         .toBody()
 
-      expect(body.dimensionFilterGroups).toHaveLength(1)
-      expect(body.dimensionFilterGroups![0].groupType).toBe('or')
+      expect(body.dimensionFilterGroups).toEqual([{
+        filters: [{
+          dimension: 'page',
+          operator: 'includingRegex',
+          expression: '(?-i)^(?:https://example\\.com/a\\?b=1|https://example\\.com/c)$',
+        }],
+      }])
+    })
+
+    it('sends a list of one value as an exact match', () => {
+      const body = gsc.select('query')
+        .where(and(between(date, '2024-01-01', '2024-01-31'), inArray(queryColumn, ['nuxt seo'])))
+        .toBody()
+
+      expect(body.dimensionFilterGroups).toEqual([{ filters: [{ dimension: 'query', operator: 'equals', expression: 'nuxt seo' }] }])
+    })
+
+    it.each([
+      ['two dimensions', or(eq(country, Countries.USA), eq(device, Devices.MOBILE)), 'OR group'],
+      ['a pattern', or(eq(queryColumn, 'nuxt'), contains(queryColumn, 'vue')), 'OR group'],
+      ['both brand classes', inArray(brandedClassification, ['BRANDED', 'NON_BRANDED']), 'OR group'],
+      ['a list over the Google limit', inArray(queryColumn, Array.from({ length: 300 }, (_, i) => `a long search query ${i}`)), '4,096 characters'],
+    ])('refuses an OR group that Google cannot match: %s', (_name, filter, message) => {
+      const query = gsc.select('page').where(and(between(date, '2024-01-01', '2024-01-31'), filter))
+      expect(() => query.toBody()).toThrow(message)
     })
 
     it('rejects a country list combined with a single country filter', () => {

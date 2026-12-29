@@ -97,8 +97,8 @@ GSC API → fetchSearchAnalyticsAll (gscdump)
 
 ```
 gsc() query builder (gscdump/query)
-        → BuilderState → compileLogicalQueryPlan (@gscdump/engine planner)
-        → resolveToSQL (@gscdump/engine resolver)
+        → BuilderState → buildLogicalPlan (gscdump/query/plan)
+        → resolveToSQL (@gscdump/engine resolver, the only SQL compiler)
         → DuckDB (WASM | node), R2 SQL, or SQLite over resolved files/tables
         → typed rows
 ```

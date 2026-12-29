@@ -98,7 +98,7 @@ SQL-only Analyzers need a Source that supports their required capabilities.
 | --- | --- | --- |
 | `createGscApiQuerySource` | `@gscdump/engine-gsc-api` | `{ client, siteUrl }` |
 | `createLiveGscSource` | `@gscdump/engine-gsc-api` | `{ siteUrl, getAccessToken }` |
-| `createEngineQuerySource` | `@gscdump/engine/source` | `{ engine, ctx }` |
+| `createEngineQuerySource` | `@gscdump/engine/source` | `{ engine, ctx, searchType }` |
 | `createSqliteQuerySource` | `@gscdump/engine-sqlite` | `{ executor, siteId, regex? }` |
 | `createInMemoryQuerySource` | `@gscdump/analysis/source` | `{ queryRows }` |
 | `createCompositeSource` | `@gscdump/analysis/source` | `{ engine, live, site }` |
@@ -141,8 +141,9 @@ Use `defineReport` from `@gscdump/engine/report` to define your own Report.
 
 ## DuckDB and browser use
 
-For Node, create an Engine Source with `createEngineQuerySource({ engine, ctx })` from `@gscdump/engine/source`.
+For Node, create an Engine Source with `createEngineQuerySource({ engine, ctx, searchType: 'web' })` from `@gscdump/engine/source`.
 The context supplies `userId` and `siteId`.
+Pass `searchType: 'all'` to add every search type together.
 Node attachment helpers live at `@gscdump/engine/node`.
 
 For browsers, use [`@gscdump/engine-duckdb-wasm`](https://github.com/harlan-zw/gscdump/blob/main/packages/engine-duckdb-wasm/README.md) to attach Parquet tables.

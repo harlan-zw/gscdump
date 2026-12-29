@@ -75,14 +75,6 @@ export function moverSql(
 }
 
 /**
- * Top-level page predicate: matches paths with at most one `/`. Parameterized
- * on the resolved column expression so drizzle can pass a column ref.
- */
-export function topLevelPagePredicateSql(pathExpr: string): string {
-  return `LENGTH(${pathExpr}) - LENGTH(REPLACE(${pathExpr}, '/', '')) <= 1`
-}
-
-/**
  * How a canonicalized date column is emitted by {@link dateReplaceClause}:
  * - `'date'` keeps a real `DATE` value (`CAST(col AS DATE)`). Right for views
  *   and `.duckdb` exports the app re-queries, where the column type matters.

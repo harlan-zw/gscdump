@@ -196,7 +196,7 @@ export function createGscdumpV1Protocol() {
     source: 'Pass live to ask Google now. Omit to read the record of the Site.',
     dimensions: 'Dimensions to group rows by.',
     metrics: 'Metrics to return. Omit for all four.',
-    filter: 'Which rows to return, in the form that gscdump/query writes. Without a date range, the read covers all synced days.',
+    filter: 'Which rows to return, in the form that gscdump/query writes. Without a date range, the read covers all synced days. In a live read, an or group must hold exact values of one dimension.',
     prefilter: 'Metric conditions on stored rows before they are added up. Rows that fail are missing from the sums. A live read refuses it.',
     orderBy: 'Order of the rows. Defaults to clicks, highest first.',
     rowLimit: 'Maximum rows to return (1 to 25000). Defaults to 100, or to 1000 for a live read.',

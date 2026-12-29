@@ -257,7 +257,7 @@ describe('engine query profiling', () => {
     )
 
     const { profiler, spans } = collectSpans()
-    await engine.query({ userId: 'u1', siteId: 's1', profiler }, stateForDay('2026-04-10'))
+    await engine.query({ userId: 'u1', siteId: 's1', profiler, searchType: 'web' }, stateForDay('2026-04-10'))
 
     // manifest.list closes first; the executor's inner spans close before the
     // executor.execute wrapper that contains them.
@@ -284,7 +284,7 @@ describe('engine query profiling', () => {
       [{ url: '/', date: '2026-04-10', clicks: 1, impressions: 10, sum_position: 50 }],
     )
 
-    const res = await engine.query({ userId: 'u1', siteId: 's1' }, stateForDay('2026-04-10'))
+    const res = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, stateForDay('2026-04-10'))
     expect(res.rows).toHaveLength(1)
   })
 })

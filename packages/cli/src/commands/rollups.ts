@@ -22,12 +22,13 @@ async function buildSiteQueryDim(
   siteId: string,
 ): Promise<number> {
   const ctx = { userId: store.userId, siteId }
-  const entries = await store.engine.listLive({ userId: ctx.userId, siteId, table: 'queries' as TableName })
+  const entries = await store.engine.listLive({ userId: ctx.userId, siteId, table: 'queries' as TableName, searchType: 'web' })
   if (entries.length === 0)
     return 0
   const { rows } = await store.engine.runSQL({
     ctx,
     table: 'queries' as TableName,
+    searchType: 'web',
     fileSets: { FILES: { table: 'queries' as TableName, partitions: entries.map(e => e.partition) } },
     sql: `SELECT query, SUM(COALESCE(impressions, 0))::DOUBLE AS impressions, SUM(COALESCE(clicks, 0))::DOUBLE AS clicks FROM read_parquet({{FILES}}, union_by_name = true) WHERE query IS NOT NULL GROUP BY query`,
   })
@@ -115,7 +116,7 @@ const rebuildSubCommand = defineCommand({
               userId: ctx.userId,
               ...(ctx.siteId !== undefined ? { siteId: ctx.siteId } : {}),
               table,
-              ...(searchType !== undefined ? { searchType } : {}),
+              searchType,
             })
             return entries.map(e => ({ partition: e.partition, bytes: e.bytes }))
           },
@@ -123,6 +124,7 @@ const rebuildSubCommand = defineCommand({
         dataSource: store.dataSource,
         ctx: { userId: store.userId, siteId },
         defs,
+        searchType: 'web',
       })
       const site = { siteUrl: siteUrlForId(siteMap, siteId), rollups: [] as Array<{ id: string, bytes: number, objectKey: string }> }
       for (const r of results) {

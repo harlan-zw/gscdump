@@ -1,5 +1,5 @@
-import { resolveParquetSQL, substituteNamedFiles } from '@gscdump/engine/planner'
-import { pgResolverAdapter, resolveComparisonSQL, resolveToSQL, resolveToSQLOptimized } from '@gscdump/engine/resolver'
+import { substituteNamedFiles } from '@gscdump/engine/planner'
+import { createParquetResolverAdapter, pgResolverAdapter, resolveComparisonSQL, resolveToSQL, resolveToSQLOptimized } from '@gscdump/engine/resolver'
 import { describe, it } from 'vitest'
 import { pagingState, parquetPath, previousRange, verifyCompositePaging, verifyPaging } from './helpers/breakdown-paging'
 
@@ -10,7 +10,7 @@ describe('complete breakdown exports with tied metrics', () => {
     comparison: (limit: number) => resolveComparisonSQL(pagingState(limit), pagingState(limit, previousRange), { adapter: pgResolverAdapter }),
     movers: (limit: number) => resolveComparisonSQL(pagingState(limit), pagingState(limit, previousRange), { adapter: pgResolverAdapter }, undefined, { column: 'clicksChange', dir: 'asc' }),
     parquet: (limit: number) => {
-      const plan = resolveParquetSQL(pagingState(limit), 'queries')
+      const plan = resolveToSQL(pagingState(limit), { adapter: createParquetResolverAdapter() })
       return { ...plan, sql: substituteNamedFiles(plan.sql, { FILES: [parquetPath] }) }
     },
   }

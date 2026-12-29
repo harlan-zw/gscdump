@@ -6,7 +6,6 @@ import {
   createSitemapReadStore,
   inspectionParquetKey,
 } from '../entities'
-import { DEFAULT_SEARCH_TYPE } from '../layout'
 import { utcDateMinusDays } from './dates'
 import { partitionsInRange } from './windows'
 
@@ -91,7 +90,7 @@ export const indexingHealthRollup: RollupDef = {
   id: 'indexing_health',
   windowDays: 90,
   sliceOrthogonal: true,
-  async build({ engine, ctx, dataSource, windowAnchorMs }) {
+  async build({ engine, ctx, dataSource, windowAnchorMs, searchType }) {
     // Skip when the parquet sidecar hasn't been materialized yet. We probe
     // with `head` (cheap; no body) rather than `parquetUri` because we now
     // route the read through `fileSets.keys` so DuckDB pre-fetches bytes —
@@ -132,6 +131,7 @@ export const indexingHealthRollup: RollupDef = {
       ctx,
       table: 'pages',
       fileSets: { INSPECTIONS: { table: 'pages', keys: [key] } },
+      searchType,
       sql,
     })
     return {
@@ -174,16 +174,13 @@ export const indexPercentRollup: RollupDef = {
     }
     const currentMembership = 'read_parquet({{SITEMAP_BASES}}, union_by_name = true)'
     const cutoff = utcDateMinusDays(windowAnchorMs, 90)
-    // Numerator: per-day distinct sitemap URLs with clicks>0. This rollup is
-    // written at the legacy path, so omitted searchType means the web slice,
-    // not a cross-type union. URLS is a direct-keys
-    // sidecar (entity store, not slice-partitioned) so searchType doesn't
-    // apply to it.
-    const factSearchType = searchType ?? DEFAULT_SEARCH_TYPE
+    // Numerator: per-day distinct sitemap URLs with clicks>0. URLS is a
+    // direct-keys sidecar (entity store, not slice-partitioned) so searchType
+    // doesn't apply to it.
     const pagesParts = await engine.listPartitions({
       ctx,
       table: 'pages',
-      searchType: factSearchType,
+      searchType,
     })
     const pagesPartitions = partitionsInRange(pagesParts, cutoff, utcDateMinusDays(windowAnchorMs, 0))
     const numerator = await engine.runSQL({
@@ -193,7 +190,7 @@ export const indexPercentRollup: RollupDef = {
         PAGES: { table: 'pages', partitions: pagesPartitions },
         ...sitemapFileSets,
       },
-      searchType: factSearchType,
+      searchType,
       sql: `
         SELECT
           p.date AS date,
@@ -211,6 +208,7 @@ export const indexPercentRollup: RollupDef = {
       ctx,
       table: 'pages',
       fileSets: sitemapFileSets,
+      searchType,
       sql: `
         SELECT COUNT(DISTINCT loc)::BIGINT AS total
         FROM ${currentMembership}

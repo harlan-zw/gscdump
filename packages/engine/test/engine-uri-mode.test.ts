@@ -71,7 +71,7 @@ describe('executor uri-mode (per-key)', () => {
     // write path (no, writeRows only writes). Reset so we measure query-only.
     readSpy.mockClear()
 
-    const res = await engine.query({ userId: 'u1', siteId: 's1' }, stateForDay('2026-04-10'))
+    const res = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, stateForDay('2026-04-10'))
     expect(res.rows).toEqual([{ ok: 1 }])
     expect(readSpy).not.toHaveBeenCalled()
   })
@@ -99,7 +99,7 @@ describe('executor uri-mode (per-key)', () => {
     )
     readSpy.mockClear()
 
-    await engine.query({ userId: 'u1', siteId: 's1' }, stateForDay('2026-04-10'))
+    await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, stateForDay('2026-04-10'))
     expect(readSpy).toHaveBeenCalled()
   })
 })

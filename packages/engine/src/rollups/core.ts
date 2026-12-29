@@ -20,6 +20,7 @@ import type { ColumnDef } from '../schema'
 import { encodeJsonBigintSafe } from '@gscdump/lakehouse/bigint'
 import { encodeRowsToParquetFlex } from '../adapters/hyparquet'
 import { engineErrors } from '../errors'
+import { DEFAULT_SEARCH_TYPE } from '../layout'
 import { isoDateToUtcMs } from './dates'
 
 export interface RollupCtx extends TenantCtx {
@@ -38,16 +39,11 @@ export interface RollupEngine {
     table?: TableName
     sql: string
     params?: unknown[]
-    /**
-     * Restrict every manifest lookup to a single GSC search-type slice. The
-     * rollup runner forwards `RebuildRollupsOptions.searchType` so the
-     * aggregated facts never mix web + non-web rows. Undefined preserves
-     * the legacy cross-type union (web-only tenants).
-     */
-    searchType?: SearchType
+    /** The slice of the rollup, so its sums never mix web and other rows. */
+    searchType: SearchType
   }) => Promise<{ rows: Row[] }>
   /**
-   * Read the live manifest for a (tenant, table[, searchType]) cohort —
+   * Read the live manifest for a (tenant, table, searchType) cohort —
    * cheap, no parquet decode. Builders use this to chunk a full-history scan
    * into byte-bounded windows (see `WINDOW_BYTE_BUDGET`) so a single `runSQL`
    * call never ships an oversized Arrow IPC payload across the Workers
@@ -56,7 +52,7 @@ export interface RollupEngine {
   listPartitions: (opts: {
     ctx: TenantCtx
     table: TableName
-    searchType?: SearchType
+    searchType: SearchType
   }) => Promise<Array<{ partition: string, bytes: number }>>
 }
 
@@ -92,9 +88,8 @@ export interface RollupDef {
   /**
    * When true, this rollup's payload is independent of GSC slice (e.g. entity
    * rollups sourced from sitemap / indexing snapshots, not slice-partitioned
-   * fact tables). The runner rejects calls that pass `searchType` alongside
-   * a slice-orthogonal def so the output never lands under a per-slice prefix
-   * that the read path won't look at.
+   * fact tables). The runner builds it for the web slice, so the output never
+   * lands under a per-slice prefix that the read path won't look at.
    */
   sliceOrthogonal?: boolean
   build: (deps: {
@@ -115,13 +110,8 @@ export interface RollupDef {
      * extension (Workers DuckDB — `CURRENT_DATE` lives in ICU).
      */
     windowAnchorMs: number
-    /**
-     * GSC search-type slice the runner was invoked for. Builders forward
-     * this to every `engine.runSQL` call so the aggregated facts come
-     * from one cohort. Undefined preserves the legacy cross-type union
-     * (used by web-only tenants and admin paths).
-     */
-    searchType?: SearchType
+    /** The slice of this build. Builders forward it to every engine call. */
+    searchType: SearchType
   }) => Promise<unknown>
 }
 
@@ -243,11 +233,10 @@ export interface RebuildRollupsOptions {
    * builder's `engine.runSQL` call so the aggregated facts come from one
    * cohort, and namespaces the output object keys under a `<searchType>/`
    * segment so per-slice rollups coexist without overwriting each other.
-   * Undefined preserves the legacy cross-type behaviour (one rollup over
-   * the union of all slices, written to the legacy path) — fine for web-
-   * only tenants and explicit cross-type admin views.
+   * There is no sum over all slices: it would overwrite the web rollup, which
+   * keeps the path without a segment.
    */
-  searchType?: SearchType
+  searchType: SearchType
   /**
    * ISO date (`YYYY-MM-DD`) of the newest synced/finalized day. Trailing-
    * window rollups (28d/90d) anchor their window END here instead of
@@ -295,14 +284,14 @@ export async function rebuildRollups(
     // slice — they always build once at the legacy/web path so their output
     // never lands under a per-slice prefix the read path won't look at. Slice-
     // aware defs honour the requested searchType.
-    const defSearchType = def.sliceOrthogonal === true ? undefined : opts.searchType
+    const defSearchType = def.sliceOrthogonal === true ? DEFAULT_SEARCH_TYPE : opts.searchType
     try {
       const payload = await def.build({
         engine: opts.engine,
         ctx: opts.ctx,
         dataSource: opts.dataSource,
         windowAnchorMs,
-        ...(defSearchType !== undefined ? { searchType: defSearchType } : {}),
+        searchType: defSearchType,
       })
       if (def.format === 'parquet') {
         if (!def.parquetColumns || def.parquetColumns.length === 0)

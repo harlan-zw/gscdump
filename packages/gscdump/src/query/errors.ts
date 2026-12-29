@@ -82,6 +82,15 @@ export const queryErrors = {
   malformedFilterLeaf(): QueryError {
     return { kind: 'invalid-filter', message: 'Invalid filter. Check group structure, dimension and operator names, and string expression values.' }
   },
+  invalidOrGroup(): QueryError {
+    return { kind: 'invalid-filter', message: 'An OR group can hold dimension filters only. Move date, searchType, metric, and topLevel conditions outside the group.' }
+  },
+  unsupportedLiveOrGroup(): QueryError {
+    return { kind: 'invalid-filter', message: 'Google cannot match this OR group. Use exact values of one dimension, or send one request for each condition.' }
+  },
+  liveFilterTooLong(length: number): QueryError {
+    return { kind: 'invalid-filter', message: `Google accepts up to 4,096 characters in one filter. This list needs ${length.toLocaleString('en-US')}. Send fewer values in each request.` }
+  },
   invalidBrandFilter(): QueryError {
     return { kind: 'invalid-filter', message: 'The brandedClassification filter requires equals with BRANDED or NON_BRANDED.' }
   },

@@ -56,7 +56,7 @@ describe('engine read path honors AbortSignal', () => {
     controller.abort(new DOMException('cancelled', 'AbortError'))
 
     await expect(engine.query(
-      { userId: 'u1', siteId: 's1', table: 'pages', signal: controller.signal },
+      { userId: 'u1', siteId: 's1', table: 'pages', searchType: 'web', signal: controller.signal },
       {
         dimensions: ['page'],
         filter: {

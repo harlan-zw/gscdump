@@ -34,7 +34,7 @@ export interface RollupRowsReader {
   (opts: {
     id: string
     ctx: { userId: string, siteId: string }
-    searchType?: SearchType
+    searchType: SearchType
     dateRange: { startDate: string, endDate: string }
   }): Promise<Array<Record<string, unknown>> | null>
 }
@@ -47,13 +47,14 @@ export interface RollupRowsReader {
 export function createRollupExtrasOverlay(readRollupRows: RollupRowsReader): ResolveExtraFn {
   return async ({ key, ctx, dateRange }: { key: string, ctx: RunQueryCtx, dateRange: { startDate: string, endDate: string } }) => {
     const id = EXTRA_ROLLUP_IDS[key]
-    if (id === undefined)
+    // No rollup holds the sum over every search type.
+    if (id === undefined || ctx.searchType === 'all')
       return null
     return readRollupRows({
       id,
       ctx: { userId: ctx.userId, siteId: ctx.siteId },
       dateRange,
-      ...(ctx.searchType !== undefined ? { searchType: ctx.searchType } : {}),
+      searchType: ctx.searchType,
     })
   }
 }

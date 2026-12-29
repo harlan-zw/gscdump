@@ -41,7 +41,8 @@ export interface GscSearchAnalyticsFilter {
 }
 
 export interface GscSearchAnalyticsFilterGroup {
-  groupType?: 'and' | 'or'
+  /** Google answers HTTP 400 to any other value. */
+  groupType?: 'and'
   filters: GscSearchAnalyticsFilter[]
   filterLists?: GscSearchAnalyticsFilterList[]
 }

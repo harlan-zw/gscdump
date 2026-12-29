@@ -110,6 +110,7 @@ export function createCompositeSource(opts: CompositeSourceOptions): AnalysisQue
     capabilities: engine.capabilities,
     adapter: engine.adapter,
     siteId: engine.siteId,
+    searchType: engine.searchType,
     async queryRows(state: BuilderState): Promise<QueryRow[]> {
       return shouldRouteToLive(state, site)
         ? live.queryRows(state)

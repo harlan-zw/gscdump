@@ -225,10 +225,7 @@
   periodOf: function
   resolveWindow: function
 ./planner:
-  compileLogicalQueryPlan: function
   enumeratePartitions: function
-  FILES_PLACEHOLDER: string
-  resolveParquetSQL: function
   substituteNamedFiles: function
 ./profile:
   collectSpans: function
@@ -272,6 +269,7 @@
   QuerySourceCoverageError: function
   resolveComparisonSQL: function
   resolveComparisonSQLOptimized: function
+  resolverOptionsFor: function
   resolveToSQL: function
   resolveToSQLOptimized: function
   runComparisonQuery: function
@@ -313,7 +311,6 @@
   dateColumnsFor: function
   dates: object
   dedupeByNaturalKey: function
-  dimensionToColumn: function
   drizzleSchema: object
   generative_ai_countries: object
   generative_ai_dates: object
@@ -357,7 +354,6 @@
   escapeLike: function
   METRIC_EXPR: object
   moverSql: function
-  topLevelPagePredicateSql: function
 ./sync-config:
   getDateWeight: function
   getTablesForTier: function

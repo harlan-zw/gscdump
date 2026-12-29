@@ -1,5 +1,5 @@
-import type { Column, Dimension, DimensionValueMap, Filter, FilterOperator, InternalFilter, MergeConstraints, Metric, MetricColumn, QueryParam, QueryParamName, QueryParamValueMap } from './types'
-import { DATE_OPERATORS } from './operator-meta'
+import type { Column, Dimension, DimensionValueMap, Filter, FilterOperator, InternalFilter, MergeConstraints, Metric, MetricColumn, QueryParam, QueryParamName, QueryParamValueMap, RowConditionFilter } from './types'
+import { DATE_OPERATORS, isRowCondition } from './operator-meta'
 
 function leafFilter(
   dimension: string,
@@ -36,7 +36,7 @@ export function eq<D extends Dimension, V extends DimensionValueMap[D]>(
 export function eq<P extends QueryParamName, V extends QueryParamValueMap[P]>(
   param: QueryParam<P>,
   value: V,
-): Filter<Record<P, V>>
+): RowConditionFilter<Record<P, V>>
 export function eq(
   columnOrParam: Column<any> | QueryParam<any>,
   value: any,
@@ -144,7 +144,8 @@ export function and<F extends Filter<any>[]>(
 // GSC filter groups are flat: each group is either AND or OR with leaf
 // filters only. Nested groups (e.g. or(and(a,b), c)) cannot be expressed
 // in the API and are rejected here rather than silently flattened.
-export function or<F extends Filter<any>[]>(
+// A live read accepts only exact values of one dimension (`resolveGoogleFilterGroups`).
+export function or<F extends (Filter<any> & { readonly __rowCondition?: never })[]>(
   ...filters: F
 ): Filter<object> {
   for (const f of filters) {
@@ -161,6 +162,8 @@ export function or<F extends Filter<any>[]>(
         throw new Error('or() cannot contain a date filter: GSC date range is a top-level AND-applied request field, not a filter. Apply the date range outside the or() group.')
       if (leaf.dimension === 'searchType')
         throw new Error('or() cannot contain a searchType filter: GSC search type is a top-level AND-applied request field. Use .type() outside the or() group.')
+      if (isRowCondition(leaf))
+        throw new Error(`or() cannot contain a ${leaf.operator === 'topLevel' ? 'topLevel' : `${leaf.dimension} metric`} filter: it applies to every row. Move it outside the or() group.`)
     }
   }
   return {
@@ -206,41 +209,42 @@ export function not<F extends Filter<any>>(filter: F): Filter<object> {
 
 // gte - greater than or equal (date dimension or metric column only —
 // GSC's wire operators for non-date dimensions are equals/contains/regex)
-export function gte<M extends Metric>(column: MetricColumn<M>, value: number): Filter<object>
-export function gte(column: Column<'date'>, value: string): Filter<object>
+export function gte<M extends Metric>(column: MetricColumn<M>, value: number): RowConditionFilter
+export function gte(column: Column<'date'>, value: string): RowConditionFilter
 export function gte(column: Column<any> | MetricColumn<any>, value: any): Filter<object> {
   return metricOrDimFilter(column, 'metricGte', 'gte', String(value))
 }
 
 // gt - greater than (date dimension or metric column only)
-export function gt<M extends Metric>(column: MetricColumn<M>, value: number): Filter<object>
-export function gt(column: Column<'date'>, value: string): Filter<object>
+export function gt<M extends Metric>(column: MetricColumn<M>, value: number): RowConditionFilter
+export function gt(column: Column<'date'>, value: string): RowConditionFilter
 export function gt(column: Column<any> | MetricColumn<any>, value: any): Filter<object> {
   return metricOrDimFilter(column, 'metricGt', 'gt', String(value))
 }
 
 // lte - less than or equal (date dimension or metric column only)
-export function lte<M extends Metric>(column: MetricColumn<M>, value: number): Filter<object>
-export function lte(column: Column<'date'>, value: string): Filter<object>
+export function lte<M extends Metric>(column: MetricColumn<M>, value: number): RowConditionFilter
+export function lte(column: Column<'date'>, value: string): RowConditionFilter
 export function lte(column: Column<any> | MetricColumn<any>, value: any): Filter<object> {
   return metricOrDimFilter(column, 'metricLte', 'lte', String(value))
 }
 
 // lt - less than (date dimension or metric column only)
-export function lt<M extends Metric>(column: MetricColumn<M>, value: number): Filter<object>
-export function lt(column: Column<'date'>, value: string): Filter<object>
+export function lt<M extends Metric>(column: MetricColumn<M>, value: number): RowConditionFilter
+export function lt(column: Column<'date'>, value: string): RowConditionFilter
 export function lt(column: Column<any> | MetricColumn<any>, value: any): Filter<object> {
   return metricOrDimFilter(column, 'metricLt', 'lt', String(value))
 }
 
 // between - inclusive range (date dimension or metric column only)
-export function between<M extends Metric>(column: MetricColumn<M>, start: number, end: number): Filter<object>
-export function between(column: Column<'date'>, start: string, end: string): Filter<object>
+export function between<M extends Metric>(column: MetricColumn<M>, start: number, end: number): RowConditionFilter
+export function between(column: Column<'date'>, start: string, end: string): RowConditionFilter
 export function between(column: Column<any> | MetricColumn<any>, start: any, end: any): Filter<object> {
   return metricOrDimFilter(column, 'metricBetween', 'between', String(start), String(end))
 }
 
 // topLevel - filters to top-level pages only (slash counting heuristic)
-export function topLevel(column: Column<'page'>): Filter<object> {
+export function topLevel(column: Column<'page'>): RowConditionFilter
+export function topLevel(column: Column<'page'>): Filter<any> {
   return leafFilter(column.dimension, 'topLevel', '')
 }

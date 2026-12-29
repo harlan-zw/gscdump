@@ -63,7 +63,7 @@ async function seedEngine(engine: ReturnType<typeof createStorageEngine>, seeds:
 /**
  * Aggregate raw partition rows into the shape the row source serves
  * (per-query/page totals, not per-day partitions). Mirrors what
- * `compileLogicalQueryPlan` would emit at the SQL boundary.
+ * `engine.query` would emit at the SQL boundary.
  */
 function aggregateForRows(seeds: Seed[]): Row[] {
   const map = new Map<string, { query: string, page: string, clicks: number, impressions: number, sum_position: number }>()

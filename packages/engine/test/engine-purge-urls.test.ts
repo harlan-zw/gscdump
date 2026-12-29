@@ -110,14 +110,14 @@ describe('storageEngine.purgeUrls', () => {
     expect(liveAfter).toHaveLength(3)
 
     const pagesQuery = await engine.query(
-      { userId: 'u1', siteId: 's1', table: 'pages' },
+      { userId: 'u1', siteId: 's1', table: 'pages', searchType: 'web' },
       stateForRange('2026-04-01', '2026-04-30', ['page']),
     )
     const pagesUrls = pagesQuery.rows.map(r => r.url).sort()
     expect(pagesUrls).toEqual(['/also-keep', '/keep'])
 
     const pkQuery = await engine.query(
-      { userId: 'u1', siteId: 's1', table: 'page_queries' },
+      { userId: 'u1', siteId: 's1', table: 'page_queries', searchType: 'web' },
       stateForRange('2026-04-01', '2026-04-30', ['page', 'query']),
     )
     expect(pkQuery.rows).toHaveLength(1)
@@ -159,7 +159,7 @@ describe('storageEngine.purgeUrls', () => {
     expect(live[0].bytes).toBeGreaterThan(0)
 
     const query = await engine.query(
-      { userId: 'u1', siteId: 's1', table: 'pages' },
+      { userId: 'u1', siteId: 's1', table: 'pages', searchType: 'web' },
       stateForRange('2026-04-01', '2026-04-30', ['page']),
     )
     expect(query.rows).toHaveLength(0)

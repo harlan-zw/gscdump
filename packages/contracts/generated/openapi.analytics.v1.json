@@ -551,7 +551,7 @@
                 "type": "array"
               },
               "_groupType": {
-                "description": "How to join the conditions of this group: and (default), or or.",
+                "description": "How to join the conditions of this group: and (default), or or. An or group takes dimension conditions only.",
                 "enum": [
                   "and",
                   "or"
@@ -694,7 +694,7 @@
                 "type": "array"
               },
               "_groupType": {
-                "description": "How to join the conditions of this group: and (default), or or.",
+                "description": "How to join the conditions of this group: and (default), or or. An or group takes dimension conditions only.",
                 "enum": [
                   "and",
                   "or"
@@ -4550,7 +4550,7 @@
                   },
                   "filter": {
                     "$ref": "#/components/schemas/analytics.rows.query.request.body.__schema0",
-                    "description": "Which rows to return, in the form that gscdump/query writes. Without a date range, the read covers all synced days."
+                    "description": "Which rows to return, in the form that gscdump/query writes. Without a date range, the read covers all synced days. In a live read, an or group must hold exact values of one dimension."
                   },
                   "metrics": {
                     "description": "Metrics to return. Omit for all four.",

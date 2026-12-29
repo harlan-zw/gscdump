@@ -23,7 +23,7 @@ export const dailyTotalsRollup: RollupDef = {
       engine,
       ctx,
       table: 'pages',
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
       sqlFor: w => `
         SELECT
           date,
@@ -40,7 +40,7 @@ export const dailyTotalsRollup: RollupDef = {
       engine,
       ctx,
       table: 'queries',
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
       sqlFor: w => `
         SELECT
           date,
@@ -95,7 +95,7 @@ export const weeklyTotalsRollup: RollupDef = {
       engine,
       ctx,
       table: 'pages',
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
       sqlFor: w => `
         SELECT
           strftime(date_trunc('week', date::DATE), '%Y-%m-%d') AS week,
@@ -136,7 +136,7 @@ export const topPages28dRollup: RollupDef = {
     const parts = await engine.listPartitions({
       ctx,
       table: 'pages',
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
     })
     const partitions = partitionsInRange(parts, cutoff, utcDateMinusDays(windowAnchorMs, 0))
     if (partitions.length === 0)
@@ -145,7 +145,7 @@ export const topPages28dRollup: RollupDef = {
       ctx,
       table: 'pages',
       fileSets: { FILES: { table: 'pages', partitions } },
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
       sql: `
         SELECT
           url,
@@ -182,7 +182,7 @@ export const topCountries28dRollup: RollupDef = {
     const parts = await engine.listPartitions({
       ctx,
       table: 'countries',
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
     })
     const partitions = partitionsInRange(parts, cutoff, utcDateMinusDays(windowAnchorMs, 0))
     if (partitions.length === 0)
@@ -191,7 +191,7 @@ export const topCountries28dRollup: RollupDef = {
       ctx,
       table: 'countries',
       fileSets: { FILES: { table: 'countries', partitions } },
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
       sql: `
         SELECT
           country,
@@ -223,7 +223,7 @@ export const topKeywords28dRollup: RollupDef = {
     const parts = await engine.listPartitions({
       ctx,
       table: 'queries',
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
     })
     const partitions = partitionsInRange(parts, cutoff, utcDateMinusDays(windowAnchorMs, 0))
     if (partitions.length === 0)
@@ -232,7 +232,7 @@ export const topKeywords28dRollup: RollupDef = {
       ctx,
       table: 'queries',
       fileSets: { FILES: { table: 'queries', partitions } },
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
       sql: `
         SELECT
           query,
@@ -281,7 +281,7 @@ export const topKeywords28dParquetRollup: RollupDef = {
     const parts = await engine.listPartitions({
       ctx,
       table: 'queries',
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
     })
     const partitions = partitionsInRange(parts, cutoff, utcDateMinusDays(windowAnchorMs, 0))
     if (partitions.length === 0)
@@ -290,7 +290,7 @@ export const topKeywords28dParquetRollup: RollupDef = {
       ctx,
       table: 'queries',
       fileSets: { FILES: { table: 'queries', partitions } },
-      ...(searchType !== undefined ? { searchType } : {}),
+      searchType,
       sql: `
         SELECT
           query,

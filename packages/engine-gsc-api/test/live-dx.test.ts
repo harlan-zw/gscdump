@@ -1,5 +1,5 @@
 import type { GoogleSearchConsoleClient } from 'gscdump'
-import { and, between, clicks, date, eq, gsc, gte, or, query, queryCanonical } from 'gscdump/query'
+import { and, between, clicks, contains, country, date, eq, gsc, gte, inArray, or, page, query, queryCanonical } from 'gscdump/query'
 import { describe, expect, it, vi } from 'vitest'
 import { canProxyToGsc, createGscApiQuerySource, createLiveGscSource } from '../src'
 
@@ -35,6 +35,14 @@ describe('live Source recovery and routing', () => {
     and(range, or(eq(query, 'raw'), eq(queryCanonical, 'canonical'))),
   ])('keeps Engine-derived filters away from live routing', (filter) => {
     expect(canProxyToGsc(gsc.select(query).where(filter).getState())).toBe(false)
+  })
+
+  it('keeps an OR group that Google cannot match away from live routing', () => {
+    const state = (filter: Parameters<typeof and>[0]) => gsc.select(query).where(and(range, filter)).getState()
+    expect(canProxyToGsc(state(or(contains(query, 'nuxt'), contains(query, 'vue'))))).toBe(false)
+    expect(canProxyToGsc(state(or(eq(query, 'nuxt'), eq(country, 'usa'))))).toBe(false)
+    expect(canProxyToGsc(state(inArray(page, ['https://example.com/a', 'https://example.com/b'])))).toBe(true)
+    expect(canProxyToGsc(state(inArray(country, ['usa', 'gbr'])))).toBe(true)
   })
 
   it('classifies raw partner wire states instead of crashing', () => {

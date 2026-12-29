@@ -207,6 +207,8 @@ async function topPagePaths(store: LocalStore, siteUrl: string): Promise<string[
     sql: `SELECT url, SUM(impressions) AS impressions FROM read_parquet({{FILES}}, union_by_name = true) GROUP BY url ORDER BY impressions DESC LIMIT ${INSPECT_PAGE_CANDIDATES}`,
     siteUrl,
     table: 'pages',
+    // A Page that only image search shows needs an inspection too.
+    searchType: 'all',
   })
   return rows.map(row => String(row.url))
 }

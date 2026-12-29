@@ -5,7 +5,7 @@
 
 import type { Grain } from '@gscdump/contracts'
 import type { BuilderState } from 'gscdump/query'
-import type { SearchType, TableName } from '../storage'
+import type { SearchTypeScope, TableName } from '../storage'
 import type { ComparisonFilter } from './types'
 import { buildLogicalPlan } from 'gscdump/query/plan'
 import { enumeratePartitions } from '../planner'
@@ -17,7 +17,7 @@ export interface RunQueryCtx {
   userId: string
   siteId: string
   table: TableName
-  searchType?: SearchType
+  searchType: SearchTypeScope
   /**
    * Temporal granularity. `'day'` (default) drives `enumeratePartitions` to
    * emit `daily/{date}` only; hourly partitions are skipped by construction.
@@ -35,7 +35,7 @@ export interface RunSQLFn {
     fileSets: Record<string, { table: TableName, partitions?: string[], keys?: string[] }>
     sql: string
     params: unknown[]
-    searchType?: SearchType
+    searchType: SearchTypeScope
   }): Promise<{ rows: Array<Record<string, unknown>> }>
 }
 
@@ -190,7 +190,7 @@ function querySourceDecision(kind: QuerySourceKind, fallbacks: QuerySourceFallba
 function canonicalFeatureRequested(state: BuilderState, capabilities: ReturnType<typeof createParquetResolverAdapter>['capabilities']): boolean {
   const plan = buildLogicalPlan(state, capabilities)
   return plan.groupByDimensions.includes('queryCanonical')
-    || plan.dimensionFilters.some(f => f.dimension === 'queryCanonical')
+    || plan.filteredDimensions.includes('queryCanonical')
 }
 
 function fallback(kind: QuerySourceFallbackKind, message: string): QuerySourceFallback {
@@ -341,21 +341,21 @@ function sourceFallbacks(source: QuerySourceDecision): QuerySourceFallback[] {
   return source.fallback ? [source.fallback] : []
 }
 
-function runArgs(ctx: RunQueryCtx, partitions: string[]): { ctx: { userId: string, siteId: string }, table: RunQueryCtx['table'], fileSets: { FILES: { table: RunQueryCtx['table'], partitions: string[] } }, searchType?: RunQueryCtx['searchType'] } {
+function runArgs(ctx: RunQueryCtx, partitions: string[]): { ctx: { userId: string, siteId: string }, table: RunQueryCtx['table'], fileSets: { FILES: { table: RunQueryCtx['table'], partitions: string[] } }, searchType: RunQueryCtx['searchType'] } {
   return {
     ctx: { userId: ctx.userId, siteId: ctx.siteId },
     table: ctx.table,
     fileSets: { FILES: { table: ctx.table, partitions } },
-    ...(ctx.searchType !== undefined ? { searchType: ctx.searchType } : {}),
+    searchType: ctx.searchType,
   }
 }
 
-function primaryRunArgs(ctx: RunQueryCtx, keys: string[]): { ctx: { userId: string, siteId: string }, table: RunQueryCtx['table'], fileSets: { FILES: { table: RunQueryCtx['table'], keys: string[] } }, searchType?: RunQueryCtx['searchType'] } {
+function primaryRunArgs(ctx: RunQueryCtx, keys: string[]): { ctx: { userId: string, siteId: string }, table: RunQueryCtx['table'], fileSets: { FILES: { table: RunQueryCtx['table'], keys: string[] } }, searchType: RunQueryCtx['searchType'] } {
   return {
     ctx: { userId: ctx.userId, siteId: ctx.siteId },
     table: ctx.table,
     fileSets: { FILES: { table: ctx.table, keys } },
-    ...(ctx.searchType !== undefined ? { searchType: ctx.searchType } : {}),
+    searchType: ctx.searchType,
   }
 }
 

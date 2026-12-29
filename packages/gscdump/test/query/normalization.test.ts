@@ -88,6 +88,8 @@ describe('serialized filter constraints', () => {
     { type: 'or', filters: [] },
     { type: 'or', filters: [{ type: 'between', column: 'date', from: '2026-01-01', to: '2026-01-31' }] },
     { type: 'or', filters: [{ type: 'eq', column: 'searchType', value: 'web' }] },
+    { type: 'or', filters: [{ type: 'contains', column: 'query', value: 'nuxt' }, { type: 'metricGte', column: 'clicks', value: '10' }] },
+    { type: 'or', filters: [{ type: 'contains', column: 'page', value: '/docs' }, { type: 'topLevel', column: 'page', value: '' }] },
     { type: 'and', filters: [{ type: 'or', filters: [] }] },
     { type: 'or', filters: [{ type: 'and', filters: [{ type: 'eq', column: 'page', value: '/docs' }] }] },
     { type: 'madeUp', column: 'page', value: '/docs' },
