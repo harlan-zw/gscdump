@@ -6,6 +6,7 @@ import type { HostedSite } from './hosted-site'
 import type { NoRows } from './site-state'
 import { siteSettingsPlace } from './auth-state'
 import { siteNoteLine } from './hosted-query'
+import { failureText } from './hosted-session'
 
 // The hosted indexing reads answer from stored URL Inspections. Without one they
 // send zeros and empty lists, and those look like a Site without a problem.
@@ -45,7 +46,7 @@ export async function explainEmptyInspections(target: InspectedSite): Promise<No
     // The empty answer itself was read, so the command does not fail. It only claims nothing.
     (error: unknown) => ({
       why: 'no_answer' as const,
-      message: `gscdump could not check whether a URL Inspection is stored for ${target.site.siteUrl}: ${error instanceof Error ? error.message : String(error)}. Do not read this empty answer as healthy.`,
+      message: `gscdump could not check whether a URL Inspection is stored for ${target.site.siteUrl}: ${failureText(error)}. Do not read this empty answer as healthy.`,
     }),
   )
 }

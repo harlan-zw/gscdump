@@ -1,4 +1,4 @@
-import type { CommandDef, Resolvable } from 'citty'
+import type { ArgsDef, CommandDef, Resolvable } from 'citty'
 import { parseArgs } from 'node:util'
 
 async function resolve<T>(value: Resolvable<T>): Promise<T> {
@@ -6,6 +6,24 @@ async function resolve<T>(value: Resolvable<T>): Promise<T> {
 }
 
 const GLOBAL_OPTIONS = new Set(['help', 'h', 'version', 'no-color'])
+
+/** `sql` takes a statement, and a statement can start with a comment: `-- the last month`. */
+const FREE_TEXT = 'statement'
+/** This argument takes every word that is left. */
+const WORD_LIST = 'urls'
+
+/**
+ * The first word after `--` that the command cannot use. Without this check,
+ * `gscdump sites delete example.com -- --help` deletes the Site of a person who
+ * asked for help. No URL, Site, or ID starts with a dash.
+ */
+function unusableWord(definitions: ArgsDef, words: readonly string[], after: readonly string[]): string | undefined {
+  const names = Object.keys(definitions).filter(name => definitions[name]?.type === 'positional')
+  if (names.includes(FREE_TEXT))
+    return undefined
+  const room = names.includes(WORD_LIST) ? Infinity : Math.max(0, names.length - words.length)
+  return after.find((word, index) => word.startsWith('-') || index >= room)
+}
 
 /** Check only the selected command. Root help must keep lazy imports lazy. */
 export async function checkCliArgs(command: CommandDef, rawArgs: string[], path = 'gscdump'): Promise<string | undefined> {
@@ -31,7 +49,10 @@ export async function checkCliArgs(command: CommandDef, rawArgs: string[], path 
   }
   const { tokens } = parseArgs({ args: rawArgs, options, strict: false, allowPositionals: true, tokens: true })
   const subCommands = await resolve(command.subCommands ?? {})
-  const positional = tokens.find(token => token.kind === 'positional')
+  // citty selects a subcommand before `--` only. After it, every word is data.
+  const end = tokens.find(token => token.kind === 'option-terminator')?.index ?? rawArgs.length
+  const words = tokens.filter(token => token.kind === 'positional')
+  const positional = words.find(({ index }) => index < end)
   const hasSubCommands = Object.keys(subCommands).length > 0
   const boundary = hasSubCommands && positional ? positional.index : rawArgs.length
   for (const token of tokens) {
@@ -53,7 +74,12 @@ export async function checkCliArgs(command: CommandDef, rawArgs: string[], path 
         return `${token.rawName} takes no value or =true or =false. It got ${JSON.stringify(token.value)}.`
     }
   }
-  if (hasSubCommands && positional?.kind === 'positional') {
+  if (!hasSubCommands || !positional) {
+    const extra = unusableWord(definitions, words.filter(({ index }) => index < end).map(({ value }) => value), words.filter(({ index }) => index > end).map(({ value }) => value))
+    if (extra !== undefined)
+      return `${path} cannot use ${JSON.stringify(extra)} after --. Put options before --. Run ${path} --help.`
+  }
+  if (hasSubCommands && positional) {
     let selected = subCommands[positional.value]
     if (!selected) {
       for (const candidate of Object.values(subCommands)) {
