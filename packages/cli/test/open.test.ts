@@ -327,6 +327,29 @@ describe('gscdump open CLI command', () => {
     const apexLookupOnDomain = await localAdapter.readPageInspection(domainSite, 'https://example.com/docs')
     expect(apexLookupOnDomain.found).toBe(true)
 
+    // Canonical URL match must win over an earlier same-path HTTP record in Local inspection lookup
+    const domainTenant = { userId: store.userId, siteId: domainSite.siteId }
+    await recordInspections(store.dataSource, domainTenant, new Map(), [
+      {
+        url: 'http://example.com/canonical-check',
+        inspectedAt: '2026-04-09T10:00:00Z',
+        indexStatus: 'NEUTRAL',
+        coverageState: 'Page with redirect',
+        lastCrawlTime: '2026-04-08T00:00:00Z',
+      },
+      {
+        url: 'https://example.com/canonical-check',
+        inspectedAt: '2026-04-10T10:00:00Z',
+        indexStatus: 'PASS',
+        coverageState: 'Submitted and indexed',
+        lastCrawlTime: '2026-04-09T00:00:00Z',
+      },
+    ])
+    const upperHttpsLookup = await localAdapter.readPageInspection(domainSite, 'https://EXAMPLE.com/canonical-check')
+    expect(upperHttpsLookup.found).toBe(true)
+    expect(upperHttpsLookup.url).toBe('https://example.com/canonical-check')
+    expect(upperHttpsLookup.verdict).toBe('PASS')
+
     const stdout: string[] = []
     vi.spyOn(console, 'log').mockImplementation((...args) => stdout.push(args.map(String).join(' ')))
     vi.spyOn(console, 'error').mockImplementation(() => {})

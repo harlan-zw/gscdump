@@ -6,6 +6,7 @@ import {
   fittedOpenText,
   open,
   OPEN_TARGETS_MAX,
+  OpenFailure,
   openTargets,
   quoted,
 } from '../src/open/index'
@@ -288,14 +289,19 @@ describe('@gscdump/sdk/open', () => {
     expect(quoted(null)).toBe('none')
   })
 
-  it('fits output within byte budget and names omitted targets', () => {
+  it('fits output within byte budget and names omitted targets including omission notices', () => {
     const text = fittedOpenText([
       { _tag: 'Opened', target: 'a.com', text: 'A'.repeat(200) },
       { _tag: 'Opened', target: 'b.com', text: 'B'.repeat(200) },
-    ], 250)
+    ], 400)
+    expect(new TextEncoder().encode(JSON.stringify(text)).byteLength).toBeLessThanOrEqual(400)
     expect(text).toContain('A'.repeat(200))
     expect(text).not.toContain('B'.repeat(200))
     expect(text).toContain('"b.com"')
+
+    // Tiny budget also never exceeds maxBytes even for omission notice alone
+    const tiny = fittedOpenText([{ _tag: 'Opened', target: 'a.com', text: 'A'.repeat(200) }], 100)
+    expect(new TextEncoder().encode(JSON.stringify(tiny)).byteLength).toBeLessThanOrEqual(100)
   })
 
   it('wires createHostedOpenAdapter to GscdumpV1Client and propagates meta.dataState', async () => {
@@ -1308,7 +1314,7 @@ describe('@gscdump/sdk/open', () => {
     const alwaysMoreClient = {
       listSiteIndexingUrls: vi.fn(async () => ({
         data: {
-          urls: [{ url: 'https://example.com/docs/other', verdict: 'PASS', coverageState: 'Indexed', lastCrawlTime: null, lastCheckedAt: null, googleCanonical: null, userCanonical: null }],
+          urls: [{ url: 'http://example.com/docs', verdict: 'PASS', coverageState: 'Indexed', lastCrawlTime: null, lastCheckedAt: null, googleCanonical: null, userCanonical: null }],
           pagination: { total: 10_000, limit: 500, offset: 0, hasMore: true },
           meta: { siteUrl: 'https://example.com/', status: 'all', issue: null },
         },
@@ -1320,7 +1326,23 @@ describe('@gscdump/sdk/open', () => {
       sites: [{ ...SAMPLE_SITE, siteUrl: 'https://example.com/' }],
       now: NOW,
     })
+    // Even when a nearby same-path HTTP verdict exists, hasMore=true without an exact HTTPS match must report lookup_incomplete
     await expect(incompleteAdapter.readPageInspection(SAMPLE_SITE, 'https://example.com/docs')).rejects.toThrow(/exceeded/i)
+
+    // 4b. When every --at inspection lookup fails with a hard error (e.g. 403), propagate failure instead of returning Opened
+    const forbiddenAdapter = createFakeAdapter({
+      listSites: async () => [{ ...SAMPLE_SITE, siteUrl: 'https://example.com/' }],
+      readPageInspection: vi.fn(async () => {
+        throw new OpenFailure('Forbidden (403)', 'forbidden')
+      }),
+    })
+    const [forbiddenRes] = await openTargets(forbiddenAdapter, {
+      at: 'example.com:indexing',
+      targets: ['/a', '/b'],
+      now: NOW,
+    })
+    expect(forbiddenRes?._tag).toBe('Failed')
+    expect(forbiddenRes?.error?.code).toBe('forbidden')
 
     // 5. Truncated sort=clicks-change is refused instead of printing partial rankings
     const truncAdapter = createFakeAdapter({

@@ -609,13 +609,13 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         }
 
         const dataStates = collectStates(site, ['indexing'], now(), answerStates)
-        const match = exactMatch ?? samePathMatch ?? altPathMatch
-        if (!match && hasMore) {
+        if (!exactMatch && hasMore) {
           throw new OpenFailure(
             `Hosted inspection lookup exceeded ${INSPECTION_PAGE_LIMIT * INSPECTION_MAX_PAGES} matching URLs; verdict status is unknown.`,
             'lookup_incomplete',
           )
         }
+        const match = exactMatch ?? samePathMatch ?? altPathMatch
         if (!match) {
           return {
             found: false,

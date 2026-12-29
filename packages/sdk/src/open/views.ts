@@ -760,21 +760,27 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
     if (ctx.adapter.mode === 'hosted' && (lookupHost !== host || urls.some(url => hostOfSiteUrl(url) !== host)))
       throw new OpenFailure(`Use URLs on the registered host ${host} for this Site.`, 'invalid_target')
     const lookups = await mapParallel(urls, async (url) => {
-      const settled = await settle(ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal }))
-      if (settled._tag === 'Unknown')
-        return { url, status: 'unknown' as const, reason: settled.reason }
-      const inspection = settled.data
-      recordStates(ctx, inspection.dataStates)
-      // A Page can describe a nearby stored URL. Each batch row is an exact canonical URL lookup.
-      const exact = inspection.found && canonicalHref(inspection.url) === canonicalHref(url) ? inspection : null
-      return { url, status: 'read' as const, inspection: exact }
+      try {
+        const inspection = await ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal })
+        recordStates(ctx, inspection.dataStates)
+        // A Page can describe a nearby stored URL. Each batch row is an exact canonical URL lookup.
+        const exact = inspection.found && canonicalHref(inspection.url) === canonicalHref(url) ? inspection : null
+        return { url, status: 'read' as const, inspection: exact }
+      }
+      catch (error) {
+        if (error instanceof OpenFailure)
+          return { url, status: 'failed' as const, error }
+        throw error
+      }
     })
+    if (lookups.length > 0 && lookups.every(entry => entry.status === 'failed' && entry.error.code !== 'lookup_incomplete'))
+      throw lookups[0]!.error
     const rows = lookups.map((entry) => {
-      if (entry.status === 'unknown') {
+      if (entry.status === 'failed') {
         return [
           quoted(entry.url, OPEN_TARGET_MAX_CHARS),
           'unknown',
-          quoted(entry.reason, 60),
+          quoted(entry.error.message, 60),
           '-',
           'unknown',
         ]
