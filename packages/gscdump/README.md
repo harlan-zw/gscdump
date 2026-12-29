@@ -77,6 +77,33 @@ const response = await client.searchAnalytics.query(siteUrl, {
 })
 ```
 
+## Refresh the tokens of other people
+
+If you store refresh tokens, use `refreshAccessTokenResult` and switch on `error.kind`.
+Only `grant-ended` means that the person must sign in again.
+`client-refused` means that your OAuth client has a fault, such as a wrong secret. It fails for all of your users, and they did nothing.
+
+```ts
+import { refreshAccessTokenResult } from 'gscdump'
+
+const result = await refreshAccessTokenResult(refreshToken, clientId, clientSecret)
+if (!result.ok) {
+  switch (result.error.kind) {
+    case 'grant-ended':
+      await askToSignInAgain(result.error)
+      break
+    case 'client-refused':
+      await alertOwnerOfClient(result.error.reason)
+      break
+    case 'rate-limited':
+    case 'transport':
+      await tryAgainLater()
+  }
+}
+```
+
+The type `GrantEnded` marks an answer of Google that ends the grant. Require it in the function that disconnects a person.
+
 ## Other Google resources
 
 Use the same client for sitemaps, inspections, and eligible Indexing API notifications:

@@ -13,6 +13,7 @@ export default defineProject({
     typecheck: {
       enabled: true,
       include: ['**/*.test-d.ts'],
+      tsconfig: './tsconfig.test.json',
     },
   },
 })

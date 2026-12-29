@@ -4,6 +4,8 @@ import {
   GscApiError,
   introspectAccessToken,
   introspectAccessTokenResult,
+  refreshAccessToken,
+  refreshAccessTokenResult,
   revokeOAuthToken,
   revokeOAuthTokenResult,
 } from '../../src'
@@ -126,5 +128,25 @@ describe('oauth token lifecycle helpers', () => {
     const thrown = await revokeOAuthToken('token').catch(error => error)
     expect(thrown).toBeInstanceOf(GscApiError)
     expect((thrown as GscApiError).info).toMatchObject({ code: 503, status: 'UNAVAILABLE' })
+  })
+})
+
+describe('whose fault a refused token request is', () => {
+  it.each([
+    ['the person revoked access', 400, { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, { kind: 'grant-ended' }],
+    ['the client secret is wrong', 401, { error: 'invalid_client', error_description: 'The provided client secret is invalid.' }, { kind: 'client-refused', reason: 'invalid_client' }],
+    ['the client was deleted', 401, { error: 'deleted_client' }, { kind: 'client-refused', reason: 'deleted_client' }],
+    ['the token belongs to another client', 401, { error: 'unauthorized_client' }, { kind: 'client-refused', reason: 'unauthorized_client' }],
+    ['the request is malformed', 400, { error: 'invalid_request' }, { kind: 'client-refused', reason: 'invalid_request' }],
+    ['Google names no reason', 400, 'Bad Request', { kind: 'client-refused', reason: null }],
+    ['there are too many requests', 429, { error: 'rate_limit_exceeded' }, { kind: 'rate-limited' }],
+    ['there are too many requests, as a 403', 403, { error: 'rate_limit_exceeded', error_description: 'Rate Limit Exceeded' }, { kind: 'rate-limited' }],
+    ['Google is down', 503, { error: 'internal_failure' }, { kind: 'transport', status: 503 }],
+  ])('says so when %s', async (_, status, body, expected) => {
+    vi.stubGlobal('fetch', vi.fn(async () => typeof body === 'string' ? new Response(body, { status }) : jsonResponse(body, status)))
+
+    await expect(refreshAccessTokenResult('refresh', 'client', 'secret')).resolves.toMatchObject({ ok: false, error: expected })
+    await expect(exchangeAuthCodeResult('code', 'client', 'secret', 'https://example.com/callback')).resolves.toMatchObject({ ok: false, error: expected })
+    await expect(refreshAccessToken('refresh', 'client', 'secret')).rejects.toBeInstanceOf(GscApiError)
   })
 })

@@ -112,6 +112,7 @@
   propertyStatuses: object
   querySourceModes: object
   refreshAccessToken: function
+  refreshAccessTokenResult: function
   requestIndexing: function
   resolveSiteInput: function
   resolveVerificationTarget: function
