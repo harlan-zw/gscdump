@@ -34,6 +34,9 @@ const NO_ANSWER = 'gscdump.com gave no answer in 5 minutes.'
 /** A second change can do it twice. */
 const UNSURE = 'The change can have happened. Check the result before you send it again.'
 
+/** How long Ctrl-C waits for somebody to read that. */
+const WARNING_LIMIT_MS = 500
+
 /** `--all` stops here. The error names the option that reads on. */
 const PAGE_CAP = 50
 
@@ -327,10 +330,16 @@ async function warnOnInterrupt<T>(unsure: () => boolean, run: () => Promise<T>):
     process.off('SIGTERM', stop)
   }
   function stop(signal: NodeJS.Signals): void {
-    if (unsure())
-      console.error(UNSURE)
+    // A second Ctrl-C ends the process at once.
     release()
-    process.kill(process.pid, signal)
+    const end = (): void => void process.kill(process.pid, signal)
+    if (!unsure()) {
+      end()
+      return
+    }
+    // The signal ends the process before a full pipe takes the warning, and a pipe without a reader never does.
+    setTimeout(end, WARNING_LIMIT_MS)
+    process.stderr.write(`${UNSURE}\n`, end)
   }
   process.on('SIGINT', stop)
   process.on('SIGTERM', stop)
