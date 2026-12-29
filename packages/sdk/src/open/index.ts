@@ -175,6 +175,7 @@ export async function openTargets(
       const ctx = {
         adapter,
         site,
+        targetHost: target.host,
         filters: target._tag === 'List' ? target.filters : {},
         items: request.at === undefined ? [] : request.targets,
         defaultDays: request.days,

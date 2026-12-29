@@ -569,6 +569,45 @@ describe('@gscdump/sdk/open', () => {
     })
     expect(atRes[0]?._tag).toBe('Opened')
     expect(readPageInspection).toHaveBeenCalledWith(wwwSite, 'https://www.example.com/pricing', expect.anything())
+
+    // With only sc-domain:example.com stored, www. and subdomain URLs fall back to the Domain property
+    // while preserving the requested www. host for --at indexing lookups.
+    readPageInspection.mockClear()
+    const domainOnlyAdapter = createFakeAdapter({
+      listSites: vi.fn(async () => [SAMPLE_SITE]),
+      readPageInspection,
+    })
+    const domainRes = await openTargets(domainOnlyAdapter, {
+      targets: ['https://www.example.com/docs', 'www.example.com:pages', 'https://blog.example.com/post'],
+      now: NOW,
+    })
+    expect(domainRes.every(item => item._tag === 'Opened')).toBe(true)
+    expect(domainRes[0]?.meta?.siteId).toBe('s_01')
+    expect(domainRes[0]?.text).toContain('www.example.com/docs')
+    expect(domainRes[1]?.meta?.siteId).toBe('s_01')
+    expect(domainRes[2]?.meta?.siteId).toBe('s_01')
+
+    const domainAtRes = await openTargets(domainOnlyAdapter, {
+      at: 'www.example.com:indexing',
+      targets: ['/pricing'],
+      now: NOW,
+    })
+    expect(domainAtRes[0]?._tag).toBe('Opened')
+    expect(readPageInspection).toHaveBeenCalledWith(SAMPLE_SITE, 'https://www.example.com/pricing', expect.anything())
+
+    // With only https://www.example.com/ stored, apex example.com falls back to www.example.com,
+    // while an unrelated subdomain blog.example.com still fails.
+    const wwwOnlyAdapter = createFakeAdapter({
+      listSites: vi.fn(async () => [wwwSite]),
+    })
+    const wwwFallback = await openTargets(wwwOnlyAdapter, {
+      targets: ['example.com', 'blog.example.com'],
+      now: NOW,
+    })
+    expect(wwwFallback[0]?._tag).toBe('Opened')
+    expect(wwwFallback[0]?.meta?.siteId).toBe('s_www')
+    expect(wwwFallback[1]?._tag).toBe('Failed')
+    expect(wwwFallback[1]?.text).toContain('No Site matches blog.example.com')
   })
 
   it('skips hosted comparison when the current window is only partially covered', async () => {

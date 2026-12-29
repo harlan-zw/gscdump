@@ -19,6 +19,7 @@ import { noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './typ
 export interface ViewContext {
   adapter: OpenAdapter
   site: OpenSiteEntry
+  targetHost?: string | null
   filters: Readonly<Record<string, string>>
   items: readonly string[]
   defaultDays?: number
@@ -661,8 +662,9 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
 
   // Exact-URL lookup mode: `--at example.com:indexing /a /b`
   if (ctx.items.length > 0) {
+    const lookupHost = ctx.targetHost ?? host
     const lookups = await mapParallel(ctx.items, async (item) => {
-      const url = HTTP_SCHEME_RE.test(item) ? item : `https://${host}${item.startsWith('/') ? item : `/${item}`}`
+      const url = HTTP_SCHEME_RE.test(item) ? item : `https://${lookupHost}${item.startsWith('/') ? item : `/${item}`}`
       const inspection = await ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal })
       recordStates(ctx, inspection.dataStates)
       return { item, inspection }
@@ -927,8 +929,9 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
     recordStates(ctx, inspection.data.dataStates)
 
   const host = ctx.site.host
+  const pageHost = ctx.targetHost ?? host
   const text = lines(
-    `${host}${path}  ${windowLabel(window)} (${searchType})`,
+    `${pageHost}${path}  ${windowLabel(window)} (${searchType})`,
     ...formatDataStates(ctx.dataStates),
     part(trend, 'search', (data) => {
       if (!hasAnyImpressions(data.totals, data.prevTotals))

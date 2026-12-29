@@ -413,6 +413,41 @@ export function matchOpenSite(
       'site_ambiguous',
     )
   }
+
+  // Fall back to the `www.` / apex counterpart when no exact host matches.
+  const counterpart = wantedHost.startsWith('www.') ? wantedHost.slice(4) : `www.${wantedHost}`
+  const counterpartMatches = sites.filter(entry => entry.host === counterpart)
+  if (counterpartMatches.length === 1)
+    return counterpartMatches[0]!
+  if (counterpartMatches.length > 1) {
+    if (target.site.toLowerCase().startsWith('sc-domain:')) {
+      const domainMatch = counterpartMatches.filter(entry => entry.siteUrl.toLowerCase() === `sc-domain:${counterpart}`)
+      if (domainMatch.length === 1)
+        return domainMatch[0]!
+    }
+    throw new OpenFailure(
+      `Multiple Sites match ${target.site}: ${counterpartMatches.map(entry => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${counterpartMatches[0]!.siteId}).`,
+      'site_ambiguous',
+    )
+  }
+
+  // Fall back to the most specific enclosing Domain property (`sc-domain:<apex>`) for subdomain targets.
+  const domainMatches = sites.filter(entry =>
+    entry.siteUrl.toLowerCase().startsWith('sc-domain:')
+    && wantedHost.endsWith(`.${entry.host}`),
+  )
+  if (domainMatches.length === 1)
+    return domainMatches[0]!
+  if (domainMatches.length > 1) {
+    domainMatches.sort((a, b) => b.host.length - a.host.length)
+    if (domainMatches[0]!.host.length > domainMatches[1]!.host.length)
+      return domainMatches[0]!
+    throw new OpenFailure(
+      `Multiple Sites match ${target.site}: ${domainMatches.map(entry => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${domainMatches[0]!.siteId}).`,
+      'site_ambiguous',
+    )
+  }
+
   const available = sites.length > 0
     ? `Sites: ${sites.map(entry => entry.host).join(', ')}.`
     : 'No Sites are available.'
