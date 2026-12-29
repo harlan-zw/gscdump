@@ -195,8 +195,12 @@ function orderByForSort(sort: OpenAnalyticsQuery['sort']): { column: 'clicks' | 
 function comparisonFullyCovered(site: OpenSiteEntry, window: OpenWindow): boolean {
   if (!window.comparison)
     return false
-  if (site.oldestDateSynced && site.newestDateSynced)
-    return site.oldestDateSynced <= window.comparison.startDate && site.newestDateSynced >= window.comparison.endDate
+  if (site.oldestDateSynced && site.newestDateSynced) {
+    return site.oldestDateSynced <= window.comparison.startDate
+      && site.newestDateSynced >= window.comparison.endDate
+      && site.oldestDateSynced <= window.startDate
+      && site.newestDateSynced >= window.endDate
+  }
   return false
 }
 
@@ -245,8 +249,12 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
   let cachedSites: Promise<readonly OpenSiteEntry[]> | undefined
 
   const loadSites = (opts?: { signal?: AbortSignal }): Promise<readonly OpenSiteEntry[]> => {
-    if (options.listSites)
-      return cachedSites ??= options.listSites(opts)
+    if (options.listSites) {
+      return cachedSites ??= options.listSites(opts).catch((error) => {
+        cachedSites = undefined
+        throw toOpenFailure(error)
+      })
+    }
     if (options.sites)
       return Promise.resolve(options.sites)
     return cachedSites ??= client.queryFleetSummary(

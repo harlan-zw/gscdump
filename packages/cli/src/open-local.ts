@@ -395,11 +395,12 @@ export function createLocalOpenAdapter(options: LocalOpenAdapterOptions): OpenAd
         }
 
         const wantComparison = query.includeComparison !== false && Boolean(query.window.comparison)
-        // Require full coverage of the comparison window so deltas never compare
-        // a full current window against a partially synced prior window.
+        // Require full coverage of BOTH the current window and the comparison
+        // window so deltas never compare a partial window against a full window.
         const comparisonCovered = Boolean(
           wantComparison
           && query.window.comparison
+          && coverage?.complete
           && watermark.oldestDateSynced <= query.window.comparison.startDate
           && watermark.newestDateSynced >= query.window.comparison.endDate,
         )

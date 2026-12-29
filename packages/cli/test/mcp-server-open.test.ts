@@ -95,14 +95,26 @@ describe('local MCP open tool', () => {
     expect(resultText(result)).toContain('No Site matches nonexistent.example.org')
   })
 
-  it('rejects more than 20 targets at the tool input schema boundary', async () => {
-    const result = await client.callTool({
+  it('rejects more than 20 targets without at, and allows up to 100 targets when at is set', async () => {
+    const tooMany = await client.callTool({
       name: 'open',
       arguments: {
         targets: Array.from<string>({ length: 21 }).fill('example.com'),
       },
     }) as CallToolResult
 
-    expect(result.isError).toBe(true)
+    expect(tooMany.isError).toBe(true)
+    expect(resultText(tooMany)).toContain('up to 20 targets')
+
+    const batchAt = await client.callTool({
+      name: 'open',
+      arguments: {
+        at: 'example.com:indexing',
+        targets: Array.from({ length: 25 }, (_, i) => `/p/${i}`),
+      },
+    }) as CallToolResult
+
+    expect(batchAt.isError, resultText(batchAt)).not.toBe(true)
+    expect(resultText(batchAt)).toContain('25 URLs checked')
   })
 })

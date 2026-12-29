@@ -34,9 +34,9 @@ const SITE_ID_RE = /^s_[\w-]+$/
 const HTTP_SCHEME_RE = /^https?:\/\//i
 const ANY_SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//i
 
-/** Normalize a hostname for Site matching: lowercase, drop leading `www.`, drop trailing dot. */
+/** Normalize a hostname for Site matching: trim, lowercase, drop trailing dot. */
 export function siteHost(value: string): string {
-  return value.trim().toLowerCase().replace(/^www\./, '').replace(/\.$/, '')
+  return value.trim().toLowerCase().replace(/\.$/, '')
 }
 
 export function isOpenList(value: string): value is OpenList {

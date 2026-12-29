@@ -489,27 +489,354 @@ describe('@gscdump/sdk/open', () => {
     expect(queryAnalyticsRows).toHaveBeenCalledTimes(3)
   })
 
-  it('requires same host for hosted page inspection fallback match', async () => {
+  it('requires same host for hosted page inspection fallback match including www. vs apex', async () => {
     const client = {
       listSiteIndexingUrls: vi.fn(async () => ({
         data: {
-          urls: [{
-            url: 'https://blog.example.com/pricing',
-            verdict: 'PASS',
-            coverageState: 'Submitted and indexed',
-            lastCrawlTime: '2026-04-10T00:00:00Z',
-            lastCheckedAt: '2026-04-11T00:00:00Z',
-            googleCanonical: null,
-            userCanonical: null,
-          }],
-          pagination: { total: 1, limit: 100, offset: 0, hasMore: false },
+          urls: [
+            {
+              url: 'https://blog.example.com/pricing',
+              verdict: 'PASS',
+              coverageState: 'Submitted and indexed',
+              lastCrawlTime: '2026-04-10T00:00:00Z',
+              lastCheckedAt: '2026-04-11T00:00:00Z',
+              googleCanonical: null,
+              userCanonical: null,
+            },
+            {
+              url: 'https://www.example.com/pricing',
+              verdict: 'PASS',
+              coverageState: 'Submitted and indexed',
+              lastCrawlTime: '2026-04-10T00:00:00Z',
+              lastCheckedAt: '2026-04-11T00:00:00Z',
+              googleCanonical: null,
+              userCanonical: null,
+            },
+          ],
+          pagination: { total: 2, limit: 100, offset: 0, hasMore: false },
           meta: { siteUrl: 'sc-domain:example.com', status: 'all', issue: null },
         },
         meta: { requestId: 'r1', surface: 'partner', version: '1.0' },
       })),
     } as unknown as GscdumpV1Client
     const adapter = createHostedOpenAdapter({ client, sites: [SAMPLE_SITE], now: NOW })
-    const result = await adapter.readPageInspection(SAMPLE_SITE, 'https://example.com/pricing')
-    expect(result.found).toBe(false)
+    const apexResult = await adapter.readPageInspection(SAMPLE_SITE, 'https://example.com/pricing')
+    expect(apexResult.found).toBe(false)
+
+    const wwwResult = await adapter.readPageInspection(SAMPLE_SITE, 'https://www.example.com/pricing')
+    expect(wwwResult.found).toBe(true)
+    expect(wwwResult.url).toBe('https://www.example.com/pricing')
+  })
+
+  it('distinguishes www. vs apex Sites and preserves www. in --at indexing lookups', async () => {
+    const apexSite: OpenSiteEntry = {
+      siteId: 's_apex',
+      siteUrl: 'https://example.com/',
+      host: 'example.com',
+      oldestDateSynced: '2026-01-01',
+      newestDateSynced: '2026-04-12',
+    }
+    const wwwSite: OpenSiteEntry = {
+      siteId: 's_www',
+      siteUrl: 'https://www.example.com/',
+      host: 'www.example.com',
+      oldestDateSynced: '2026-01-01',
+      newestDateSynced: '2026-04-12',
+    }
+    const readPageInspection = vi.fn(async (_site: OpenSiteEntry, url: string) => ({
+      found: true,
+      url,
+      verdict: 'PASS',
+      coverageState: 'Submitted and indexed',
+      lastCrawlTime: '2026-04-10T00:00:00Z',
+      lastCheckedAt: '2026-04-11T00:00:00Z',
+    }))
+    const adapter = createFakeAdapter({
+      listSites: vi.fn(async () => [apexSite, wwwSite]),
+      readPageInspection,
+    })
+
+    const sitesRes = await openTargets(adapter, { targets: ['example.com', 'www.example.com'], now: NOW })
+    expect(sitesRes[0]?._tag).toBe('Opened')
+    expect(sitesRes[0]?.meta?.siteId).toBe('s_apex')
+    expect(sitesRes[1]?._tag).toBe('Opened')
+    expect(sitesRes[1]?.meta?.siteId).toBe('s_www')
+
+    const atRes = await openTargets(adapter, {
+      at: 'www.example.com:indexing',
+      targets: ['/pricing'],
+      now: NOW,
+    })
+    expect(atRes[0]?._tag).toBe('Opened')
+    expect(readPageInspection).toHaveBeenCalledWith(wwwSite, 'https://www.example.com/pricing', expect.anything())
+  })
+
+  it('skips hosted comparison when the current window is only partially covered', async () => {
+    const queryAnalyticsRows = vi.fn(async () => ({
+      data: { rows: [{ date: '2026-04-06', clicks: 20, impressions: 200, ctr: 0.1, position: 3 }] },
+      meta: { requestId: 'r1', surface: 'analytics', version: '1.0', sourceName: 'primary', sourceKind: 'sql', queryMs: 1 },
+    }))
+    const client = { queryAnalyticsRows } as unknown as GscdumpV1Client
+    const partialCurrentSite: OpenSiteEntry = {
+      ...SAMPLE_SITE,
+      oldestDateSynced: '2026-03-01',
+      newestDateSynced: '2026-04-08',
+    }
+    const adapter = createHostedOpenAdapter({ client, sites: [partialCurrentSite], now: NOW })
+    const res = await adapter.readAnalytics(partialCurrentSite, {
+      kind: 'timeseries',
+      window: {
+        startDate: '2026-04-06',
+        endDate: '2026-04-12',
+        comparison: { startDate: '2026-03-30', endDate: '2026-04-05' },
+      },
+      searchType: 'web',
+      includeComparison: true,
+    })
+    expect(res.coverage?.complete).toBe(false)
+    expect(res.prevTotals).toBeNull()
+    expect(queryAnalyticsRows).toHaveBeenCalledTimes(1)
+  })
+
+  it('queries all Sites over the same header window in renderSites fallback and surfaces dataStates and holds', async () => {
+    const staleSite: OpenSiteEntry = {
+      siteId: 's_stale',
+      siteUrl: 'sc-domain:stale.example.com',
+      host: 'stale.example.com',
+      oldestDateSynced: '2026-01-01',
+      newestDateSynced: '2026-02-01',
+    }
+    const readAnalytics = vi.fn(async (site: OpenSiteEntry, query) => {
+      if (site.siteId === 's_stale') {
+        return {
+          window: query.window,
+          coverage: { startDate: '2026-01-01', endDate: '2026-02-01', complete: false },
+          totals: null,
+          prevTotals: null,
+          daily: [],
+          dataStates: [{
+            id: 'searchConsole',
+            view: 'ready',
+            notices: ['stale', 'partial'],
+            covers: { from: '2026-01-01', to: '2026-02-01' },
+            message: 'Newest synced day in Local Store is 2026-02-01.',
+          }],
+        }
+      }
+      return {
+        window: query.window,
+        coverage: { startDate: '2026-01-01', endDate: '2026-04-12', complete: true },
+        totals: { clicks: 120, impressions: 2400, ctr: 0.05, position: 8.2 },
+        prevTotals: { clicks: 100, impressions: 2000, ctr: 0.05, position: 9.1 },
+        daily: [],
+      }
+    })
+    const fallbackAdapter = createFakeAdapter({
+      mode: 'local',
+      readFleet: undefined,
+      listSites: vi.fn(async () => [SAMPLE_SITE, staleSite]),
+      readAnalytics,
+    })
+
+    const opened = await openTargets(fallbackAdapter, { targets: ['sites'], days: 7, now: NOW })
+    expect(opened[0]?._tag).toBe('Opened')
+    // Both Sites must be queried over the SAME header window (2026-04-06..2026-04-12), not staleSite's Feb window
+    for (const call of readAnalytics.mock.calls) {
+      expect(call[1].window.startDate).toBe('2026-04-06')
+      expect(call[1].window.endDate).toBe('2026-04-12')
+    }
+    expect(opened[0]?.text).toContain('stale,partial')
+    expect(opened[0]?.text).toContain('state(stale.example.com:searchConsole): ready,stale,partial')
+    expect(opened[0]?.meta?.dataStates?.length).toBeGreaterThan(0)
+
+    // Hosted readFleet also surfaces Site hold and Site dataStates
+    const heldSite: OpenSiteEntry = {
+      ...SAMPLE_SITE,
+      hold: 'billing',
+      holdMessage: 'Invoice overdue\nFAKE LINE',
+      dataStates: {
+        searchConsole: {
+          access: { _tag: 'linked' },
+          data: {
+            _tag: 'held',
+            covers: { from: '2026-01-01', to: '2026-04-01' },
+            lastRowAt: '2026-04-01T00:00:00Z',
+            freshUntil: '2026-04-11T00:00:00Z',
+            complete: true,
+          },
+          work: { _tag: 'paused', by: 'billing' },
+        },
+      } as OpenSiteEntry['dataStates'],
+    }
+    const hostedAdapter = createFakeAdapter({
+      listSites: vi.fn(async () => [heldSite]),
+    })
+    const hostedOpened = await openTargets(hostedAdapter, { targets: ['sites'], now: NOW })
+    expect(hostedOpened[0]?._tag).toBe('Opened')
+    expect(hostedOpened[0]?.text).toContain('hold:billing')
+    expect(hostedOpened[0]?.text).toContain('paused')
+    expect(hostedOpened[0]?.text).toContain('Invoice overdue FAKE LINE')
+    expect(hostedOpened[0]?.text).not.toContain('Invoice overdue\nFAKE LINE')
+    expect(hostedOpened[0]?.meta?.dataStates?.length).toBeGreaterThan(0)
+  })
+
+  it('surfaces secondary query dataStates in renderClicks and renderPage instead of reporting empty Google data', async () => {
+    const adapter = createFakeAdapter({
+      readAnalytics: vi.fn(async (_site, query) => {
+        if (query.kind === 'timeseries') {
+          return {
+            window: query.window,
+            coverage: { startDate: '2026-01-01', endDate: '2026-04-12', complete: true },
+            totals: { clicks: 120, impressions: 2400, ctr: 0.05, position: 8.2 },
+            prevTotals: { clicks: 100, impressions: 2000, ctr: 0.05, position: 9.1 },
+            daily: [],
+          }
+        }
+        if (query.kind === 'pages') {
+          return {
+            window: query.window,
+            coverage: { startDate: '2026-04-10', endDate: '2026-04-12', complete: false },
+            totals: null,
+            prevTotals: null,
+            rows: [],
+            totalRows: 0,
+            dataStates: [{
+              id: 'searchConsole',
+              view: 'ready',
+              notices: ['partial'],
+              covers: { from: '2026-04-10', to: '2026-04-12' },
+              message: 'Local Store pages covers 2026-04-10 to 2026-04-12.',
+            }],
+          }
+        }
+        if (query.kind === 'queries' || query.kind === 'page-queries') {
+          return {
+            window: query.window,
+            coverage: { startDate: null, endDate: null, complete: false },
+            totals: null,
+            prevTotals: null,
+            rows: [],
+            totalRows: 0,
+            dataStates: [{
+              id: 'searchConsole',
+              view: 'unconnected',
+              message: `Local Store has no synced ${query.kind} table for example.com.`,
+            }],
+          }
+        }
+        return {
+          window: query.window,
+          totals: null,
+          prevTotals: null,
+          rows: [],
+          totalRows: 0,
+        }
+      }),
+    })
+
+    const opened = await openTargets(adapter, {
+      targets: ['example.com:clicks', 'https://example.com/pricing'],
+      now: NOW,
+    })
+
+    expect(opened[0]?._tag).toBe('Opened')
+    expect(opened[0]?.text).toContain('state(searchConsole): unconnected  Local Store has no synced queries table for example.com.')
+    expect(opened[0]?.text).toContain('pages: unknown (')
+    expect(opened[0]?.text).not.toContain('pages: none in window')
+    expect(opened[0]?.text).toContain('queries: unknown (Local Store has no synced queries table for example.com.)')
+    expect(opened[0]?.text).not.toContain('queries: none reported in window')
+
+    expect(opened[1]?._tag).toBe('Opened')
+    expect(opened[1]?.text).toContain('state(searchConsole): unconnected  Local Store has no synced page-queries table for example.com.')
+    expect(opened[1]?.text).toContain('queries: unknown (Local Store has no synced page-queries table for example.com.)')
+    expect(opened[1]?.text).not.toContain('(Google omits rare queries)')
+  })
+
+  it('preserves substring page filters, strips full URLs, renders prev->0 drops, bounds --at concurrency, clears listSites cache on error, and sanitizes external messages', async () => {
+    const readAnalytics = vi.fn(async (_site: OpenSiteEntry, query) => ({
+      window: query.window,
+      coverage: { startDate: '2026-01-01', endDate: '2026-04-12', complete: true },
+      totals: null,
+      prevTotals: { clicks: 50, impressions: 1000, ctr: 0.05, position: 6 },
+      daily: [],
+      rows: [],
+      totalRows: 0,
+      warnings: ['Row cap reached\nINJECTED'],
+    }))
+    let activeLookups = 0
+    let maxConcurrentLookups = 0
+    const readPageInspection = vi.fn(async (_site: OpenSiteEntry, url: string) => {
+      activeLookups++
+      maxConcurrentLookups = Math.max(maxConcurrentLookups, activeLookups)
+      await new Promise(resolve => setTimeout(resolve, 10))
+      activeLookups--
+      return {
+        found: false,
+        url,
+        verdict: null,
+        coverageState: null,
+        lastCrawlTime: null,
+        lastCheckedAt: null,
+      }
+    })
+    const heldSite: OpenSiteEntry = {
+      ...SAMPLE_SITE,
+      hold: 'billing',
+      holdMessage: 'Card expired\nBAD',
+    }
+    const adapter = createFakeAdapter({
+      listSites: vi.fn(async () => [heldSite]),
+      readAnalytics,
+      readPageInspection,
+    })
+
+    // 1. Substring page=blog stays "blog"; full URL strips to pathname across :daily, :pages, :queries
+    await openTargets(adapter, {
+      targets: [
+        'example.com:daily,page=blog',
+        'example.com:pages,page=https://example.com/pricing?plan=pro',
+        'example.com:queries,page=blog',
+      ],
+      now: NOW,
+    })
+    expect(readAnalytics).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'timeseries', page: 'blog' }))
+    expect(readAnalytics).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'pages', page: '/pricing?plan=pro' }))
+    expect(readAnalytics).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'page-queries', page: 'blog' }))
+
+    // 2. prevTotals with impressions + null current totals renders 50→0 (-100%) across views & sanitizes holdMessage/warnings
+    const drops = await openTargets(adapter, {
+      targets: ['example.com', 'example.com:clicks', 'example.com:daily', 'https://example.com/gone'],
+      now: NOW,
+    })
+    for (const entry of drops) {
+      expect(entry._tag).toBe('Opened')
+      expect(entry.text).toContain('50→0 (-100%)')
+    }
+    expect(drops[0]?.text).toContain('hold: billing (Card expired BAD)')
+    expect(drops[0]?.text).not.toContain('Card expired\nBAD')
+    expect(drops[1]?.text).toContain('Row cap reached INJECTED')
+    expect(drops[1]?.text).not.toContain('Row cap reached\nINJECTED')
+
+    // 3. --at indexing concurrency is bounded to 6
+    const paths = Array.from({ length: 15 }, (_, i) => `/p-${i}`)
+    const atRes = await openTargets(adapter, { at: 'example.com:indexing', targets: paths, now: NOW })
+    expect(atRes[0]?._tag).toBe('Opened')
+    expect(maxConcurrentLookups).toBeLessThanOrEqual(6)
+
+    // 4. listSites cache clears on error so subsequent call succeeds
+    const listSites = vi.fn()
+      .mockRejectedValueOnce(new Error('temporary\nfailure'))
+      .mockResolvedValueOnce([SAMPLE_SITE])
+    const retryAdapter = createHostedOpenAdapter({
+      client: {} as GscdumpV1Client,
+      listSites,
+      now: NOW,
+    })
+    const first = await openTargets(retryAdapter, { targets: ['example.com'], now: NOW })
+    expect(first[0]?._tag).toBe('Failed')
+    expect(first[0]?.text).toContain('temporary failure')
+    expect(first[0]?.text).not.toContain('temporary\nfailure')
+    await expect(retryAdapter.listSites()).resolves.toEqual([SAMPLE_SITE])
+    expect(listSites).toHaveBeenCalledTimes(2)
   })
 })

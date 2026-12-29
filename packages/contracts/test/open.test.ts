@@ -9,8 +9,10 @@ import {
 } from '../src/open'
 
 describe('open target contracts', () => {
-  it('normalizes hosts consistently', () => {
-    expect(siteHost('WWW.Example.COM.')).toBe('example.com')
+  it('normalizes hosts consistently while preserving www.', () => {
+    expect(siteHost('WWW.Example.COM.')).toBe('www.example.com')
+    expect(siteHost('Example.COM.')).toBe('example.com')
+    expect(siteHost('www.example.com')).not.toBe(siteHost('example.com'))
     expect(siteHost('  docs.example.com  ')).toBe('docs.example.com')
   })
 
@@ -18,7 +20,7 @@ describe('open target contracts', () => {
     expect(parseOpenTarget('sites')).toEqual({ _tag: 'Ok', value: { _tag: 'Sites' } })
     expect(parseOpenTarget('www.Example.com')).toEqual({
       _tag: 'Ok',
-      value: { _tag: 'Site', site: 'example.com', host: 'example.com' },
+      value: { _tag: 'Site', site: 'www.example.com', host: 'www.example.com' },
     })
     expect(parseOpenTarget('sc-domain:example.com')).toEqual({
       _tag: 'Ok',
@@ -61,13 +63,13 @@ describe('open target contracts', () => {
     })
   })
 
-  it('parses full Page URLs and preserves commas in paths', () => {
+  it('parses full Page URLs and preserves commas in paths and www. hosts', () => {
     expect(parseOpenTarget('https://www.Example.com/docs/a,b?tab=1')).toEqual({
       _tag: 'Ok',
       value: {
         _tag: 'Page',
-        site: 'example.com',
-        host: 'example.com',
+        site: 'www.example.com',
+        host: 'www.example.com',
         url: 'https://www.example.com/docs/a,b?tab=1',
         path: '/docs/a,b?tab=1',
       },

@@ -1,6 +1,7 @@
 import type { GscSearchType, OpenList } from '@gscdump/contracts'
 import type {
   OpenAdapter,
+  OpenAnalyticsResult,
   OpenBingDataset,
   OpenDataStateNotice,
   OpenDimensionRow,
@@ -12,8 +13,8 @@ import type {
   OpenWindow,
 } from './types'
 import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS } from '@gscdump/contracts'
-import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, rawPathOf, table } from './text'
-import { OpenFailure, resolveOpenWindow } from './types'
+import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, rawPathOf, table, visibleLine } from './text'
+import { noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
 
 export interface ViewContext {
   adapter: OpenAdapter
@@ -30,10 +31,55 @@ export interface ViewContext {
   dataStates: OpenDataStateNotice[]
 }
 
+const PARALLEL = 6
 const DEFAULT_ROWS = 15
 const MAX_ROWS = 100
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const POSITIVE_INT_RE = /^\d+$/
+const HTTP_SCHEME_RE = /^https?:\/\//i
+const ZERO_METRICS: OpenSearchMetrics = { clicks: 0, impressions: 0, ctr: 0, position: null }
+
+export async function mapParallel<TItem, TResult>(
+  items: readonly TItem[],
+  run: (item: TItem) => Promise<TResult>,
+): Promise<TResult[]> {
+  const results = Array.from<TResult>({ length: items.length })
+  let next = 0
+  const workers = Math.min(PARALLEL, items.length)
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await run(items[index]!)
+    }
+  }))
+  return results
+}
+
+function normalizePageFilter(raw: string): string {
+  const trimmed = raw.trim()
+  return HTTP_SCHEME_RE.test(trimmed) ? rawPathOf(trimmed) : trimmed
+}
+
+function displayPageFilter(raw: string): string {
+  const trimmed = raw.trim()
+  if (HTTP_SCHEME_RE.test(trimmed) || trimmed.startsWith('/'))
+    return pathOf(trimmed)
+  return quoted(trimmed)
+}
+
+function analyticsUnavailableReason(data: OpenAnalyticsResult): string | null {
+  const blocked = data.dataStates?.find(state =>
+    state.view === 'unconnected'
+    || state.view === 'sync_failed'
+    || state.view === 'paused'
+    || state.view === 'pending',
+  )
+  if (blocked)
+    return blocked.message ? visibleLine(blocked.message) : `${blocked.id} is ${blocked.view}`
+  if (data.coverage && !data.coverage.complete)
+    return `coverage is incomplete (${data.coverage.startDate ?? 'none'}..${data.coverage.endDate ?? 'none'})`
+  return null
+}
 
 type Settled<T> = { _tag: 'Read', data: T } | { _tag: 'Unknown', reason: string }
 
@@ -49,7 +95,7 @@ async function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
 }
 
 function part<T>(settled: Settled<T>, label: string, render: (data: T) => string | null): string | null {
-  return settled._tag === 'Unknown' ? `${label}: unknown. ${settled.reason}` : render(settled.data)
+  return settled._tag === 'Unknown' ? `${label}: unknown. ${visibleLine(settled.reason)}` : render(settled.data)
 }
 
 function recordStates(ctx: ViewContext, states: readonly OpenDataStateNotice[] | undefined): void {
@@ -225,18 +271,11 @@ export async function renderSites(
       warnings.push(...fleet.warnings)
   }
   else {
-    const settled = await Promise.all(sites.slice(0, 25).map(async (site): Promise<OpenFleetSiteRow> => {
-      const siteWindow = resolveOpenWindow({
-        days: options.days,
-        startDate: options.startDate,
-        endDate: options.endDate,
-        anchorDate: site.newestDateSynced,
-        now: options.now,
-      })
+    const settled = await mapParallel(sites.slice(0, 25), async (site): Promise<OpenFleetSiteRow> => {
       try {
         const res = await adapter.readAnalytics(site, {
           kind: 'timeseries',
-          window: siteWindow,
+          window,
           searchType: options.searchType,
           includeComparison: true,
           signal: options.signal,
@@ -259,7 +298,7 @@ export async function renderSites(
           siteUrl: site.siteUrl,
           host: site.host,
           status: 'ok',
-          totals: res.totals ?? { clicks: 0, impressions: 0, ctr: 0, position: null },
+          totals: res.totals ?? ZERO_METRICS,
           ...(res.prevTotals ? { prevTotals: res.prevTotals } : {}),
           coverage: res.coverage,
           oldestDateSynced: site.oldestDateSynced,
@@ -278,7 +317,7 @@ export async function renderSites(
           reason: error instanceof Error ? error.message : String(error),
         }
       }
-    }))
+    })
     settled.sort((a, b) => {
       const aDelta = a.status === 'ok' && a.totals && a.prevTotals ? a.totals.clicks - a.prevTotals.clicks : Number.POSITIVE_INFINITY
       const bDelta = b.status === 'ok' && b.totals && b.prevTotals ? b.totals.clicks - b.prevTotals.clicks : Number.POSITIVE_INFINITY
@@ -287,8 +326,46 @@ export async function renderSites(
     fleetRows.push(...settled)
   }
 
+  const siteById = new Map(sites.map(site => [site.siteId, site]))
+  const collectedStates: OpenDataStateNotice[] = []
   const shown = fleetRows.slice(0, 25)
   const tableRows = shown.map((row) => {
+    const siteEntry = siteById.get(row.siteId)
+    const rowStates: OpenDataStateNotice[] = [...(row.dataStates ?? [])]
+    const coveredIds = new Set(rowStates.map(entry => entry.id))
+    for (const notice of noticesFromSiteDataStates(siteEntry?.dataStates, ['searchConsole'], options.now)) {
+      if (!coveredIds.has(notice.id))
+        rowStates.push(notice)
+    }
+
+    const stateTags: string[] = []
+    const addTag = (tag: string): void => {
+      const clean = visibleLine(tag)
+      if (clean && !stateTags.includes(clean))
+        stateTags.push(clean)
+    }
+
+    if (siteEntry?.hold) {
+      addTag(`hold:${siteEntry.hold}`)
+      collectedStates.push({
+        id: `${row.host}:hold`,
+        view: visibleLine(siteEntry.hold),
+        message: siteEntry.holdMessage ? visibleLine(siteEntry.holdMessage) : `Site is on ${visibleLine(siteEntry.hold)} hold.`,
+      })
+    }
+
+    for (const state of rowStates) {
+      const notices = state.notices?.filter(Boolean) ?? []
+      if (state.view !== 'ready')
+        addTag(state.view)
+      for (const notice of notices)
+        addTag(notice)
+      if (state.view !== 'ready' || notices.length > 0 || Boolean(state.message))
+        collectedStates.push({ ...state, id: `${row.host}:${state.id}` })
+    }
+    if (row.coverage?.complete === false)
+      addTag('partial')
+
     const clicksCell = row.status === 'ok' && row.totals
       ? row.prevTotals
         ? `${change(row.prevTotals.clicks, row.totals.clicks)} (${percent(row.prevTotals.clicks, row.totals.clicks)})`
@@ -303,8 +380,8 @@ export async function renderSites(
         ? `${row.coverage.startDate}..${row.coverage.endDate}`
         : 'none'
     const stateCell = row.status === 'ok'
-      ? (row.coverage?.complete === false ? 'partial' : 'ok')
-      : `${row.status}${row.reason ? ` (${quoted(row.reason, 60)})` : ''}`
+      ? (stateTags.length > 0 ? stateTags.join(',') : 'ok')
+      : `${[row.status, ...stateTags.filter(tag => tag !== row.status)].join(',')}${row.reason ? ` (${quoted(row.reason, 60)})` : ''}`
     return [row.host, clicksCell, imprCell, ctrCell, posCell, covCell, stateCell]
   })
 
@@ -313,11 +390,12 @@ export async function renderSites(
     shown.length > 0
       ? table(['site', 'clicks', 'impressions', 'ctr', 'pos', 'coverage', 'state'], tableRows)
       : 'No Sites are available.',
-    ...warnings,
+    ...formatDataStates(collectedStates),
+    ...warnings.map(visibleLine),
     shown.length > 0 && 'unknown means no impressions are stored or the read was unavailable, never zero.',
     'next: <site> | <site>:clicks | <site>:pages | <site>:queries | <site>:indexing | <site>:sitemaps',
   )
-  return { text, window: resolvedWindow, dataStates: [] }
+  return { text, window: resolvedWindow, dataStates: collectedStates }
 }
 
 export async function renderSite(ctx: ViewContext): Promise<{ text: string, window: OpenWindow }> {
@@ -341,13 +419,13 @@ export async function renderSite(ctx: ViewContext): Promise<{ text: string, wind
   const host = ctx.site.host
   const text = lines(
     `${host}  ${ctx.site.siteUrl} (${ctx.adapter.mode})  ${windowLabel(window)}`,
-    ctx.site.hold ? `hold: ${ctx.site.hold}${ctx.site.holdMessage ? ` (${ctx.site.holdMessage})` : ''}` : null,
+    ctx.site.hold ? `hold: ${visibleLine(ctx.site.hold)}${ctx.site.holdMessage ? ` (${visibleLine(ctx.site.holdMessage)})` : ''}` : null,
     ...formatDataStates(ctx.dataStates),
     coverageLine(cov) ?? (ctx.site.oldestDateSynced && ctx.site.newestDateSynced ? `coverage: ${ctx.site.oldestDateSynced} to ${ctx.site.newestDateSynced}` : 'coverage: unknown'),
     part(trend, 'search', (data) => {
-      if (!data.totals || !hasAnyImpressions(data.totals, data.prevTotals))
+      if (!hasAnyImpressions(data.totals, data.prevTotals))
         return `search: ${emptySearchNotice(ctx, data.coverage)}`
-      return `search (${searchType}): ${metricsSummaryLine(data.totals, data.prevTotals)}`
+      return `search (${searchType}): ${metricsSummaryLine(data.totals ?? ZERO_METRICS, data.prevTotals)}`
     }),
     part(indexing, 'indexing', (data) => {
       if (data.totalUrls === 0)
@@ -379,9 +457,17 @@ async function renderClicks(ctx: ViewContext): Promise<{ text: string, window: O
     settle(ctx.adapter.readAnalytics(ctx.site, { kind: 'countries', window, searchType, limit: 5, includeComparison: true, signal: ctx.signal })),
   ])
   recordStates(ctx, trend.dataStates)
+  if (pages._tag === 'Read')
+    recordStates(ctx, pages.data.dataStates)
+  if (queries._tag === 'Read')
+    recordStates(ctx, queries.data.dataStates)
+  if (devices._tag === 'Read')
+    recordStates(ctx, devices.data.dataStates)
+  if (countries._tag === 'Read')
+    recordStates(ctx, countries.data.dataStates)
   const host = ctx.site.host
 
-  if (!trend.totals || !hasAnyImpressions(trend.totals, trend.prevTotals)) {
+  if (!hasAnyImpressions(trend.totals, trend.prevTotals)) {
     return {
       window,
       text: lines(
@@ -389,7 +475,7 @@ async function renderClicks(ctx: ViewContext): Promise<{ text: string, window: O
         ...formatDataStates(ctx.dataStates),
         coverageLine(trend.coverage),
         emptySearchNotice(ctx, trend.coverage),
-        ...(trend.warnings ?? []),
+        ...(trend.warnings ?? []).map(visibleLine),
       ),
     }
   }
@@ -398,12 +484,14 @@ async function renderClicks(ctx: ViewContext): Promise<{ text: string, window: O
     `${host}:clicks  ${windowLabel(window)} (${searchType})`,
     ...formatDataStates(ctx.dataStates),
     coverageLine(trend.coverage),
-    metricsSummaryLine(trend.totals, trend.prevTotals),
-    ...(trend.warnings ?? []),
+    metricsSummaryLine(trend.totals ?? ZERO_METRICS, trend.prevTotals),
+    ...(trend.warnings ?? []).map(visibleLine),
     part(pages, 'pages', (data) => {
       const rows = sortDimensionRows(data.rows ?? [], 'clicks').slice(0, limit)
-      if (!rows.length)
-        return 'pages: none in window'
+      if (!rows.length) {
+        const reason = analyticsUnavailableReason(data)
+        return reason ? `pages: unknown (${reason})` : 'pages: none in window'
+      }
       return lines(
         '\ntop pages:',
         table(['page', 'clicks', 'impressions', 'ctr', 'pos'], rows.map(row => [pathOf(row.key), ...dimensionCells(row, Boolean(trend.prevTotals))])),
@@ -411,8 +499,10 @@ async function renderClicks(ctx: ViewContext): Promise<{ text: string, window: O
     }),
     part(queries, 'queries', (data) => {
       const rows = sortDimensionRows(data.rows ?? [], 'clicks').slice(0, limit)
-      if (!rows.length)
-        return 'queries: none reported in window'
+      if (!rows.length) {
+        const reason = analyticsUnavailableReason(data)
+        return reason ? `queries: unknown (${reason})` : 'queries: none reported in window'
+      }
       return lines(
         '\ntop queries:',
         table(['query', 'clicks', 'impressions', 'ctr', 'pos'], rows.map(row => [quoted(row.key), ...dimensionCells(row, Boolean(trend.prevTotals))])),
@@ -442,25 +532,27 @@ async function renderDaily(ctx: ViewContext): Promise<{ text: string, window: Op
     kind: 'timeseries',
     window,
     searchType,
-    page: pageFilter ? rawPathOf(pageFilter) : undefined,
+    page: pageFilter ? normalizePageFilter(pageFilter) : undefined,
     query: queryFilter,
     includeComparison: true,
     signal: ctx.signal,
   })
   recordStates(ctx, data.dataStates)
-  const about = [pageFilter && pathOf(pageFilter), queryFilter && quoted(queryFilter)].filter(Boolean).join(' + ') || 'whole Site'
+  const about = [pageFilter && displayPageFilter(pageFilter), queryFilter && quoted(queryFilter)].filter(Boolean).join(' + ') || 'whole Site'
   const daily = data.daily ?? []
   const text = lines(
     `${ctx.site.host}:daily  ${about}, ${windowLabel(window)} (${searchType})`,
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
-    !data.totals || !hasAnyImpressions(data.totals, data.prevTotals)
+    !hasAnyImpressions(data.totals, data.prevTotals)
       ? emptySearchNotice(ctx, data.coverage)
       : lines(
-          `total: ${metricsSummaryLine(data.totals, data.prevTotals)}`,
-          table(['date', 'clicks', 'impressions', 'ctr', 'pos'], daily.map(row => [row.date, count(row.clicks), count(row.impressions), ctrText(row.ctr), count(row.position)])),
+          `total: ${metricsSummaryLine(data.totals ?? ZERO_METRICS, data.prevTotals)}`,
+          daily.length > 0
+            ? table(['date', 'clicks', 'impressions', 'ctr', 'pos'], daily.map(row => [row.date, count(row.clicks), count(row.impressions), ctrText(row.ctr), count(row.position)]))
+            : 'No daily rows in the current window.',
         ),
-    ...(data.warnings ?? []),
+    ...(data.warnings ?? []).map(visibleLine),
     'filters: days, startDate, endDate, searchType, page, query',
   )
   return { text, window }
@@ -477,7 +569,7 @@ async function renderPages(ctx: ViewContext): Promise<{ text: string, window: Op
     kind: 'pages',
     window,
     searchType,
-    page: ctx.filters.page,
+    page: ctx.filters.page ? normalizePageFilter(ctx.filters.page) : undefined,
     limit: Math.max(limit, 50),
     sort,
     includeComparison: true,
@@ -497,7 +589,7 @@ async function renderPages(ctx: ViewContext): Promise<{ text: string, window: Op
       ? table(['page', 'clicks', 'impressions', 'ctr', 'pos'], sorted.map(row => [pathOf(row.key), ...dimensionCells(row, hasComp)]))
       : emptySearchNotice(ctx, data.coverage),
     data.rowsTruncated && sort === 'clicks-change' && 'clicks-change ranks rows within the top fetched rows by clicks; unknown means a row fell outside the comparison slice.',
-    ...(data.warnings ?? []),
+    ...(data.warnings ?? []).map(visibleLine),
     'filters: days, startDate, endDate, searchType, limit, sort=clicks|impressions|clicks-change|position, page',
   )
   return { text, window }
@@ -510,7 +602,7 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
   const limit = parsePositiveInt(ctx.filters.limit, 'limit', 1, MAX_ROWS) ?? DEFAULT_ROWS
   const sort = parseSortFilter(ctx.filters.sort, 'clicks')
   const pageFilter = ctx.filters.page ?? ctx.filters.pageUrl
-  const normalizedPage = pageFilter ? rawPathOf(pageFilter) : undefined
+  const normalizedPage = pageFilter ? normalizePageFilter(pageFilter) : undefined
 
   const data = await ctx.adapter.readAnalytics(ctx.site, {
     kind: normalizedPage ? 'page-queries' : 'queries',
@@ -529,18 +621,21 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
   const countSummary = data.rowsTruncated
     ? `showing ${sorted.length} (source capped; more rows exist)`
     : `${sorted.length} of ${data.totalRows ?? sorted.length}`
+  const unavailableReason = sorted.length === 0 ? analyticsUnavailableReason(data) : null
   const text = lines(
-    `${ctx.site.host}:queries${pageFilter ? ` for ${pathOf(pageFilter)}` : ''}  ${windowLabel(window)} (${searchType}). ${countSummary}.`,
+    `${ctx.site.host}:queries${pageFilter ? ` for ${displayPageFilter(pageFilter)}` : ''}  ${windowLabel(window)} (${searchType}). ${countSummary}.`,
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
     sorted.length > 0
       ? table(['query', 'clicks', 'impressions', 'ctr', 'pos'], sorted.map(row => [quoted(row.key), ...dimensionCells(row, hasComp)]))
       : normalizedPage
-        ? 'No search queries reported for this page in this window. Google omits rare queries, so the page can still hold clicks.'
+        ? (unavailableReason
+            ? `queries: unknown (${unavailableReason})`
+            : 'No search queries reported for this page in this window. Google omits rare queries, so the page can still hold clicks.')
         : emptySearchNotice(ctx, data.coverage),
     data.rowsTruncated && sort === 'clicks-change' && 'clicks-change ranks rows within the top fetched rows by clicks; unknown means a row fell outside the comparison slice.',
     sorted.length > 0 && 'Google omits rare queries, so listed query clicks can be lower than Site or page totals.',
-    ...(data.warnings ?? []),
+    ...(data.warnings ?? []).map(visibleLine),
     'filters: days, startDate, endDate, searchType, limit, sort=clicks|impressions|clicks-change|position, page, query',
   )
   return { text, window }
@@ -566,12 +661,12 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
 
   // Exact-URL lookup mode: `--at example.com:indexing /a /b`
   if (ctx.items.length > 0) {
-    const lookups = await Promise.all(ctx.items.map(async (item) => {
-      const url = /^https?:\/\//i.test(item) ? item : `https://${host}${item.startsWith('/') ? item : `/${item}`}`
+    const lookups = await mapParallel(ctx.items, async (item) => {
+      const url = HTTP_SCHEME_RE.test(item) ? item : `https://${host}${item.startsWith('/') ? item : `/${item}`}`
       const inspection = await ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal })
       recordStates(ctx, inspection.dataStates)
       return { item, inspection }
-    }))
+    })
     const rows = lookups.map(({ item, inspection }) => [
       pathOf(item),
       inspection.found ? (inspection.verdict ?? 'unknown') : 'not_inspected',
@@ -826,6 +921,8 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
 
   if (trend._tag === 'Read')
     recordStates(ctx, trend.data.dataStates)
+  if (queries._tag === 'Read')
+    recordStates(ctx, queries.data.dataStates)
   if (inspection._tag === 'Read')
     recordStates(ctx, inspection.data.dataStates)
 
@@ -834,13 +931,13 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
     `${host}${path}  ${windowLabel(window)} (${searchType})`,
     ...formatDataStates(ctx.dataStates),
     part(trend, 'search', (data) => {
-      if (!data.totals || !hasAnyImpressions(data.totals, data.prevTotals))
+      if (!hasAnyImpressions(data.totals, data.prevTotals))
         return `search: ${emptySearchNotice(ctx, data.coverage)}`
-      return `search: ${metricsSummaryLine(data.totals, data.prevTotals)}`
+      return `search: ${metricsSummaryLine(data.totals ?? ZERO_METRICS, data.prevTotals)}`
     }),
     part(inspection, 'indexing', (data) => {
       if (!data.found)
-        return `indexing: no stored URL Inspection verdict (unknown)${data.note ? `. ${data.note}` : ''}`
+        return `indexing: no stored URL Inspection verdict (unknown)${data.note ? `. ${visibleLine(data.note)}` : ''}`
       const canonicalNote = data.googleCanonical && data.userCanonical && data.googleCanonical !== data.userCanonical
         ? `  googleCanonical ${quoted(data.googleCanonical, 120)} (user ${quoted(data.userCanonical, 120)})`
         : data.googleCanonical && pathOf(data.googleCanonical) !== path
@@ -851,8 +948,12 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
     }),
     part(queries, 'queries', (data) => {
       const rows = sortDimensionRows(data.rows ?? [], 'clicks').slice(0, 10)
-      if (!rows.length)
-        return 'queries: none reported for this page in this window (Google omits rare queries)'
+      if (!rows.length) {
+        const reason = analyticsUnavailableReason(data)
+        return reason
+          ? `queries: unknown (${reason})`
+          : 'queries: none reported for this page in this window (Google omits rare queries)'
+      }
       const hasComp = Boolean(data.prevTotals)
       return lines(
         '\ntop queries:',
@@ -860,6 +961,7 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
         'Google omits rare queries, so page clicks can exceed listed query clicks.',
       )
     }),
+    ...(trend._tag === 'Read' ? (trend.data.warnings ?? []).map(visibleLine) : []),
     `next: ${host}:daily,page=${path} | ${host}:queries,page=${path} | ${host}:indexing`,
   )
   return { text, window }

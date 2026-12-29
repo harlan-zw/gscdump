@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runCli } from '../src/cli'
 import { recordInspections } from '../src/local-entities'
 import { createLocalStore } from '../src/local-store'
+import { createLocalOpenAdapter } from '../src/open-local'
 import { recordStoreSite } from '../src/store-sites'
 
 describe('gscdump open CLI command', () => {
@@ -220,5 +221,115 @@ describe('gscdump open CLI command', () => {
       environment: { GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
     })
     expect(notFoundCode).toBe(1)
+  })
+
+  it('rejects www. vs apex mismatches, skips partial current window comparisons, uses uniform sites window, and surfaces unsynced local tables', async () => {
+    const store = createLocalStore({ dataDir })
+    const wwwSite = 'https://www.example.com/'
+    await recordStoreSite(dataDir, wwwSite)
+    const wwwSiteId = store.siteIdFor(wwwSite)
+    const wwwTenant = { userId: store.userId, siteId: wwwSiteId }
+    await store.engine.writeDay({ ...wwwTenant, table: 'dates', date: '2026-04-07', searchType: 'web' }, [
+      {
+        date: '2026-04-07',
+        clicks: 100,
+        impressions: 1000,
+        sum_position: 3000,
+        anonymized_impressions_pct: 0,
+        clicks_desktop: 100,
+        clicks_mobile: 0,
+        clicks_tablet: 0,
+        impressions_desktop: 1000,
+        impressions_mobile: 0,
+        impressions_tablet: 0,
+        sum_position_desktop: 3000,
+        sum_position_mobile: 0,
+        sum_position_tablet: 0,
+      },
+    ])
+    await store.engine.writeDay({ ...wwwTenant, table: 'dates', date: '2026-04-08', searchType: 'web' }, [
+      {
+        date: '2026-04-08',
+        clicks: 100,
+        impressions: 1000,
+        sum_position: 3000,
+        anonymized_impressions_pct: 0,
+        clicks_desktop: 100,
+        clicks_mobile: 0,
+        clicks_tablet: 0,
+        impressions_desktop: 1000,
+        impressions_mobile: 0,
+        impressions_tablet: 0,
+        sum_position_desktop: 3000,
+        sum_position_mobile: 0,
+        sum_position_tablet: 0,
+      },
+    ])
+    await store.engine.writeDay({ ...wwwTenant, table: 'dates', date: '2026-04-09', searchType: 'web' }, [
+      {
+        date: '2026-04-09',
+        clicks: 50,
+        impressions: 500,
+        sum_position: 1500,
+        anonymized_impressions_pct: 0,
+        clicks_desktop: 50,
+        clicks_mobile: 0,
+        clicks_tablet: 0,
+        impressions_desktop: 500,
+        impressions_mobile: 0,
+        impressions_tablet: 0,
+        sum_position_desktop: 1500,
+        sum_position_mobile: 0,
+        sum_position_tablet: 0,
+      },
+    ])
+
+    // Direct Local adapter readPageInspection on sc-domain:example.com must reject www.example.com when only example.com is stored
+    const localAdapter = createLocalOpenAdapter({ store })
+    const allSites = await localAdapter.listSites()
+    const domainSite = allSites.find(s => s.siteUrl === 'sc-domain:example.com')!
+    const wwwLookupOnDomain = await localAdapter.readPageInspection(domainSite, 'https://www.example.com/docs')
+    expect(wwwLookupOnDomain.found).toBe(false)
+    const apexLookupOnDomain = await localAdapter.readPageInspection(domainSite, 'https://example.com/docs')
+    expect(apexLookupOnDomain.found).toBe(true)
+
+    const stdout: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((...args) => stdout.push(args.map(String).join(' ')))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    // 1. Partial current window on www.example.com (2026-04-09..2026-04-10, synced only through 04-09, while prior 04-07..04-08 IS synced):
+    // must NOT compare 1 day against 2 days and fabricate a -75% drop!
+    const partialCode = await runCli({
+      rawArgs: [
+        '--mode',
+        'local',
+        '--config-dir',
+        configDir,
+        'open',
+        'www.example.com',
+        'https://www.example.com/docs',
+        'example.com:clicks',
+        'sites',
+        '--start',
+        '2026-04-09',
+        '--end',
+        '2026-04-10',
+      ],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    expect(partialCode).toBe(0)
+    const out = stdout.join('\n')
+    expect(out).toContain('www.example.com  https://www.example.com/ (local)')
+    expect(out).toContain('search (web): clicks 50, impressions 500')
+    expect(out).not.toContain('200→50')
+    // https://www.example.com/docs must NOT match https://example.com/docs
+    expect(out).toContain('www.example.com/docs')
+    expect(out).toContain('indexing: no stored URL Inspection verdict (unknown)')
+    // Unsynced queries table on example.com:clicks and page_queries on www.example.com/docs must print explicit unknown notice
+    expect(out).toContain('queries: unknown (Local Store has no synced queries table for example.com.')
+    expect(out).toContain('queries: unknown (Local Store has no synced page_queries table for www.example.com.')
+    // sites over uniform 2026-04-09..2026-04-10 shows partial/stale state for www.example.com
+    expect(out).toContain('sites  2 of 2 (local), 2026-04-09 to 2026-04-10')
+    expect(out).toContain('state(www.example.com:searchConsole):')
   })
 })

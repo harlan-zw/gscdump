@@ -3,9 +3,9 @@ import type { GscdumpV1Client } from '../v1/http'
 import type { OpenAdapter, OpenedTarget, OpenRequest, OpenSiteEntry } from './types'
 import { OPEN_ITEMS_MAX, OPEN_MAX_DAYS, OPEN_TARGETS_MAX, parseOpenTarget } from '@gscdump/contracts'
 import { createHostedOpenAdapter } from './hosted'
-import { formatDataStates, lines } from './text'
+import { formatDataStates, lines, visibleLine } from './text'
 import { matchOpenSite, OpenFailure } from './types'
-import { renderList, renderPage, renderSite, renderSites } from './views'
+import { mapParallel, renderList, renderPage, renderSite, renderSites } from './views'
 
 export { createHostedOpenAdapter } from './hosted'
 export type { HostedOpenAdapterOptions } from './hosted'
@@ -53,7 +53,6 @@ export type {
 export { OPEN_ITEMS_MAX, OPEN_LISTS, OPEN_MAX_DAYS, OPEN_TARGETS_MAX, parseOpenTarget, siteHost } from '@gscdump/contracts'
 export type { OpenList, OpenTarget, OpenTargetParseResult } from '@gscdump/contracts'
 
-const PARALLEL = 6
 const DEFAULT_TEXT_BYTE_BUDGET = 90_000
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -61,22 +60,6 @@ const encoder = new TextEncoder()
 
 function isOpenAdapter(source: OpenAdapter | GscdumpV1Client): source is OpenAdapter {
   return 'readAnalytics' in source && typeof source.readAnalytics === 'function'
-}
-
-async function mapParallel<TItem, TResult>(
-  items: readonly TItem[],
-  run: (item: TItem) => Promise<TResult>,
-): Promise<TResult[]> {
-  const results = Array.from<TResult>({ length: items.length })
-  let next = 0
-  const workers = Math.min(PARALLEL, items.length)
-  await Promise.all(Array.from({ length: workers }, async () => {
-    while (next < items.length) {
-      const index = next++
-      results[index] = await run(items[index]!)
-    }
-  }))
-  return results
 }
 
 function wireBytes(text: string): number {
@@ -142,7 +125,7 @@ export async function openTargets(
   const failed = (target: string, message: string, code = 'invalid_target', retryable = false): OpenedTarget => ({
     _tag: 'Failed',
     target,
-    text: `${target}: ${message}`,
+    text: `${visibleLine(target)}: ${visibleLine(message)}`,
     error: { code, message, retryable },
   })
 
@@ -230,7 +213,7 @@ export async function openTargets(
         return {
           _tag: 'Failed',
           target: raw,
-          text: lines(`${raw}: ${error.message}`, ...stateText),
+          text: lines(`${visibleLine(raw)}: ${visibleLine(error.message)}`, ...stateText),
           error: { code: error.code, message: error.message, retryable: error.retryable },
         }
       }

@@ -1,7 +1,7 @@
 import type { Auth, GoogleSearchConsoleClient } from 'gscdump/client'
 import type { Period, ResolvedAnalyticsRange } from 'gscdump/dates'
 import type { Site } from 'gscdump/sites'
-import { agentFeedbackContextSchema, OPEN_MAX_DAYS, OPEN_TARGET_MAX_CHARS, OPEN_TARGETS_MAX, redactAgentFeedbackText } from '@gscdump/contracts'
+import { agentFeedbackContextSchema, OPEN_ITEMS_MAX, OPEN_MAX_DAYS, OPEN_TARGET_MAX_CHARS, OPEN_TARGETS_MAX, redactAgentFeedbackText } from '@gscdump/contracts'
 import { MS_PER_DAY, toIsoDate } from 'gscdump/dates'
 import { SearchTypes } from 'gscdump/query'
 import { z } from 'zod'
@@ -145,7 +145,7 @@ export const runSqlInput = z.object({
 export type RunSqlInput = z.infer<typeof runSqlInput>
 
 export const openInput = z.object({
-  targets: z.array(z.string().trim().min(1).max(OPEN_TARGET_MAX_CHARS)).min(1).max(OPEN_TARGETS_MAX).describe('1 to 20 targets to open: "sites", "example.com", "example.com:clicks|daily|pages|queries|indexing|sitemaps|bing|tables[,k=v]", or a full Page URL "https://example.com/path".'),
+  targets: z.array(z.string().trim().min(1).max(OPEN_TARGET_MAX_CHARS)).min(1).max(OPEN_ITEMS_MAX).describe(`1 to ${OPEN_TARGETS_MAX} targets (or up to ${OPEN_ITEMS_MAX} paths/URLs when "at" is set): "sites", "example.com", "example.com:clicks|daily|pages|queries|indexing|sitemaps|bing|tables[,k=v]", or a full Page URL "https://example.com/path".`),
   at: z.string().trim().min(1).max(OPEN_TARGET_MAX_CHARS).optional().describe('Optional list target such as "example.com:indexing" to look up exact paths/URLs supplied in targets.'),
   days: z.number().int().min(1).max(OPEN_MAX_DAYS).optional().describe(`Default window length in days (1 to ${OPEN_MAX_DAYS}, default 28).`),
   startDate: z.iso.date().optional().describe('Default inclusive start date (YYYY-MM-DD), paired with endDate.'),

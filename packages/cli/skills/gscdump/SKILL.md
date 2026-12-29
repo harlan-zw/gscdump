@@ -355,7 +355,7 @@ gscdump open --at example.com:indexing /pricing /docs
 - Targets: `sites`, `<host>`, `<host>:<list>[,key=value]`, or a full Page URL (`https://<host>/<path>`).
 - Lists: `clicks`, `daily`, `pages`, `queries`, `indexing`, `sitemaps`, `bing`, `tables`.
 - Pass `--days N`, `--start`/`--end`, `--type <searchType>`, `--mode local|hosted`, or `--json` for structured output.
-- Output preserves date coverage, Site data states (`empty`, `partial`, `stale`, `paused`, `sync_failed`, `unconnected`), and Count freshness. `unknown` never means zero.
+- Output preserves date coverage, Site data states (`no_data`, `partial`, `stale`, `paused`, `sync_failed`, `unconnected`), and Count freshness. `unknown` never means zero.
 
 ## Sync before local analysis
 
