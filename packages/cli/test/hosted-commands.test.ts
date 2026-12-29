@@ -6,7 +6,7 @@ import process from 'node:process'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { isCallable, needsYes, OPERATIONS, spendOf } from '../src/api-operations'
+import { effectOf, isCallable, needsYes, OPERATIONS } from '../src/api-operations'
 import { runCli } from '../src/cli'
 import { CLI_SUBCOMMANDS } from '../src/command-registry'
 import { createCliRuntime } from '../src/runtime'
@@ -40,6 +40,9 @@ const NEEDS: Readonly<Record<string, readonly string[]>> = {
   'store reset': ['--yes'],
   'store rm-site': ['example.com', '--yes'],
 }
+
+/** Names that the rule below does not give: a group that Hosted mode runs in part, and one command of a group. */
+const RELEASED = ['analyze', 'bing sitemaps submit']
 
 interface Leaf { name: string, args: ArgsDef }
 
@@ -144,13 +147,13 @@ Use a named command when there is one. Use this table when there is none.
 
 ## Need \`--yes\`
 
-| Operation | What it does | Can use up |
+| Operation | What it does | Effect |
 | --- | --- | --- |
-${callable.filter(needsYes).map(operation => `| \`${operation.id}\` | ${operation.docs.summary} | ${spendOf(operation) ?? '-'} |`).join('\n')}
+${callable.filter(needsYes).map(operation => `| \`${operation.id}\` | ${operation.docs.summary} | ${effectOf(operation)} |`).join('\n')}
 
 ## Reads
 
-They change nothing and use nothing up.
+They change nothing.
 
 | Operation | What it does |
 | --- | --- |
@@ -170,7 +173,8 @@ describe('what Hosted mode can run', () => {
       reach.set(command.name, await reachOf(command))
     // Give a new command what it needs in NEEDS, so that it shows where it goes.
     expect([...reach].filter(([, where]) => where === 'unknown').map(([name]) => name)).toEqual([])
-    const names = grouped(reach)
+    // Scripts read these two names of earlier releases from `auth status --json`.
+    const names = [...grouped(reach), ...RELEASED]
     await expect(listText(names)).toMatchFileSnapshot('../src/hosted-commands.generated.ts')
 
     const skill = await fs.readFile(fileURLToPath(new URL('../skills/gscdump/SKILL.md', import.meta.url)), 'utf8')

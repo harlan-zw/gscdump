@@ -25,8 +25,15 @@ const LOCAL_ALTERNATIVE = 'use `gscdump query`, `gscdump analyze`, or `gscdump r
 /** `--all` stops here. The error names the option that reads on. */
 const PAGE_CAP = 50
 
-/** The request left, and no answer that the contract knows came back. */
-const UNKNOWN_OUTCOME: ReadonlySet<string> = new Set(['network_error', 'protocol_error', 'response_validation'])
+/** The SDK stopped these calls before it sent them. */
+const NOT_SENT: ReadonlySet<string> = new Set(['credential_resolution', 'request_validation'])
+/** The API did not refuse these calls in a way that the contract knows, so nobody can say how they ended. */
+const NO_VERDICT: ReadonlySet<string> = new Set(['aborted', 'network_error', 'protocol_error', 'response_validation'])
+
+/** Whether an error says for sure that nothing happened: the call never left, or the API refused it. */
+function nothingHappened({ code, status }: GscdumpV1Error): boolean {
+  return NOT_SENT.has(code) || (!NO_VERDICT.has(code) && status !== undefined && status >= 400 && status < 500)
+}
 
 const PARTNER_ONLY = 'needs a partner key, and the CLI signs in as a user. Partners can call it with @gscdump/sdk'
 
@@ -120,7 +127,7 @@ function describeOperation(operation: Operation, json: boolean): void {
     '',
     ...(isCallable(operation) ? [] : [`This operation ${PARTNER_ONLY}.`]),
     `Scopes: ${operation.auth.scopes.join(', ')}`,
-    `Uses up: ${spendOf(operation) ?? 'nothing'}`,
+    `Effect: ${effectOf(operation)}`,
     `Needs --yes: ${needsYes(operation) ? 'yes' : 'no'}`,
     `Needs --site: ${needsSite(operation) ? 'yes' : 'no'}`,
     '',
@@ -283,6 +290,9 @@ async function callOperation(operation: Operation, args: Record<string, unknown>
   if (isFile(operation))
     throw commandLineError(`\`${operation.id}\` answers with a file, not JSON. Run \`gscdump dump --site <site>\` to download it.`)
   const request = await readRequest(operation, args)
+  const spend = spendOf(operation)
+  if (args.all === true && spend)
+    throw commandLineError(`--all is not possible: each page can use up ${spend}, and --yes covers one call.`)
   if (needsYes(operation) && args.yes !== true)
     throw commandLineError(consentMessage(operation))
 
@@ -306,9 +316,9 @@ async function callOperation(operation: Operation, args: Record<string, unknown>
       ...(operation.request.body ? { body: request.body } : {}),
     }).catch((error: unknown) => {
       if (isGscdumpV1Error(error)) {
-        // Nobody knows how the change ended, and a second one can do it twice.
-        if (changes(operation) && UNKNOWN_OUTCOME.has(error.code))
-          error.message += '. The change can have happened. Check the result before you send it again'
+        // A second change can do it twice.
+        if (changes(operation) && !nothingHappened(error))
+          Object.assign(error, { callHint: 'The change can have happened. Check the result before you send it again.' })
         printApiError(error, indent)
       }
       throw error
@@ -360,6 +370,7 @@ export function operationCommand(operation: Operation): CommandDef<any> {
     // Reading 100 schemas takes time, so only the selected operation reads its own.
     args: () => argsOf(operation),
     async run({ args }) {
+      // The shell refused words after `--`. These came before it.
       const [extra] = (args._ as string[] | undefined) ?? []
       if (extra !== undefined)
         throw commandLineError(`Unexpected argument: ${extra}. Every input of an operation is an option.`)

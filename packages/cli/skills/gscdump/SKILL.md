@@ -86,12 +86,12 @@ Otherwise, Hosted login prints the approval URL, the window, and `Waiting for br
 Give the URL and the window to the user. The CLI waits up to 30 minutes.
 A late approval stops the CLI with `Authorization expired`. Run `gscdump auth login --mode hosted` again.
 
-Hosted mode can run these commands: `sites`, `sites list`, `sites available`, `sites connect`, `sites coverage`, `fleet`, `annotations`, `query`, `sql`, `report`, `dump`, `api`,
+Hosted mode can run these commands: `sites`, `sites list`, `sites available`, `sites connect`, `sites coverage`, `fleet`, `annotations`, `query`, `sql`, `report`, `dump`, `api`, `analyze`,
 `analyze device-gap`, `analyze position-distribution`, `analyze ctr-curve`, `analyze dark-traffic`, `analyze content-velocity`, `analyze keyword-breadth`,
 `sitemaps current`, `sitemaps history`, `sitemaps membership`, `sitemaps lastmod`, `sitemaps export`, `sitemaps inspect`, `sitemaps visibility`,
 `indexing urls`, `indexing inspect`, `indexing summary`, `indexing watch`, `indexing canonical-mismatches`, `indexing diagnostics`, `indexing transitions`, `indexing indexnow`,
-`bing login`, `bing status`, `bing sites`, `bing dump`, `bing query`, `bing totals`, `bing inspect`, `bing verify`, and `bing sitemaps`.
-A name such as `annotations` stands for each of its subcommands. `indexing inspect` needs `--yes`, and `bing login` needs `--site`.
+`bing login`, `bing status`, `bing sites`, `bing dump`, `bing query`, `bing totals`, `bing inspect`, `bing verify`, `bing sitemaps`, and `bing sitemaps submit`.
+A name such as `annotations` stands for each of its subcommands. `analyze` does not: Hosted mode runs only the Analyzers that are named here. `indexing inspect` needs `--yes`, and `bing login` needs `--site`.
 No command for the task? `gscdump api` calls any operation of the hosted API. See [Hosted API operations](references/hosted-api.md).
 Direct Google commands need Local mode: `sync`, `inspect`, `query --live`, `analyze --live`, `report --live`,
 `sites add|get|delete|verify*`, `sitemaps list|get|submit|delete`, `indexing submit|remove|status|batch`, `entities`, and `mcp`.

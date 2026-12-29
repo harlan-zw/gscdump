@@ -1,5 +1,6 @@
 import type { StopDetails } from './stop'
 import { z } from 'zod'
+import { quotedText } from './render/layout'
 
 /**
  * gscdump.com ends a CLI session 90 days after the browser login. It refuses an
@@ -70,6 +71,21 @@ export function hostedV1UnauthorizedStop(error: unknown): StopDetails | null {
     message: error.message,
     nextCommand: null,
   }
+}
+
+/** The codes that the SDK gives itself. Every other code came with a message from gscdump.com. */
+const SDK_CODES: ReadonlySet<unknown> = new Set(['aborted', 'credential_resolution', 'network_error', 'protocol_error', 'request_validation', 'response_validation'])
+
+/** Whether the message of an error is the text of gscdump.com, and not of the CLI or its SDK. */
+export function isServerText(error: Error): boolean {
+  return isHostedV1Error(error) && !SDK_CODES.has((error as { code?: unknown }).code)
+}
+
+/** Why a hosted call failed, for a sentence of the CLI. The words of gscdump.com stay in quotes. */
+export function failureText(error: unknown): string {
+  if (!(error instanceof Error))
+    return String(error)
+  return isServerText(error) ? `gscdump.com says ${quotedText(error.message)}` : error.message
 }
 
 export function isHostedV1Error(error: unknown): error is Error {

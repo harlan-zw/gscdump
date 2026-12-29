@@ -41,10 +41,13 @@ export function needsYes(operation: Operation): boolean {
   return changes(operation) || spendOf(operation) !== null
 }
 
-/** `read`, or `change`, and what it can use up. */
+/**
+ * What the contract knows about a call. It never says "uses nothing up": a
+ * change without a word in the contract is not a promise that it is free.
+ */
 export function effectOf(operation: Operation): string {
   const spend = spendOf(operation)
-  return `${changes(operation) ? 'change' : 'read'}${spend ? `, can use up ${spend}` : ''}`
+  return `${changes(operation) ? 'changes data' : 'reads data'}${spend ? `, can use up ${spend}` : ''}`
 }
 
 /** Why a call without `--yes` stops, and what the user must agree to. */

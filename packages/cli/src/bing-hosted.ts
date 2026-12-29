@@ -6,6 +6,7 @@ import { createGscdumpV1Client } from '@gscdump/sdk/v1'
 import { getHostedAccount, hostedCredential, siteManagerOf } from './auth-state'
 import { writeBingDump } from './bing-data'
 import { hostedRequestContext } from './hosted-context'
+import { failureText } from './hosted-session'
 import { noSitesStop } from './hosted-site'
 import { useCliRuntime } from './runtime'
 import { stopError } from './stop'
@@ -43,8 +44,7 @@ async function loadHostedBingConnections(
       .catch((error: unknown) => {
         if (!options.tolerateFailures)
           throw error
-        const detail = error instanceof Error ? error.message : 'Bing connection request failed.'
-        logger.warn(`Bing connection for ${site.siteUrl} is unavailable: ${detail}`)
+        logger.warn(`Bing connection for ${site.siteUrl} is unavailable: ${failureText(error)}`)
         return null
       })
     return connection && { siteId: site.siteId, siteUrl: site.siteUrl, connection }

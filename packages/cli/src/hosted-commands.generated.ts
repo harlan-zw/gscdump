@@ -44,4 +44,6 @@ export const HOSTED_COMMANDS = [
   'analyze keyword-breadth',
   'analyze position-distribution',
   'report',
+  'analyze',
+  'bing sitemaps submit',
 ] as const

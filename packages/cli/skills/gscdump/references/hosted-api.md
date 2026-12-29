@@ -12,38 +12,38 @@ Use a named command when there is one. Use this table when there is none.
 
 ## Need `--yes`
 
-| Operation | What it does | Can use up |
+| Operation | What it does | Effect |
 | --- | --- | --- |
-| `partner.users.sites.create` | Register a site | - |
-| `partner.sites.annotations.create` | Create a custom Site annotation | - |
-| `partner.sites.annotations.update` | Update a custom Site annotation | - |
-| `partner.sites.annotations.delete` | Delete a custom Site annotation | - |
-| `partner.sites.indexing.indexnow.connection.configure` | Configure IndexNow connection | - |
-| `partner.sites.indexing.indexnow.connection.verify` | Verify IndexNow key file | - |
-| `partner.sites.indexing.indexnow.connection.switch_host` | Switch IndexNow host | - |
-| `partner.sites.indexing.indexnow.submissions.create` | Submit IndexNow change notifications | - |
-| `partner.sites.indexing.indexnow.automatic_sending.update` | Turn IndexNow automatic sending on or off | - |
-| `partner.sites.indexing.bing.link.create` | Link a Site to Bing | - |
-| `partner.sites.indexing.bing.authorization.create` | Authorize Bing for a Site | - |
-| `partner.sites.indexing.bing.authorization.confirm` | Confirm a partner Bing authorization | - |
-| `partner.sites.indexing.bing.sitemaps.submit` | Submit a Sitemap to Bing | - |
-| `partner.sites.indexing.bing.connection.verify` | Check Bing Site verification | - |
-| `partner.sites.sitemaps.submission.create` | Submit a Sitemap to Google | - |
-| `partner.sites.delete` | Delete a site registration | - |
-| `partner.sites.indexing.inspect.create` | Inspect URLs on demand | - |
-| `partner.sites.indexing.watched.add` | Add Watched URLs | - |
-| `partner.sites.indexing.watched.remove` | Remove Watched URLs | - |
-| `partner.sites.permission.recover` | Re-check and recover site permission | - |
-| `partner.sites.platform_properties.attach` | Attach a platform property | - |
-| `partner.sites.platform_properties.update` | Change platform property Sync | - |
-| `partner.sites.platform_properties.detach` | Detach a platform property | - |
-| `partner.sites.sitemaps.action.create` | Run a sitemap action | - |
-| `partner.users.sites.verify.create` | Add and verify a site | - |
-| `realtime.tickets.create` | Create a realtime ticket | - |
+| `partner.users.sites.create` | Register a site | changes data |
+| `partner.sites.annotations.create` | Create a custom Site annotation | changes data |
+| `partner.sites.annotations.update` | Update a custom Site annotation | changes data |
+| `partner.sites.annotations.delete` | Delete a custom Site annotation | changes data |
+| `partner.sites.indexing.indexnow.connection.configure` | Configure IndexNow connection | changes data |
+| `partner.sites.indexing.indexnow.connection.verify` | Verify IndexNow key file | changes data |
+| `partner.sites.indexing.indexnow.connection.switch_host` | Switch IndexNow host | changes data |
+| `partner.sites.indexing.indexnow.submissions.create` | Submit IndexNow change notifications | changes data |
+| `partner.sites.indexing.indexnow.automatic_sending.update` | Turn IndexNow automatic sending on or off | changes data |
+| `partner.sites.indexing.bing.link.create` | Link a Site to Bing | changes data |
+| `partner.sites.indexing.bing.authorization.create` | Authorize Bing for a Site | changes data |
+| `partner.sites.indexing.bing.authorization.confirm` | Confirm a partner Bing authorization | changes data |
+| `partner.sites.indexing.bing.sitemaps.submit` | Submit a Sitemap to Bing | changes data |
+| `partner.sites.indexing.bing.connection.verify` | Check Bing Site verification | changes data |
+| `partner.sites.sitemaps.submission.create` | Submit a Sitemap to Google | changes data |
+| `partner.sites.delete` | Delete a site registration | changes data |
+| `partner.sites.indexing.inspect.create` | Inspect URLs on demand | changes data |
+| `partner.sites.indexing.watched.add` | Add Watched URLs | changes data |
+| `partner.sites.indexing.watched.remove` | Remove Watched URLs | changes data |
+| `partner.sites.permission.recover` | Re-check and recover site permission | changes data |
+| `partner.sites.platform_properties.attach` | Attach a platform property | changes data |
+| `partner.sites.platform_properties.update` | Change platform property Sync | changes data |
+| `partner.sites.platform_properties.detach` | Detach a platform property | changes data |
+| `partner.sites.sitemaps.action.create` | Run a sitemap action | changes data |
+| `partner.users.sites.verify.create` | Add and verify a site | changes data |
+| `realtime.tickets.create` | Create a realtime ticket | changes data |
 
 ## Reads
 
-They change nothing and use nothing up.
+They change nothing.
 
 | Operation | What it does |
 | --- | --- |
