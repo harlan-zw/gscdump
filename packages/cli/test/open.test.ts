@@ -389,4 +389,32 @@ describe('gscdump open CLI command', () => {
     expect(out).toContain('sites  2 of 2 (local), 2026-04-09 to 2026-04-10')
     expect(out).toContain('state(www.example.com:searchConsole):')
   })
+
+  const openText = async (...words: string[]): Promise<{ code: number, out: string, error: string }> => {
+    const out: string[] = []
+    const error: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((...args) => out.push(args.map(String).join(' ')))
+    vi.spyOn(console, 'error').mockImplementation((...args) => error.push(args.map(String).join(' ')))
+    const code = await runCli({
+      rawArgs: ['--mode', 'local', '--config-dir', configDir, 'open', ...words],
+      environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
+    })
+    return { code, out: out.join('\n'), error: error.join('\n') }
+  }
+
+  it('ranks the largest drop first when it is not in the top 500 Local pages', async () => {
+    const store = createLocalStore({ dataDir })
+    const site = 'sc-domain:big.example'
+    await recordStoreSite(dataDir, site)
+    const tenant = { userId: store.userId, siteId: store.siteIdFor(site), table: 'pages', searchType: 'web' } as const
+    const day = (date: string, fallen: number) => store.engine.writeDay({ ...tenant, date }, [
+      { url: '/fallen', date, clicks: fallen, impressions: 1000, sum_position: 1000 },
+      ...Array.from({ length: 600 }, (_, i) => ({ url: `/p-${i}`, date, clicks: 50, impressions: 500, sum_position: 500 })),
+    ])
+    await day('2026-04-09', 900)
+    await day('2026-04-10', 1)
+    const { out } = await openText('big.example:pages,sort=clicks-change,limit=1', '--start', '2026-04-10', '--end', '2026-04-10')
+    expect(out).toContain('/fallen  900→1')
+    expect(out).toContain('1 of 601')
+  })
 })

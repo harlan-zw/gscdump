@@ -28,6 +28,7 @@ import { isGscdumpV1Error } from '../v1/http'
 import { rawPathOf } from './text'
 import {
   fromAnswerDataState,
+  HOSTED_LIST_NOTE,
   hostOfSiteUrl,
   inclusiveDayCount,
   noticesFromSiteDataStates,
@@ -232,10 +233,17 @@ function mergeLegacyHistory(
   }
 }
 
+/** A failed comparison leaves the current window readable, but the answer must say why it has no change. */
+function comparisonNotRead(error: unknown): { rows: null, dataState: null, warnings: string[], legacyHistory?: undefined } {
+  return { rows: null, dataState: null, warnings: [`The comparison window was not read. ${toOpenFailure(error).message}`] }
+}
+
 function canonicalHref(value: string): string {
   return URL.parse(value)?.href ?? value
 }
 
+/** The most rows that one read returns. */
+const ANALYTICS_ROWS_MAX = 25_000
 const INSPECTION_PAGE_LIMIT = 500
 const INSPECTION_MAX_PAGES = 5
 
@@ -426,12 +434,12 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
                 rowLimit: Math.min(25_000, span + 8),
                 orderBy: { column: 'date', dir: 'asc' },
                 signal,
-              }).catch(() => null)
+              }).catch(comparisonNotRead)
             : Promise.resolve(null),
         ])
         const daily = toDailyRows(current.rows)
         const totals = daily.length > 0 ? aggregateMetrics(current.rows) : null
-        const prevTotals = previous && previous.rows.length > 0 ? aggregateMetrics(previous.rows) : null
+        const prevTotals = previous?.rows?.length ? aggregateMetrics(previous.rows) : null
         const legacyHistory = mergeLegacyHistory(current.legacyHistory, previous?.legacyHistory)
         return {
           window,
@@ -455,7 +463,10 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
               ? 'country'
               : 'query'
       const orderBy = orderByForSort(query.sort)
-      const fetchLimit = Math.min(500, Math.max(query.limit ?? 25, query.sort === 'clicks-change' ? 500 : wantComparison ? 200 : 50))
+      // A page that lost its clicks is not in the top rows of the current window, so clicks-change needs all rows.
+      const fetchLimit = query.sort === 'clicks-change'
+        ? ANALYTICS_ROWS_MAX
+        : Math.min(500, Math.max(query.limit ?? 25, wantComparison ? 200 : 50))
       const [current, previous] = await Promise.all([
         queryRows(site, [dimension], window, searchType, {
           page,
@@ -471,13 +482,13 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
               rowLimit: fetchLimit,
               orderBy,
               signal,
-            }).catch(() => null)
+            }).catch(comparisonNotRead)
           : Promise.resolve(null),
       ])
 
       const currentTruncated = current.rows.length >= fetchLimit
-      const previousTruncated = Boolean(previous && previous.rows.length >= fetchLimit)
-      const rows = mergeDimensionRows(current.rows, previous?.rows, dimension, {
+      const previousTruncated = Boolean(previous?.rows && previous.rows.length >= fetchLimit)
+      const rows = mergeDimensionRows(current.rows, previous?.rows ?? undefined, dimension, {
         currentTruncated,
         previousTruncated,
       })
@@ -486,7 +497,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         window,
         coverage,
         totals: current.rows.length > 0 ? aggregateMetrics(current.rows) : null,
-        prevTotals: previous && previous.rows.length > 0 ? aggregateMetrics(previous.rows) : null,
+        prevTotals: previous?.rows?.length ? aggregateMetrics(previous.rows) : null,
         rows,
         totalRows: rows.length,
         rowsTruncated: currentTruncated || previousTruncated,
@@ -577,6 +588,9 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         const alternatePath = otherSlash(targetPath)
         const sameHost = (candidateUrl: string): boolean => hostOfSiteUrl(candidateUrl) === targetHost
 
+        // Without its last slash, the text finds both spellings of a path.
+        const search = targetPath.replace(/\/$/, '') || '/'
+
         type UrlRow = Awaited<ReturnType<GscdumpV1Client['listSiteIndexingUrls']>>['data']['urls'][number]
         let exactMatch: UrlRow | undefined
         let samePathMatch: UrlRow | undefined
@@ -589,7 +603,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
           const response = await client.listSiteIndexingUrls(
             {
               params: { siteId: site.siteId },
-              query: { search: targetPath, limit: INSPECTION_PAGE_LIMIT, offset, count: 0 },
+              query: { search, limit: INSPECTION_PAGE_LIMIT, offset, count: 0 },
             },
             { signal: opts?.signal },
           )
@@ -625,6 +639,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
             lastCrawlTime: null,
             lastCheckedAt: null,
             dataStates,
+            note: HOSTED_LIST_NOTE,
           }
         }
         return {

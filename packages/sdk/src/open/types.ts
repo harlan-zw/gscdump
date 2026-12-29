@@ -338,6 +338,9 @@ export class OpenFailure extends Error {
 const MS_PER_DAY = 86_400_000
 const DEFAULT_GSC_LAG_DAYS = 3
 
+/** The API lists the URLs of the current Sitemaps, and it has no lookup for one exact URL. */
+export const HOSTED_LIST_NOTE = 'The Hosted list can leave out a URL that is not in the current Sitemaps.'
+
 function isoDay(epochMs: number): string {
   return new Date(epochMs).toISOString().slice(0, 10)
 }
@@ -444,6 +447,10 @@ export function matchOpenSite(
       const [best, next] = prefixMatches
       if (best && (!next || best.prefixLen > next.prefixLen))
         return best.entry
+      // A Page target cannot name a Site ID, so an error could not help here.
+      const domainMatch = matches.filter(entry => domainPropertyHost(entry, mode) === wantedHost)
+      if (!best && domainMatch.length === 1)
+        return domainMatch[0]!
     }
     throw new OpenFailure(
       `Multiple Sites match ${target.site}: ${matches.map(entry => `${entry.siteId} (${entry.siteUrl})`).join(', ')}. Use a Site ID (for example ${matches[0]!.siteId}).`,

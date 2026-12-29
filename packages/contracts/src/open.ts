@@ -30,7 +30,7 @@ export type OpenTargetParseResult
     | { _tag: 'Err', error: string }
 
 const HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
-const SITE_ID_RE = /^(?:s_[\w-]+|[dh]_[\w.-]+)$/
+const SITE_ID_RE = /^(?:s_[\w-]+|(?:[dh]|sc-creator-profile)_[\w.-]+)$/
 const HTTP_SCHEME_RE = /^https?:\/\//i
 const ANY_SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//i
 const MS_PER_DAY = 86_400_000
