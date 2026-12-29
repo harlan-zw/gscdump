@@ -15,6 +15,7 @@ import {
   initCommandMeta,
   inspectCommandMeta,
   mcpCommandMeta,
+  openCommandMeta,
   papercutCommandMeta,
   profileCommandMeta,
   queryCommandMeta,
@@ -206,6 +207,10 @@ export const CLI_SUBCOMMANDS = {
   fleet: shallowCommand(
     fleetCommandMeta,
     () => import('./commands/fleet').then(module => module.fleetCommand),
+  ),
+  open: shallowCommand(
+    openCommandMeta,
+    () => import('./commands/open').then(module => module.openCommand),
   ),
   sitemaps: shallowCommand(
     sitemapsCommandMeta,

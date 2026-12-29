@@ -31,6 +31,7 @@ const NEEDS: Readonly<Record<string, readonly string[]>> = {
   'indexing watch add': ['https://example.com/'],
   'indexing watch remove': ['https://example.com/'],
   'inspect': ['https://example.com/'],
+  'open': ['sites'],
   // They read a website, and refuse this address before they connect.
   'sitemaps discover': ['127.0.0.1'],
   'sitemaps urls': ['http://127.0.0.1/sitemap.xml'],

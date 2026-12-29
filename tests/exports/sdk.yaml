@@ -103,6 +103,35 @@
   resolveLifecycleBackfill: function
   resolveSiteDataStates: function
   viewOf: function
+./open:
+  changeText: function
+  count: function
+  createHostedOpenAdapter: function
+  ctrText: function
+  day: function
+  fittedOpenText: function
+  formatDataStates: function
+  fromAnswerDataState: function
+  hostOfSiteUrl: function
+  inclusiveDayCount: function
+  lines: function
+  matchOpenSite: function
+  noticesFromSiteDataStates: function
+  open: function
+  OPEN_ITEMS_MAX: number
+  OPEN_LISTS: object
+  OPEN_MAX_DAYS: number
+  OPEN_TARGETS_MAX: number
+  OpenFailure: function
+  openTargets: function
+  parseOpenTarget: function
+  pathOf: function
+  percent: function
+  quoted: function
+  rawPathOf: function
+  resolveOpenWindow: function
+  siteHost: function
+  table: function
 ./partner:
   createPartnerClient: function
 ./partner-errors:

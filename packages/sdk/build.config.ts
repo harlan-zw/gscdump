@@ -22,6 +22,7 @@ export default defineBuildConfig({
         './src/indexing.ts',
         './src/indexing-issues.ts',
         './src/lifecycle.ts',
+        './src/open/index.ts',
         './src/period.ts',
         './src/search-console-stage.ts',
         './src/site-baseline.ts',

@@ -22,6 +22,7 @@ export const HOSTED_COMMANDS = [
   'sites connect',
   'sites coverage',
   'fleet',
+  'open',
   'sitemaps current',
   'sitemaps inspect',
   'sitemaps history',
