@@ -55,11 +55,14 @@ export interface OpenDailyRow extends OpenSearchMetrics {
 
 export interface OpenDimensionRow extends OpenSearchMetrics {
   key: string
-  prevClicks?: number
-  prevImpressions?: number
-  prevCtr?: number
+  /** Absent when no comparison window exists; `null` when comparison was truncated so the prior value is unknown. */
+  prevClicks?: number | null
+  prevImpressions?: number | null
+  prevCtr?: number | null
   prevPosition?: number | null
 }
+
+export type OpenSortKey = 'clicks' | 'impressions' | 'clicks-change' | 'position'
 
 export interface OpenAnalyticsResult {
   window: OpenWindow
@@ -73,6 +76,8 @@ export interface OpenAnalyticsResult {
   daily?: readonly OpenDailyRow[]
   rows?: readonly OpenDimensionRow[]
   totalRows?: number
+  /** True when the underlying source query reached its row cap, so lower-ranked keys were omitted. */
+  rowsTruncated?: boolean
   dataStates?: readonly OpenDataStateNotice[]
   warnings?: readonly string[]
   source?: 'hosted' | 'local' | 'live'
@@ -234,6 +239,7 @@ export interface OpenAnalyticsQuery {
   page?: string
   query?: string
   limit?: number
+  sort?: OpenSortKey
   includeComparison?: boolean
   signal?: AbortSignal
 }

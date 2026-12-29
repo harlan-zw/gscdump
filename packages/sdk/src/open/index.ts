@@ -9,7 +9,7 @@ import { renderList, renderPage, renderSite, renderSites } from './views'
 
 export { createHostedOpenAdapter } from './hosted'
 export type { HostedOpenAdapterOptions } from './hosted'
-export { change as changeText, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, table } from './text'
+export { change as changeText, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, rawPathOf, table } from './text'
 export {
   fromAnswerDataState,
   hostOfSiteUrl,
@@ -44,6 +44,7 @@ export type {
   OpenSiteEntry,
   OpenSitemapRow,
   OpenSitemapsData,
+  OpenSortKey,
   OpenSqlTableInfo,
   OpenTablesData,
   OpenTablesQuery,

@@ -36,7 +36,16 @@ export function quoted(value: string | null | undefined, max = MAX_QUOTED_CHARS)
   return JSON.stringify(shorten(visibleLine(value), max))
 }
 
-/** Pathname + search of a URL, percent-encoded so it stays one table token. */
+/** Untruncated pathname + search of a URL for exact filtering and lookup matching. */
+export function rawPathOf(url: string): string {
+  const base = 'https://site.invalid'
+  if (!URL.canParse(url, base))
+    return url.trim()
+  const { pathname, search } = new URL(url, base)
+  return pathname + search
+}
+
+/** Display path of a URL, percent-encoded and bounded so it stays one compact table token. */
 export function pathOf(url: string): string {
   const base = 'https://site.invalid'
   if (!URL.canParse(url, base))

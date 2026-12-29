@@ -21,7 +21,7 @@ import type {
 import type { Filter } from 'gscdump/query'
 import type { LocalStore, TableName, Watermark } from './local-store'
 import { createSitemapListStore, createSitemapStore } from '@gscdump/engine/entities'
-import { hostOfSiteUrl, inclusiveDayCount, OpenFailure, pathOf } from '@gscdump/sdk/open'
+import { hostOfSiteUrl, inclusiveDayCount, OpenFailure, rawPathOf } from '@gscdump/sdk/open'
 import { and, between, contains, date as dateCol, eq, page as pageCol, query as queryCol } from 'gscdump/query'
 import { GSC_SQL_MACROS } from 'gscdump/sql'
 import { loadInspectionState } from './local-entities'
@@ -35,6 +35,12 @@ export interface LocalOpenAdapterOptions {
 }
 
 const AGGREGATE_TABLES: readonly TableName[] = ['dates', 'pages', 'countries']
+
+function toOpenFailure(error: unknown, code = 'local_read_error'): OpenFailure {
+  if (error instanceof OpenFailure)
+    return error
+  return new OpenFailure(error instanceof Error ? error.message : String(error), code)
+}
 
 function formatDateValue(value: unknown): string {
   if (value instanceof Date && Number.isFinite(value.getTime()))
@@ -100,7 +106,7 @@ function toDailyRows(rows: readonly Record<string, unknown>[]): OpenDailyRow[] {
     .sort((a, b) => a.date.localeCompare(b.date))
 }
 
-function dimensionKey(row: Record<string, unknown>, dimension: 'page' | 'query' | 'device' | 'country'): string {
+function dimensionKey(row: Record<string, unknown>, dimension: 'page' | 'query' | 'country'): string {
   if (dimension === 'page')
     return String(row.page ?? row.url ?? '')
   return String(row[dimension] ?? '')
@@ -108,7 +114,7 @@ function dimensionKey(row: Record<string, unknown>, dimension: 'page' | 'query' 
 
 function toDimensionMap(
   rows: readonly Record<string, unknown>[],
-  dimension: 'page' | 'query' | 'device' | 'country',
+  dimension: 'page' | 'query' | 'country',
 ): Map<string, OpenSearchMetrics> {
   const out = new Map<string, OpenSearchMetrics>()
   for (const row of rows) {
@@ -130,12 +136,13 @@ function toDimensionMap(
 function mergeDimensionRows(
   current: readonly Record<string, unknown>[],
   previous: readonly Record<string, unknown>[] | undefined,
-  dimension: 'page' | 'query' | 'device' | 'country',
+  dimension: 'page' | 'query' | 'country',
+  truncation: { currentTruncated: boolean, previousTruncated: boolean },
 ): OpenDimensionRow[] {
   const currMap = toDimensionMap(current, dimension)
   const prevMap = previous ? toDimensionMap(previous, dimension) : undefined
   const keys = new Set<string>(currMap.keys())
-  if (prevMap) {
+  if (prevMap && !truncation.currentTruncated) {
     for (const key of prevMap.keys())
       keys.add(key)
   }
@@ -157,11 +164,21 @@ function mergeDimensionRows(
             prevPosition: prev.position,
           }
         : prevMap
-          ? { prevClicks: 0, prevImpressions: 0, prevCtr: 0, prevPosition: null }
+          ? truncation.previousTruncated
+            ? { prevClicks: null, prevImpressions: null, prevCtr: null, prevPosition: null }
+            : { prevClicks: 0, prevImpressions: 0, prevCtr: 0, prevPosition: null }
           : {}),
     })
   }
   return out
+}
+
+function orderByForSort(sort: OpenAnalyticsQuery['sort']): { column: 'clicks' | 'impressions' | 'position', dir: 'asc' | 'desc' } {
+  if (sort === 'impressions')
+    return { column: 'impressions', dir: 'desc' }
+  if (sort === 'position')
+    return { column: 'position', dir: 'asc' }
+  return { column: 'clicks', dir: 'desc' }
 }
 
 function otherSlash(path: string): string {
@@ -259,6 +276,64 @@ function localCoverageAndState(
   }
 }
 
+const PIVOTED_DEVICES = [
+  { key: 'DESKTOP', suffix: 'desktop' },
+  { key: 'MOBILE', suffix: 'mobile' },
+  { key: 'TABLET', suffix: 'tablet' },
+] as const
+
+async function queryLocalDevices(
+  store: LocalStore,
+  siteId: string,
+  searchType: GscSearchType,
+  range: { startDate: string, endDate: string },
+): Promise<OpenDimensionRow[]> {
+  const views = await openSqlViews(store, {
+    siteIds: [siteId],
+    searchType,
+    startDate: range.startDate,
+    endDate: range.endDate,
+    isolated: true,
+  })
+  try {
+    const result = await views.run(`
+      SELECT
+        COALESCE(SUM(clicks_desktop), 0) AS clicks_desktop,
+        COALESCE(SUM(impressions_desktop), 0) AS impressions_desktop,
+        COALESCE(SUM(sum_position_desktop), 0) AS sum_position_desktop,
+        COALESCE(SUM(clicks_mobile), 0) AS clicks_mobile,
+        COALESCE(SUM(impressions_mobile), 0) AS impressions_mobile,
+        COALESCE(SUM(sum_position_mobile), 0) AS sum_position_mobile,
+        COALESCE(SUM(clicks_tablet), 0) AS clicks_tablet,
+        COALESCE(SUM(impressions_tablet), 0) AS impressions_tablet,
+        COALESCE(SUM(sum_position_tablet), 0) AS sum_position_tablet
+      FROM dates
+    `)
+    const row = result.rows[0]
+    if (!row)
+      return []
+    const devices: OpenDimensionRow[] = []
+    for (const { key, suffix } of PIVOTED_DEVICES) {
+      const clicks = toFiniteNumber(row[`clicks_${suffix}`])
+      const impressions = toFiniteNumber(row[`impressions_${suffix}`])
+      const sumPosition = toFiniteNumber(row[`sum_position_${suffix}`])
+      if (clicks === 0 && impressions === 0)
+        continue
+      devices.push({
+        key,
+        clicks,
+        impressions,
+        ctr: impressions > 0 ? clicks / impressions : 0,
+        position: impressions > 0 ? sumPosition / impressions + 1 : null,
+      })
+    }
+    return devices
+  }
+  finally {
+    views.close()
+  }
+}
+
 /**
  * Create a Local Store `OpenAdapter` backed by `@gscdump/engine` (`LocalStore`).
  * Strictly read-only over synced local Parquet files and saved entities: never
@@ -274,262 +349,322 @@ export function createLocalOpenAdapter(options: LocalOpenAdapterOptions): OpenAd
     mode: 'local',
 
     async listSites(): Promise<readonly OpenSiteEntry[]> {
-      const [sites, watermarks] = await Promise.all([
-        listStoreSites(store.dataDir, store.userId),
-        getWatermarks(),
-      ])
-      return sites.map((site): OpenSiteEntry => {
-        const marks = watermarks.filter(w => w.siteId === site.siteId && (w.searchType ?? 'web') === 'web')
-        const preferred = AGGREGATE_TABLES.map(t => marks.find(w => w.table === t && w.newestDateSynced)).find(Boolean)
-          ?? marks.find(w => w.newestDateSynced)
-        return {
-          siteId: site.siteId,
-          siteUrl: site.siteUrl,
-          host: hostOfSiteUrl(site.siteUrl),
-          gscPropertyUrl: site.siteUrl,
-          syncStatus: preferred ? 'synced' : 'unsynced',
-          oldestDateSynced: preferred?.oldestDateSynced ?? null,
-          newestDateSynced: preferred?.newestDateSynced ?? null,
-        }
-      })
+      try {
+        const [sites, watermarks] = await Promise.all([
+          listStoreSites(store.dataDir, store.userId),
+          getWatermarks(),
+        ])
+        return sites.map((site): OpenSiteEntry => {
+          const marks = watermarks.filter(w => w.siteId === site.siteId && (w.searchType ?? 'web') === 'web')
+          const preferred = AGGREGATE_TABLES.map(t => marks.find(w => w.table === t && w.newestDateSynced)).find(Boolean)
+            ?? marks.find(w => w.newestDateSynced)
+          return {
+            siteId: site.siteId,
+            siteUrl: site.siteUrl,
+            host: hostOfSiteUrl(site.siteUrl),
+            gscPropertyUrl: site.siteUrl,
+            syncStatus: preferred ? 'synced' : 'unsynced',
+            oldestDateSynced: preferred?.oldestDateSynced ?? null,
+            newestDateSynced: preferred?.newestDateSynced ?? null,
+          }
+        })
+      }
+      catch (error) {
+        throw toOpenFailure(error, 'list_sites_failed')
+      }
     },
 
     async readAnalytics(site: OpenSiteEntry, query: OpenAnalyticsQuery): Promise<OpenAnalyticsResult> {
-      const watermarks = await getWatermarks()
-      const { table, watermark } = pickLocalTable(query, watermarks, site.siteId)
-      const { coverage, dataStates } = localCoverageAndState(site, table, watermark, query.window, nowMs())
+      try {
+        const watermarks = await getWatermarks()
+        const { table, watermark } = pickLocalTable(query, watermarks, site.siteId)
+        const { coverage, dataStates } = localCoverageAndState(site, table, watermark, query.window, nowMs())
 
-      if (!watermark || !watermark.oldestDateSynced || !watermark.newestDateSynced) {
-        return {
-          window: query.window,
-          coverage,
-          totals: null,
-          prevTotals: null,
-          daily: [],
-          rows: [],
-          totalRows: 0,
-          dataStates,
-          source: 'local',
+        if (!watermark || !watermark.oldestDateSynced || !watermark.newestDateSynced) {
+          return {
+            window: query.window,
+            coverage,
+            totals: null,
+            prevTotals: null,
+            daily: [],
+            rows: [],
+            totalRows: 0,
+            dataStates,
+            source: 'local',
+          }
         }
-      }
 
-      const wantComparison = query.includeComparison !== false && Boolean(query.window.comparison)
-      const comparisonOverlaps = Boolean(
-        wantComparison
-        && query.window.comparison
-        && watermark.oldestDateSynced <= query.window.comparison.endDate
-        && watermark.newestDateSynced >= query.window.comparison.startDate,
-      )
-      const currentOverlaps = watermark.oldestDateSynced <= query.window.endDate && watermark.newestDateSynced >= query.window.startDate
+        const wantComparison = query.includeComparison !== false && Boolean(query.window.comparison)
+        // Require full coverage of the comparison window so deltas never compare
+        // a full current window against a partially synced prior window.
+        const comparisonCovered = Boolean(
+          wantComparison
+          && query.window.comparison
+          && watermark.oldestDateSynced <= query.window.comparison.startDate
+          && watermark.newestDateSynced >= query.window.comparison.endDate,
+        )
+        const currentOverlaps = watermark.oldestDateSynced <= query.window.endDate && watermark.newestDateSynced >= query.window.startDate
 
-      const tenant = { userId: store.userId, siteId: site.siteId, table, searchType: query.searchType }
+        if (query.kind === 'devices') {
+          const rows = currentOverlaps
+            ? await queryLocalDevices(store, site.siteId, query.searchType, query.window)
+            : []
+          const totals = rows.length > 0
+            ? {
+                clicks: rows.reduce((s, r) => s + r.clicks, 0),
+                impressions: rows.reduce((s, r) => s + r.impressions, 0),
+                ctr: 0,
+                position: null as number | null,
+              }
+            : null
+          if (totals && totals.impressions > 0)
+            totals.ctr = totals.clicks / totals.impressions
+          return {
+            window: query.window,
+            coverage,
+            totals,
+            prevTotals: null,
+            rows,
+            totalRows: rows.length,
+            dataStates,
+            source: 'local',
+          }
+        }
 
-      if (query.kind === 'timeseries') {
-        const span = inclusiveDayCount(query.window.startDate, query.window.endDate)
+        const tenant = { userId: store.userId, siteId: site.siteId, table, searchType: query.searchType }
+
+        if (query.kind === 'timeseries') {
+          const span = inclusiveDayCount(query.window.startDate, query.window.endDate)
+          const [currentRes, prevRes] = await Promise.all([
+            currentOverlaps
+              ? store.engine.query(tenant, {
+                  dimensions: ['date'],
+                  filter: buildLocalFilter(query.window, query.page, query.query),
+                  orderBy: { column: 'date', dir: 'asc' },
+                  rowLimit: span + 8,
+                })
+              : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+            comparisonCovered && query.window.comparison
+              ? store.engine.query(tenant, {
+                  dimensions: ['date'],
+                  filter: buildLocalFilter(query.window.comparison, query.page, query.query),
+                  orderBy: { column: 'date', dir: 'asc' },
+                  rowLimit: span + 8,
+                })
+              : Promise.resolve(null),
+          ])
+          const currentRows = currentRes.rows as Record<string, unknown>[]
+          const prevRows = prevRes ? (prevRes.rows as Record<string, unknown>[]) : null
+          const daily = toDailyRows(currentRows)
+          return {
+            window: query.window,
+            coverage,
+            totals: daily.length > 0 ? aggregateMetrics(currentRows) : null,
+            prevTotals: prevRows && prevRows.length > 0 ? aggregateMetrics(prevRows) : null,
+            daily,
+            dataStates,
+            source: 'local',
+          }
+        }
+
+        const dimension: 'page' | 'query' | 'country'
+          = query.kind === 'pages'
+            ? 'page'
+            : query.kind === 'countries'
+              ? 'country'
+              : 'query'
+        const orderBy = orderByForSort(query.sort)
+        const rowLimit = Math.min(500, Math.max(query.limit ?? 25, query.sort === 'clicks-change' ? 500 : comparisonCovered ? 200 : 50))
         const [currentRes, prevRes] = await Promise.all([
           currentOverlaps
             ? store.engine.query(tenant, {
-                dimensions: ['date'],
+                dimensions: [dimension],
                 filter: buildLocalFilter(query.window, query.page, query.query),
-                orderBy: { column: 'date', dir: 'asc' },
-                rowLimit: span + 8,
+                orderBy,
+                rowLimit,
               })
             : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
-          comparisonOverlaps && query.window.comparison
+          comparisonCovered && query.window.comparison
             ? store.engine.query(tenant, {
-                dimensions: ['date'],
+                dimensions: [dimension],
                 filter: buildLocalFilter(query.window.comparison, query.page, query.query),
-                orderBy: { column: 'date', dir: 'asc' },
-                rowLimit: span + 8,
+                orderBy,
+                rowLimit,
               })
             : Promise.resolve(null),
         ])
         const currentRows = currentRes.rows as Record<string, unknown>[]
-        const prevRows = prevRes ? (prevRes.rows as Record<string, unknown>[]) : null
-        const daily = toDailyRows(currentRows)
+        const prevRows = prevRes ? (prevRes.rows as Record<string, unknown>[]) : undefined
+        const currentTruncated = currentRows.length >= rowLimit
+        const previousTruncated = Boolean(prevRows && prevRows.length >= rowLimit)
+        const rows = mergeDimensionRows(currentRows, prevRows, dimension, {
+          currentTruncated,
+          previousTruncated,
+        })
         return {
           window: query.window,
           coverage,
-          totals: daily.length > 0 ? aggregateMetrics(currentRows) : null,
+          totals: currentRows.length > 0 ? aggregateMetrics(currentRows) : null,
           prevTotals: prevRows && prevRows.length > 0 ? aggregateMetrics(prevRows) : null,
-          daily,
+          rows,
+          totalRows: rows.length,
+          rowsTruncated: currentTruncated || previousTruncated,
           dataStates,
           source: 'local',
         }
       }
-
-      const dimension: 'page' | 'query' | 'device' | 'country'
-        = query.kind === 'pages'
-          ? 'page'
-          : query.kind === 'devices'
-            ? 'device'
-            : query.kind === 'countries'
-              ? 'country'
-              : 'query'
-      const rowLimit = Math.min(500, Math.max(query.limit ?? 25, wantComparison ? 200 : 50))
-      const [currentRes, prevRes] = await Promise.all([
-        currentOverlaps
-          ? store.engine.query(tenant, {
-              dimensions: [dimension],
-              filter: buildLocalFilter(query.window, query.page, query.query),
-              orderBy: { column: 'clicks', dir: 'desc' },
-              rowLimit,
-            })
-          : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
-        comparisonOverlaps && query.window.comparison
-          ? store.engine.query(tenant, {
-              dimensions: [dimension],
-              filter: buildLocalFilter(query.window.comparison, query.page, query.query),
-              orderBy: { column: 'clicks', dir: 'desc' },
-              rowLimit,
-            })
-          : Promise.resolve(null),
-      ])
-      const currentRows = currentRes.rows as Record<string, unknown>[]
-      const prevRows = prevRes ? (prevRes.rows as Record<string, unknown>[]) : undefined
-      const rows = mergeDimensionRows(currentRows, prevRows, dimension)
-      return {
-        window: query.window,
-        coverage,
-        totals: currentRows.length > 0 ? aggregateMetrics(currentRows) : null,
-        prevTotals: prevRows && prevRows.length > 0 ? aggregateMetrics(prevRows) : null,
-        rows,
-        totalRows: rows.length,
-        dataStates,
-        source: 'local',
+      catch (error) {
+        throw toOpenFailure(error, 'analytics_read_failed')
       }
     },
 
     async readIndexing(site: OpenSiteEntry, query: OpenIndexingQuery): Promise<OpenIndexingData> {
-      const tenant = { userId: store.userId, siteId: site.siteId }
-      const { latest } = await loadInspectionState(store.dataSource, tenant, new Date(nowMs()))
-      const records = [...latest.values()]
-      if (records.length === 0) {
+      try {
+        const tenant = { userId: store.userId, siteId: site.siteId }
+        const { latest } = await loadInspectionState(store.dataSource, tenant, new Date(nowMs()))
+        const records = [...latest.values()]
+        if (records.length === 0) {
+          return {
+            totalUrls: 0,
+            indexed: 0,
+            notIndexed: 0,
+            pending: 0,
+            oldestCheck: null,
+            newestCheck: null,
+            urls: [],
+            urlsTotal: 0,
+            hasMore: false,
+            notes: [`Run \`gscdump inspect --site ${site.host} <url>\` or \`gscdump sync --site ${site.host}\` to save URL Inspection verdicts locally.`],
+          }
+        }
+
+        let indexed = 0
+        let notIndexed = 0
+        let pending = 0
+        let oldestCheck: string | null = null
+        let newestCheck: string | null = null
+        for (const rec of records) {
+          if (rec.indexStatus === 'PASS')
+            indexed++
+          else if (!rec.indexStatus || rec.indexStatus === 'VERDICT_UNSPECIFIED')
+            pending++
+          else
+            notIndexed++
+          if (!oldestCheck || rec.inspectedAt < oldestCheck)
+            oldestCheck = rec.inspectedAt
+          if (!newestCheck || rec.inspectedAt > newestCheck)
+            newestCheck = rec.inspectedAt
+        }
+
+        const status = query.status ?? 'not_indexed'
+        const filtered = records
+          .filter((rec) => {
+            if (status === 'indexed' && rec.indexStatus !== 'PASS')
+              return false
+            if (status === 'pending' && rec.indexStatus && rec.indexStatus !== 'VERDICT_UNSPECIFIED')
+              return false
+            if (status === 'not_indexed' && (rec.indexStatus === 'PASS' || !rec.indexStatus || rec.indexStatus === 'VERDICT_UNSPECIFIED'))
+              return false
+            if (query.search && !rec.url.includes(query.search))
+              return false
+            return true
+          })
+          .sort((a, b) => a.url.localeCompare(b.url))
+
+        const limit = Math.min(500, Math.max(1, query.limit ?? 25))
+        const slice = filtered.slice(0, limit)
         return {
-          totalUrls: 0,
-          indexed: 0,
-          notIndexed: 0,
-          pending: 0,
-          oldestCheck: null,
-          newestCheck: null,
-          urls: [],
-          urlsTotal: 0,
-          hasMore: false,
-          notes: [`Run \`gscdump inspect --site ${site.host} <url>\` or \`gscdump sync --site ${site.host}\` to save URL Inspection verdicts locally.`],
+          totalUrls: records.length,
+          indexed,
+          notIndexed,
+          pending,
+          oldestCheck,
+          newestCheck,
+          urls: slice.map(rec => ({
+            url: rec.url,
+            verdict: rec.indexStatus ?? null,
+            coverageState: rec.coverageState ?? null,
+            lastCrawlTime: rec.lastCrawlTime ?? null,
+            lastCheckedAt: rec.inspectedAt,
+            googleCanonical: rec.googleCanonical ?? null,
+            userCanonical: rec.userCanonical ?? null,
+          })),
+          urlsTotal: filtered.length,
+          hasMore: filtered.length > slice.length,
         }
       }
-
-      let indexed = 0
-      let notIndexed = 0
-      let pending = 0
-      let oldestCheck: string | null = null
-      let newestCheck: string | null = null
-      for (const rec of records) {
-        if (rec.indexStatus === 'PASS')
-          indexed++
-        else if (!rec.indexStatus || rec.indexStatus === 'VERDICT_UNSPECIFIED')
-          pending++
-        else
-          notIndexed++
-        if (!oldestCheck || rec.inspectedAt < oldestCheck)
-          oldestCheck = rec.inspectedAt
-        if (!newestCheck || rec.inspectedAt > newestCheck)
-          newestCheck = rec.inspectedAt
-      }
-
-      const status = query.status ?? 'not_indexed'
-      const filtered = records
-        .filter((rec) => {
-          if (status === 'indexed' && rec.indexStatus !== 'PASS')
-            return false
-          if (status === 'pending' && rec.indexStatus && rec.indexStatus !== 'VERDICT_UNSPECIFIED')
-            return false
-          if (status === 'not_indexed' && (rec.indexStatus === 'PASS' || !rec.indexStatus || rec.indexStatus === 'VERDICT_UNSPECIFIED'))
-            return false
-          if (query.search && !rec.url.includes(query.search))
-            return false
-          return true
-        })
-        .sort((a, b) => a.url.localeCompare(b.url))
-
-      const limit = Math.min(500, Math.max(1, query.limit ?? 25))
-      const slice = filtered.slice(0, limit)
-      return {
-        totalUrls: records.length,
-        indexed,
-        notIndexed,
-        pending,
-        oldestCheck,
-        newestCheck,
-        urls: slice.map(rec => ({
-          url: rec.url,
-          verdict: rec.indexStatus ?? null,
-          coverageState: rec.coverageState ?? null,
-          lastCrawlTime: rec.lastCrawlTime ?? null,
-          lastCheckedAt: rec.inspectedAt,
-          googleCanonical: rec.googleCanonical ?? null,
-          userCanonical: rec.userCanonical ?? null,
-        })),
-        urlsTotal: filtered.length,
-        hasMore: filtered.length > slice.length,
+      catch (error) {
+        throw toOpenFailure(error, 'indexing_read_failed')
       }
     },
 
     async readPageInspection(site: OpenSiteEntry, url: string): Promise<OpenPageInspection> {
-      const tenant = { userId: store.userId, siteId: site.siteId }
-      const { latest } = await loadInspectionState(store.dataSource, tenant, new Date(nowMs()))
-      const targetPath = pathOf(url)
-      const alternatePath = otherSlash(targetPath)
-      const match = latest.get(url)
-        ?? [...latest.values()].find(rec => pathOf(rec.url) === targetPath)
-        ?? [...latest.values()].find(rec => pathOf(rec.url) === alternatePath)
-      if (!match) {
+      try {
+        const tenant = { userId: store.userId, siteId: site.siteId }
+        const { latest } = await loadInspectionState(store.dataSource, tenant, new Date(nowMs()))
+        const targetHost = hostOfSiteUrl(url)
+        const targetPath = rawPathOf(url)
+        const alternatePath = otherSlash(targetPath)
+        const sameHost = (candidateUrl: string): boolean => hostOfSiteUrl(candidateUrl) === targetHost
+        const match = latest.get(url)
+          ?? [...latest.values()].find(rec => sameHost(rec.url) && rawPathOf(rec.url) === targetPath)
+          ?? [...latest.values()].find(rec => sameHost(rec.url) && rawPathOf(rec.url) === alternatePath)
+        if (!match) {
+          return {
+            found: false,
+            url,
+            verdict: null,
+            coverageState: null,
+            lastCrawlTime: null,
+            lastCheckedAt: null,
+            note: `No saved local inspection for this URL. Run \`gscdump inspect --site ${site.host} ${url}\` to inspect it.`,
+          }
+        }
         return {
-          found: false,
-          url,
-          verdict: null,
-          coverageState: null,
-          lastCrawlTime: null,
-          lastCheckedAt: null,
-          note: `No saved local inspection for this URL. Run \`gscdump inspect --site ${site.host} ${url}\` to inspect it.`,
+          found: true,
+          url: match.url,
+          verdict: match.indexStatus ?? null,
+          coverageState: match.coverageState ?? null,
+          lastCrawlTime: match.lastCrawlTime ?? null,
+          lastCheckedAt: match.inspectedAt,
+          googleCanonical: match.googleCanonical ?? null,
+          userCanonical: match.userCanonical ?? null,
         }
       }
-      return {
-        found: true,
-        url: match.url,
-        verdict: match.indexStatus ?? null,
-        coverageState: match.coverageState ?? null,
-        lastCrawlTime: match.lastCrawlTime ?? null,
-        lastCheckedAt: match.inspectedAt,
-        googleCanonical: match.googleCanonical ?? null,
-        userCanonical: match.userCanonical ?? null,
+      catch (error) {
+        throw toOpenFailure(error, 'page_inspection_read_failed')
       }
     },
 
     async readSitemaps(site: OpenSiteEntry): Promise<OpenSitemapsData> {
-      const tenant = { userId: store.userId, siteId: site.siteId }
-      const [listDoc, generation] = await Promise.all([
-        createSitemapListStore({ dataSource: store.dataSource }).load(tenant),
-        createSitemapStore({ dataSource: store.dataSource, withMutation: (_ctx, fn) => fn(), now: nowMs }).getSitemapGeneration(tenant),
-      ])
-      const sitemaps = (listDoc?.sitemaps ?? []).map((entry) => {
-        const submitted = entry.contents.reduce((sum, item) => sum + item.submitted, 0)
+      try {
+        const tenant = { userId: store.userId, siteId: site.siteId }
+        const [listDoc, generation] = await Promise.all([
+          createSitemapListStore({ dataSource: store.dataSource }).load(tenant),
+          createSitemapStore({ dataSource: store.dataSource, withMutation: (_ctx, fn) => fn(), now: nowMs }).getSitemapGeneration(tenant),
+        ])
+        const sitemaps = (listDoc?.sitemaps ?? []).map((entry) => {
+          const submitted = entry.contents.reduce((sum, item) => sum + item.submitted, 0)
+          return {
+            path: entry.path,
+            urlCount: submitted > 0 ? submitted : null,
+            errors: entry.errors,
+            warnings: entry.warnings,
+            isPending: entry.isPending,
+            lastDownloaded: entry.lastDownloaded,
+            feedStatus: 'counted' as const,
+          }
+        })
         return {
-          path: entry.path,
-          urlCount: submitted > 0 ? submitted : null,
-          errors: entry.errors,
-          warnings: entry.warnings,
-          isPending: entry.isPending,
-          lastDownloaded: entry.lastDownloaded,
-          feedStatus: 'counted' as const,
+          generation: generation._tag === 'available'
+            ? { id: generation.manifest.generationId, observedAt: new Date(generation.manifest.observedAt).toISOString() }
+            : null,
+          sitemaps,
+          ...(sitemaps.length === 0 ? { notes: [`No saved sitemaps in local Store. Run \`gscdump sync --site ${site.host}\` to save them.`] } : {}),
         }
-      })
-      return {
-        generation: generation._tag === 'available'
-          ? { id: generation.manifest.generationId, observedAt: new Date(generation.manifest.observedAt).toISOString() }
-          : null,
-        sitemaps,
-        ...(sitemaps.length === 0 ? { notes: [`No saved sitemaps in local Store. Run \`gscdump sync --site ${site.host}\` to save them.`] } : {}),
+      }
+      catch (error) {
+        throw toOpenFailure(error, 'sitemaps_read_failed')
       }
     },
 
@@ -576,7 +711,7 @@ export function createLocalOpenAdapter(options: LocalOpenAdapterOptions): OpenAd
         }
       }
       catch (error) {
-        throw new OpenFailure(error instanceof Error ? error.message : String(error), 'tables_failed')
+        throw toOpenFailure(error, 'tables_failed')
       }
     },
   }

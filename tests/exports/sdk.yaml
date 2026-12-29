@@ -128,6 +128,7 @@
   pathOf: function
   percent: function
   quoted: function
+  rawPathOf: function
   resolveOpenWindow: function
   siteHost: function
   table: function

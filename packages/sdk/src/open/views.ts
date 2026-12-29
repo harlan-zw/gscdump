@@ -8,10 +8,11 @@ import type {
   OpenIndexingCapture,
   OpenSearchMetrics,
   OpenSiteEntry,
+  OpenSortKey,
   OpenWindow,
 } from './types'
 import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS } from '@gscdump/contracts'
-import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, table } from './text'
+import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, rawPathOf, table } from './text'
 import { OpenFailure, resolveOpenWindow } from './types'
 
 export interface ViewContext {
@@ -97,9 +98,18 @@ function parseSearchTypeFilter(raw: string | undefined, fallback: GscSearchType)
 }
 
 function resolveCtxWindow(ctx: ViewContext): OpenWindow {
-  const days = parsePositiveInt(ctx.filters.days, 'days', 1, OPEN_MAX_DAYS) ?? ctx.defaultDays
-  const startDate = parseIsoDateFilter(ctx.filters.startDate ?? ctx.filters.start, 'startDate') ?? ctx.defaultStartDate
-  const endDate = parseIsoDateFilter(ctx.filters.endDate ?? ctx.filters.end, 'endDate') ?? ctx.defaultEndDate
+  const targetDays = parsePositiveInt(ctx.filters.days, 'days', 1, OPEN_MAX_DAYS)
+  const targetStart = parseIsoDateFilter(ctx.filters.startDate ?? ctx.filters.start, 'startDate')
+  const targetEnd = parseIsoDateFilter(ctx.filters.endDate ?? ctx.filters.end, 'endDate')
+  if (Boolean(targetStart) !== Boolean(targetEnd))
+    throw new OpenFailure('Provide both startDate and endDate together.', 'invalid_filter')
+  if (targetDays !== undefined && targetStart)
+    throw new OpenFailure('Use either days or startDate/endDate on one target, not both.', 'invalid_filter')
+
+  // When a target sets its own `days=` filter, ignore call-level default dates.
+  const startDate = targetDays !== undefined ? undefined : (targetStart ?? ctx.defaultStartDate)
+  const endDate = targetDays !== undefined ? undefined : (targetEnd ?? ctx.defaultEndDate)
+  const days = targetDays ?? ctx.defaultDays
   if (Boolean(startDate) !== Boolean(endDate))
     throw new OpenFailure('Provide both startDate and endDate together.', 'invalid_filter')
   if (startDate && endDate && startDate > endDate)
@@ -153,15 +163,17 @@ function dimensionCells(row: OpenDimensionRow, includeComparison: boolean): stri
   ]
 }
 
-type SortKey = 'clicks' | 'impressions' | 'clicks-change' | 'position'
-
-function sortDimensionRows(rows: readonly OpenDimensionRow[], sort: SortKey): OpenDimensionRow[] {
+function sortDimensionRows(rows: readonly OpenDimensionRow[], sort: OpenSortKey): OpenDimensionRow[] {
   const copy = [...rows]
   switch (sort) {
     case 'impressions':
       return copy.sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks || a.key.localeCompare(b.key))
     case 'clicks-change':
-      return copy.sort((a, b) => (a.clicks - (a.prevClicks ?? 0)) - (b.clicks - (b.prevClicks ?? 0)) || b.impressions - a.impressions || a.key.localeCompare(b.key))
+      return copy.sort((a, b) => {
+        const aDelta = typeof a.prevClicks === 'number' ? a.clicks - a.prevClicks : Number.POSITIVE_INFINITY
+        const bDelta = typeof b.prevClicks === 'number' ? b.clicks - b.prevClicks : Number.POSITIVE_INFINITY
+        return aDelta - bDelta || b.impressions - a.impressions || a.key.localeCompare(b.key)
+      })
     case 'position':
       return copy.sort((a, b) => (a.position ?? Number.POSITIVE_INFINITY) - (b.position ?? Number.POSITIVE_INFINITY) || b.impressions - a.impressions || a.key.localeCompare(b.key))
     default:
@@ -169,7 +181,7 @@ function sortDimensionRows(rows: readonly OpenDimensionRow[], sort: SortKey): Op
   }
 }
 
-function parseSortFilter(raw: string | undefined, fallback: SortKey = 'clicks'): SortKey {
+function parseSortFilter(raw: string | undefined, fallback: OpenSortKey = 'clicks'): OpenSortKey {
   if (!raw)
     return fallback
   if (raw === 'clicks' || raw === 'impressions' || raw === 'clicks-change' || raw === 'position')
@@ -430,7 +442,7 @@ async function renderDaily(ctx: ViewContext): Promise<{ text: string, window: Op
     kind: 'timeseries',
     window,
     searchType,
-    page: pageFilter ? pathOf(pageFilter) : undefined,
+    page: pageFilter ? rawPathOf(pageFilter) : undefined,
     query: queryFilter,
     includeComparison: true,
     signal: ctx.signal,
@@ -467,19 +479,24 @@ async function renderPages(ctx: ViewContext): Promise<{ text: string, window: Op
     searchType,
     page: ctx.filters.page,
     limit: Math.max(limit, 50),
+    sort,
     includeComparison: true,
     signal: ctx.signal,
   })
   recordStates(ctx, data.dataStates)
   const sorted = sortDimensionRows(data.rows ?? [], sort).slice(0, limit)
   const hasComp = Boolean(data.prevTotals)
+  const countSummary = data.rowsTruncated
+    ? `showing ${sorted.length} (source capped; more rows exist)`
+    : `${sorted.length} of ${data.totalRows ?? sorted.length}`
   const text = lines(
-    `${ctx.site.host}:pages  ${windowLabel(window)} (${searchType}). ${sorted.length} of ${data.totalRows ?? sorted.length}.`,
+    `${ctx.site.host}:pages  ${windowLabel(window)} (${searchType}). ${countSummary}.`,
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
     sorted.length > 0
       ? table(['page', 'clicks', 'impressions', 'ctr', 'pos'], sorted.map(row => [pathOf(row.key), ...dimensionCells(row, hasComp)]))
       : emptySearchNotice(ctx, data.coverage),
+    data.rowsTruncated && sort === 'clicks-change' && 'clicks-change ranks rows within the top fetched rows by clicks; unknown means a row fell outside the comparison slice.',
     ...(data.warnings ?? []),
     'filters: days, startDate, endDate, searchType, limit, sort=clicks|impressions|clicks-change|position, page',
   )
@@ -493,7 +510,7 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
   const limit = parsePositiveInt(ctx.filters.limit, 'limit', 1, MAX_ROWS) ?? DEFAULT_ROWS
   const sort = parseSortFilter(ctx.filters.sort, 'clicks')
   const pageFilter = ctx.filters.page ?? ctx.filters.pageUrl
-  const normalizedPage = pageFilter ? pathOf(pageFilter) : undefined
+  const normalizedPage = pageFilter ? rawPathOf(pageFilter) : undefined
 
   const data = await ctx.adapter.readAnalytics(ctx.site, {
     kind: normalizedPage ? 'page-queries' : 'queries',
@@ -502,14 +519,18 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
     page: normalizedPage,
     query: ctx.filters.query,
     limit: Math.max(limit, 50),
+    sort,
     includeComparison: true,
     signal: ctx.signal,
   })
   recordStates(ctx, data.dataStates)
   const sorted = sortDimensionRows(data.rows ?? [], sort).slice(0, limit)
   const hasComp = Boolean(data.prevTotals)
+  const countSummary = data.rowsTruncated
+    ? `showing ${sorted.length} (source capped; more rows exist)`
+    : `${sorted.length} of ${data.totalRows ?? sorted.length}`
   const text = lines(
-    `${ctx.site.host}:queries${normalizedPage ? ` for ${normalizedPage}` : ''}  ${windowLabel(window)} (${searchType}). ${sorted.length} of ${data.totalRows ?? sorted.length}.`,
+    `${ctx.site.host}:queries${pageFilter ? ` for ${pathOf(pageFilter)}` : ''}  ${windowLabel(window)} (${searchType}). ${countSummary}.`,
     ...formatDataStates(ctx.dataStates),
     coverageLine(data.coverage),
     sorted.length > 0
@@ -517,6 +538,7 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
       : normalizedPage
         ? 'No search queries reported for this page in this window. Google omits rare queries, so the page can still hold clicks.'
         : emptySearchNotice(ctx, data.coverage),
+    data.rowsTruncated && sort === 'clicks-change' && 'clicks-change ranks rows within the top fetched rows by clicks; unknown means a row fell outside the comparison slice.',
     sorted.length > 0 && 'Google omits rare queries, so listed query clicks can be lower than Site or page totals.',
     ...(data.warnings ?? []),
     'filters: days, startDate, endDate, searchType, limit, sort=clicks|impressions|clicks-change|position, page, query',
@@ -824,7 +846,8 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
         : data.googleCanonical && pathOf(data.googleCanonical) !== path
           ? `  googleCanonical ${quoted(data.googleCanonical, 120)}`
           : ''
-      return `indexing: verdict ${data.verdict ?? 'unknown'}, coverage ${quoted(data.coverageState ?? 'unknown', 80)}, crawl ${day(data.lastCrawlTime)}, checked ${day(data.lastCheckedAt)}${canonicalNote}`
+      const storedAs = data.url !== url ? ` (stored as ${quoted(data.url, 120)})` : ''
+      return `indexing: verdict ${data.verdict ?? 'unknown'}, coverage ${quoted(data.coverageState ?? 'unknown', 80)}, crawl ${day(data.lastCrawlTime)}, checked ${day(data.lastCheckedAt)}${storedAs}${canonicalNote}`
     }),
     part(queries, 'queries', (data) => {
       const rows = sortDimensionRows(data.rows ?? [], 'clicks').slice(0, 10)

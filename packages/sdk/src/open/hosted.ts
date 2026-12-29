@@ -25,7 +25,7 @@ import type {
   OpenWindow,
 } from './types'
 import { isGscdumpV1Error } from '../v1/http'
-import { pathOf } from './text'
+import { rawPathOf } from './text'
 import {
   fromAnswerDataState,
   hostOfSiteUrl,
@@ -145,11 +145,15 @@ function mergeDimensionRows(
   current: readonly Record<string, unknown>[],
   previous: readonly Record<string, unknown>[] | undefined,
   dimension: 'page' | 'query' | 'device' | 'country',
+  truncation: { currentTruncated: boolean, previousTruncated: boolean },
 ): OpenDimensionRow[] {
   const currMap = toDimensionMap(current, dimension)
   const prevMap = previous ? toDimensionMap(previous, dimension) : undefined
   const keys = new Set<string>(currMap.keys())
-  if (prevMap) {
+  // Only include keys present exclusively in the previous window when the
+  // current window is untruncated; otherwise a key below the current row cap
+  // would be misrepresented as 0 clicks.
+  if (prevMap && !truncation.currentTruncated) {
     for (const key of prevMap.keys())
       keys.add(key)
   }
@@ -171,11 +175,29 @@ function mergeDimensionRows(
             prevPosition: prev.position,
           }
         : prevMap
-          ? { prevClicks: 0, prevImpressions: 0, prevCtr: 0, prevPosition: null }
+          ? truncation.previousTruncated
+            ? { prevClicks: null, prevImpressions: null, prevCtr: null, prevPosition: null }
+            : { prevClicks: 0, prevImpressions: 0, prevCtr: 0, prevPosition: null }
           : {}),
     })
   }
   return merged
+}
+
+function orderByForSort(sort: OpenAnalyticsQuery['sort']): { column: 'clicks' | 'impressions' | 'position', dir: 'asc' | 'desc' } {
+  if (sort === 'impressions')
+    return { column: 'impressions', dir: 'desc' }
+  if (sort === 'position')
+    return { column: 'position', dir: 'asc' }
+  return { column: 'clicks', dir: 'desc' }
+}
+
+function comparisonFullyCovered(site: OpenSiteEntry, window: OpenWindow): boolean {
+  if (!window.comparison)
+    return false
+  if (site.oldestDateSynced && site.newestDateSynced)
+    return site.oldestDateSynced <= window.comparison.startDate && site.newestDateSynced >= window.comparison.endDate
+  return false
 }
 
 function buildRowsFilter(range: { startDate: string, endDate: string }, page?: string, query?: string): NormalizedFilterV1 {
@@ -249,7 +271,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
     dimensions: readonly ('date' | 'page' | 'query' | 'device' | 'country')[],
     range: { startDate: string, endDate: string },
     searchType: GscSearchType,
-    extra: { page?: string, query?: string, rowLimit?: number, orderBy?: { column: 'clicks' | 'impressions' | 'date', dir: 'asc' | 'desc' }, signal?: AbortSignal },
+    extra: { page?: string, query?: string, rowLimit?: number, orderBy?: { column: 'clicks' | 'impressions' | 'position' | 'date', dir: 'asc' | 'desc' }, signal?: AbortSignal },
   ): Promise<{ rows: Record<string, unknown>[], dataState: OpenDataStateNotice | null, warnings: string[] }> {
     try {
       const response = await client.queryAnalyticsRows(
@@ -339,7 +361,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
 
     async readAnalytics(site: OpenSiteEntry, query: OpenAnalyticsQuery): Promise<OpenAnalyticsResult> {
       const { window, searchType, page, query: searchQuery, signal } = query
-      const wantComparison = query.includeComparison !== false && Boolean(window.comparison)
+      const wantComparison = query.includeComparison !== false && comparisonFullyCovered(site, window)
       const coverage = siteCoverageFor(site, window)
 
       if (query.kind === 'timeseries') {
@@ -385,13 +407,14 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
             : query.kind === 'countries'
               ? 'country'
               : 'query'
-      const fetchLimit = Math.min(500, Math.max(query.limit ?? 25, wantComparison ? 200 : 50))
+      const orderBy = orderByForSort(query.sort)
+      const fetchLimit = Math.min(500, Math.max(query.limit ?? 25, query.sort === 'clicks-change' ? 500 : wantComparison ? 200 : 50))
       const [current, previous] = await Promise.all([
         queryRows(site, [dimension], window, searchType, {
           page,
           query: searchQuery,
           rowLimit: fetchLimit,
-          orderBy: { column: 'clicks', dir: 'desc' },
+          orderBy,
           signal,
         }),
         wantComparison && window.comparison
@@ -399,13 +422,18 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
               page,
               query: searchQuery,
               rowLimit: fetchLimit,
-              orderBy: { column: 'clicks', dir: 'desc' },
+              orderBy,
               signal,
             }).catch(() => null)
           : Promise.resolve(null),
       ])
 
-      const rows = mergeDimensionRows(current.rows, previous?.rows, dimension)
+      const currentTruncated = current.rows.length >= fetchLimit
+      const previousTruncated = Boolean(previous && previous.rows.length >= fetchLimit)
+      const rows = mergeDimensionRows(current.rows, previous?.rows, dimension, {
+        currentTruncated,
+        previousTruncated,
+      })
       return {
         window,
         coverage,
@@ -413,6 +441,7 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
         prevTotals: previous && previous.rows.length > 0 ? aggregateMetrics(previous.rows) : null,
         rows,
         totalRows: rows.length,
+        rowsTruncated: currentTruncated || previousTruncated,
         dataStates: collectStates(site, ['searchConsole'], now(), [current.dataState, previous?.dataState ?? null]),
         warnings: current.warnings,
         source: 'hosted',
@@ -493,7 +522,8 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
 
     async readPageInspection(site: OpenSiteEntry, url: string, opts?: { signal?: AbortSignal }): Promise<OpenPageInspection> {
       try {
-        const targetPath = pathOf(url)
+        const targetHost = hostOfSiteUrl(url)
+        const targetPath = rawPathOf(url)
         const alternatePath = otherSlash(targetPath)
         const response = await client.listSiteIndexingUrls(
           {
@@ -503,8 +533,10 @@ export function createHostedOpenAdapter(options: HostedOpenAdapterOptions): Open
           { signal: opts?.signal },
         )
         const dataStates = collectStates(site, ['indexing'], now(), [fromAnswerDataState(response.meta.dataState)])
-        const match = response.data.urls.find(row => row.url === url || pathOf(row.url) === targetPath)
-          ?? response.data.urls.find(row => pathOf(row.url) === alternatePath)
+        const sameHost = (candidateUrl: string): boolean => hostOfSiteUrl(candidateUrl) === targetHost
+        const match = response.data.urls.find(row => row.url === url)
+          ?? response.data.urls.find(row => sameHost(row.url) && rawPathOf(row.url) === targetPath)
+          ?? response.data.urls.find(row => sameHost(row.url) && rawPathOf(row.url) === alternatePath)
         if (!match) {
           return {
             found: false,

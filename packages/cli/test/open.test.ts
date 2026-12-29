@@ -25,8 +25,41 @@ describe('gscdump open CLI command', () => {
     const siteId = store.siteIdFor(site)
     const tenant = { userId: store.userId, siteId }
 
+    await store.engine.writeDay({ ...tenant, table: 'dates', date: '2026-04-09', searchType: 'web' }, [
+      {
+        date: '2026-04-09',
+        clicks: 20,
+        impressions: 400,
+        sum_position: 1600,
+        anonymized_impressions_pct: 0,
+        clicks_desktop: 15,
+        clicks_mobile: 5,
+        clicks_tablet: 0,
+        impressions_desktop: 300,
+        impressions_mobile: 100,
+        impressions_tablet: 0,
+        sum_position_desktop: 1200,
+        sum_position_mobile: 400,
+        sum_position_tablet: 0,
+      },
+    ])
     await store.engine.writeDay({ ...tenant, table: 'dates', date: '2026-04-10', searchType: 'web' }, [
-      { date: '2026-04-10', clicks: 40, impressions: 800, sum_position: 3200 },
+      {
+        date: '2026-04-10',
+        clicks: 40,
+        impressions: 800,
+        sum_position: 3200,
+        anonymized_impressions_pct: 0,
+        clicks_desktop: 30,
+        clicks_mobile: 10,
+        clicks_tablet: 0,
+        impressions_desktop: 600,
+        impressions_mobile: 200,
+        impressions_tablet: 0,
+        sum_position_desktop: 2400,
+        sum_position_mobile: 800,
+        sum_position_tablet: 0,
+      },
     ])
     await store.engine.writeDay({ ...tenant, table: 'pages', date: '2026-04-10', searchType: 'web' }, [
       { url: '/docs', date: '2026-04-10', clicks: 25, impressions: 500, sum_position: 1500 },
@@ -39,6 +72,13 @@ describe('gscdump open CLI command', () => {
     await recordInspections(store.dataSource, tenant, new Map(), [
       {
         url: 'https://example.com/docs',
+        inspectedAt: '2026-04-10T10:00:00Z',
+        indexStatus: 'PASS',
+        coverageState: 'Submitted and indexed',
+        lastCrawlTime: '2026-04-09T00:00:00Z',
+      },
+      {
+        url: 'https://blog.example.com/pricing',
         inspectedAt: '2026-04-10T10:00:00Z',
         indexStatus: 'PASS',
         coverageState: 'Submitted and indexed',
@@ -91,13 +131,15 @@ describe('gscdump open CLI command', () => {
         'open',
         'sites',
         'example.com',
+        'example.com:clicks',
         'example.com:pages',
         'example.com:indexing',
         'example.com:sitemaps',
         'example.com:tables',
         'https://example.com/docs',
+        'https://example.com/pricing',
         '--days',
-        '7',
+        '2',
       ],
       environment: { GSCDUMP_DATA_DIR: dataDir, GSCDUMP_NO_SKILL_CHECK: '1', NO_COLOR: '1' },
     })
@@ -105,12 +147,18 @@ describe('gscdump open CLI command', () => {
     expect(code).toBe(0)
     const output = stdout.join('\n')
     expect(output).toContain('example.com')
+    expect(output).toContain('devices: DESKTOP 45, MOBILE 15')
+    // Comparison window (Apr 7..8) is unsynced (store starts Apr 9), so no fabricated delta arrow appears for clicks
+    expect(output).toContain('clicks 60, impressions 1200')
     expect(output).toContain('/docs')
-    expect(output).toContain('1 indexed, 1 not indexed, 0 pending of 2 checked URLs')
+    expect(output).toContain('2 indexed, 1 not indexed, 0 pending of 3 checked URLs')
     expect(output).toContain('/sitemap.xml')
     expect(output).toContain('pages(')
     expect(output).toContain('verdict PASS, coverage "Submitted and indexed"')
     expect(output).toContain('"gscdump docs"')
+    // https://example.com/pricing must NOT match https://blog.example.com/pricing
+    expect(output).toContain('example.com/pricing')
+    expect(output).toContain('indexing: no stored URL Inspection verdict (unknown)')
   })
 
   it('supports --json output with structured opened target metadata', async () => {

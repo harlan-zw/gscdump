@@ -369,4 +369,147 @@ describe('@gscdump/sdk/open', () => {
     expect(opened[1]?._tag).toBe('Opened')
     expect(opened[1]?.text).toContain('connection unconnected')
   })
+
+  it('respects target days= filter over default startDate/endDate, preserves long page filters, and forwards sort', async () => {
+    const readAnalytics = vi.fn(async (_site, query) => ({
+      window: query.window,
+      coverage: { startDate: '2026-01-01', endDate: '2026-04-12', complete: true },
+      totals: { clicks: 10, impressions: 1000, ctr: 0.01, position: 5 },
+      prevTotals: null,
+      rows: [{ key: '/high-impr', clicks: 10, impressions: 1000, ctr: 0.01, position: 5 }],
+      totalRows: 1,
+    }))
+    const adapter = createFakeAdapter({ readAnalytics })
+    const longPath = `/${'segment/'.repeat(25)}end`
+    expect(longPath.length).toBeGreaterThan(160)
+
+    const opened = await openTargets(adapter, {
+      targets: [
+        'example.com:pages,days=7,sort=impressions',
+        `example.com:queries,page=${longPath}`,
+      ],
+      startDate: '2026-02-01',
+      endDate: '2026-02-28',
+      now: NOW,
+    })
+
+    expect(opened.every(r => r._tag === 'Opened')).toBe(true)
+    expect(readAnalytics).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        kind: 'pages',
+        sort: 'impressions',
+        window: expect.objectContaining({ startDate: '2026-04-06', endDate: '2026-04-12' }),
+      }),
+    )
+    expect(readAnalytics).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        kind: 'page-queries',
+        page: longPath,
+      }),
+    )
+  })
+
+  it('prints unknown instead of 0 for missing prior rows when comparison is truncated and skips partial hosted comparisons', async () => {
+    const rows50 = Array.from({ length: 50 }, (_, i) => ({
+      page: `/p-${i}`,
+      clicks: 100 - i,
+      impressions: 1000,
+      ctr: 0.1,
+      position: 3,
+    }))
+    const prevRows50 = Array.from({ length: 50 }, (_, i) => ({
+      page: `/other-${i}`,
+      clicks: 90 - i,
+      impressions: 900,
+      ctr: 0.1,
+      position: 4,
+    }))
+    const queryAnalyticsRows = vi.fn()
+      .mockResolvedValueOnce({ data: { rows: rows50 }, meta: { requestId: 'r1', surface: 'analytics', version: '1.0', sourceName: 'primary', sourceKind: 'sql', queryMs: 1 } })
+      .mockResolvedValueOnce({ data: { rows: prevRows50 }, meta: { requestId: 'r2', surface: 'analytics', version: '1.0', sourceName: 'primary', sourceKind: 'sql', queryMs: 1 } })
+      .mockResolvedValueOnce({ data: { rows: [{ date: '2026-04-12', clicks: 20, impressions: 200, ctr: 0.1, position: 3 }] }, meta: { requestId: 'r3', surface: 'analytics', version: '1.0', sourceName: 'primary', sourceKind: 'sql', queryMs: 1 } })
+
+    const client = { queryAnalyticsRows } as unknown as GscdumpV1Client
+    const fullSite: OpenSiteEntry = { ...SAMPLE_SITE, oldestDateSynced: '2026-01-01', newestDateSynced: '2026-04-12' }
+    const partialSite: OpenSiteEntry = { ...SAMPLE_SITE, siteId: 's_02', siteUrl: 'sc-domain:partial.com', host: 'partial.com', oldestDateSynced: '2026-04-01', newestDateSynced: '2026-04-12' }
+    const adapter = createHostedOpenAdapter({ client, sites: [fullSite, partialSite], now: NOW })
+
+    // Direct readAnalytics with 200 rows matching the fetch cap triggers truncation -> prevClicks is null (unknown), not 0
+    const rows200 = Array.from({ length: 200 }, (_, i) => ({
+      page: `/p-${i}`,
+      clicks: 300 - i,
+      impressions: 1000,
+      ctr: 0.1,
+      position: 3,
+    }))
+    const prevRows200 = Array.from({ length: 200 }, (_, i) => ({
+      page: `/other-${i}`,
+      clicks: 250 - i,
+      impressions: 900,
+      ctr: 0.1,
+      position: 4,
+    }))
+    const truncClient = {
+      queryAnalyticsRows: vi.fn()
+        .mockResolvedValueOnce({ data: { rows: rows200 }, meta: { requestId: 't1', surface: 'analytics', version: '1.0', sourceName: 'primary', sourceKind: 'sql', queryMs: 1 } })
+        .mockResolvedValueOnce({ data: { rows: prevRows200 }, meta: { requestId: 't2', surface: 'analytics', version: '1.0', sourceName: 'primary', sourceKind: 'sql', queryMs: 1 } }),
+    } as unknown as GscdumpV1Client
+    const truncAdapter = createHostedOpenAdapter({ client: truncClient, sites: [fullSite], now: NOW })
+    const truncRes = await truncAdapter.readAnalytics(fullSite, {
+      kind: 'pages',
+      window: { startDate: '2026-04-06', endDate: '2026-04-12', comparison: { startDate: '2026-03-30', endDate: '2026-04-05' } },
+      searchType: 'web',
+      limit: 15,
+      includeComparison: true,
+    })
+    expect(truncRes.rowsTruncated).toBe(true)
+    expect(truncRes.rows?.find(r => r.key === '/p-0')?.prevClicks).toBeNull()
+    expect(truncRes.rows?.find(r => r.key === '/other-0')).toBeUndefined()
+
+    const res = await adapter.readAnalytics(fullSite, {
+      kind: 'pages',
+      window: { startDate: '2026-04-06', endDate: '2026-04-12', comparison: { startDate: '2026-03-30', endDate: '2026-04-05' } },
+      searchType: 'web',
+      limit: 50,
+      includeComparison: true,
+    })
+    // Since query returned 50 < 200 (not truncated), prevClicks=0
+    expect(res.rows?.find(r => r.key === '/p-0')?.prevClicks).toBe(0)
+
+    // Partial comparison window on partial.com (oldest 2026-04-01 < comparison start 2026-03-30 is false): must NOT run comparison query
+    const partialRes = await adapter.readAnalytics(partialSite, {
+      kind: 'timeseries',
+      window: { startDate: '2026-04-06', endDate: '2026-04-12', comparison: { startDate: '2026-03-30', endDate: '2026-04-05' } },
+      searchType: 'web',
+      includeComparison: true,
+    })
+    expect(partialRes.prevTotals).toBeNull()
+    expect(queryAnalyticsRows).toHaveBeenCalledTimes(3)
+  })
+
+  it('requires same host for hosted page inspection fallback match', async () => {
+    const client = {
+      listSiteIndexingUrls: vi.fn(async () => ({
+        data: {
+          urls: [{
+            url: 'https://blog.example.com/pricing',
+            verdict: 'PASS',
+            coverageState: 'Submitted and indexed',
+            lastCrawlTime: '2026-04-10T00:00:00Z',
+            lastCheckedAt: '2026-04-11T00:00:00Z',
+            googleCanonical: null,
+            userCanonical: null,
+          }],
+          pagination: { total: 1, limit: 100, offset: 0, hasMore: false },
+          meta: { siteUrl: 'sc-domain:example.com', status: 'all', issue: null },
+        },
+        meta: { requestId: 'r1', surface: 'partner', version: '1.0' },
+      })),
+    } as unknown as GscdumpV1Client
+    const adapter = createHostedOpenAdapter({ client, sites: [SAMPLE_SITE], now: NOW })
+    const result = await adapter.readPageInspection(SAMPLE_SITE, 'https://example.com/pricing')
+    expect(result.found).toBe(false)
+  })
 })
