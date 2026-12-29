@@ -12,9 +12,9 @@ import type {
   OpenSortKey,
   OpenWindow,
 } from './types'
-import { GSC_SEARCH_TYPES, OPEN_MAX_DAYS, OPEN_TARGET_MAX_CHARS, parseOpenTarget } from '@gscdump/contracts'
+import { GSC_SEARCH_TYPES, OPEN_ITEMS_MAX, OPEN_MAX_DAYS, OPEN_TARGET_MAX_CHARS, parseOpenTarget } from '@gscdump/contracts'
 import { change, count, ctrText, day, formatDataStates, lines, pathOf, percent, quoted, table, visibleLine } from './text'
-import { domainPropertyHost, hostOfSiteUrl, noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
+import { domainPropertyHost, hostOfSiteUrl, inclusiveDayCount, isSameUrl, noticesFromSiteDataStates, OpenFailure, resolveOpenWindow } from './types'
 
 export interface ViewContext {
   adapter: OpenAdapter
@@ -110,6 +110,11 @@ function part<T>(settled: Settled<T>, label: string, render: (data: T) => string
   return settled._tag === 'Unknown' ? `${label}: unknown. ${visibleLine(settled.reason)}` : render(settled.data)
 }
 
+/** What the source says about the figures of these reads, each line once. */
+function warningLines(...reads: readonly Settled<OpenAnalyticsResult>[]): string[] {
+  return [...new Set(reads.flatMap(read => read._tag === 'Read' ? (read.data.warnings ?? []).map(visibleLine) : []))]
+}
+
 function recordStates(ctx: ViewContext, states: readonly OpenDataStateNotice[] | undefined): void {
   if (!states?.length)
     return
@@ -172,6 +177,8 @@ function resolveCtxWindow(ctx: ViewContext): OpenWindow {
     throw new OpenFailure('Provide both startDate and endDate together.', 'invalid_filter')
   if (startDate && endDate && startDate > endDate)
     throw new OpenFailure('endDate must be on or after startDate.', 'invalid_filter')
+  if (startDate && endDate && inclusiveDayCount(startDate, endDate) > OPEN_MAX_DAYS)
+    throw new OpenFailure(`startDate to endDate can span at most ${OPEN_MAX_DAYS} days.`, 'invalid_filter')
   return resolveOpenWindow({
     days,
     startDate,
@@ -239,6 +246,18 @@ function sortDimensionRows(rows: readonly OpenDimensionRow[], sort: OpenSortKey)
   }
 }
 
+/** What a `sort=clicks-change` ranking could not see. */
+function changeSortNote(data: OpenAnalyticsResult, sort: OpenSortKey, noun: 'page' | 'query'): string | null {
+  const rows = data.rows ?? []
+  if (sort !== 'clicks-change' || rows.length === 0)
+    return null
+  if (rows.every(row => row.prevClicks === undefined))
+    return 'sort=clicks-change was not used, because no comparison window was read. Rows are in order of impressions.'
+  if (data.rowsTruncated)
+    return `The source has more rows than one read returns. A ${noun} that is not in this ranking can have a larger change. unknown means that a row was not in the comparison read.`
+  return null
+}
+
 function parseSortFilter(raw: string | undefined, fallback: OpenSortKey = 'clicks'): OpenSortKey {
   if (!raw)
     return fallback
@@ -286,9 +305,8 @@ export async function renderSites(
       warnings.push(...fleet.warnings)
   }
   else {
-    if (sites.length > siteLimit)
-      warnings.push(`This ranking covers only the first ${siteLimit} Sites.`)
-    const settled = await mapParallel(sites.slice(0, siteLimit), async (site): Promise<OpenFleetSiteRow> => {
+    // Read every Site before the ranking: the largest drop can be in the last one.
+    const settled = await mapParallel(sites, async (site): Promise<OpenFleetSiteRow> => {
       try {
         const res = await adapter.readAnalytics(site, {
           kind: 'timeseries',
@@ -346,6 +364,7 @@ export async function renderSites(
   const siteById = new Map(sites.map(site => [site.siteId, site]))
   const collectedStates: OpenDataStateNotice[] = []
   const shown = fleetRows.slice(0, siteLimit)
+  const notShown = fleetRows.slice(siteLimit).map(row => row.host)
   const tableRows = shown.map((row) => {
     const siteEntry = siteById.get(row.siteId)
     const rowStates: OpenDataStateNotice[] = [...(row.dataStates ?? [])]
@@ -407,6 +426,7 @@ export async function renderSites(
     shown.length > 0
       ? table(['site', 'clicks', 'impressions', 'ctr', 'pos', 'coverage', 'state'], tableRows)
       : 'No Sites are available.',
+    notShown.length > 0 && `not shown: ${notShown.slice(0, OPEN_ITEMS_MAX).join(', ')}${notShown.length > OPEN_ITEMS_MAX ? ` and ${notShown.length - OPEN_ITEMS_MAX} more Sites` : ''}. These Sites come after the rows above. Open them by host.`,
     ...formatDataStates(collectedStates),
     ...warnings.map(visibleLine),
     shown.length > 0 && 'unknown means no impressions are stored or the read was unavailable, never zero.',
@@ -444,6 +464,7 @@ export async function renderSite(ctx: ViewContext): Promise<{ text: string, wind
         return `search: ${emptySearchNotice(ctx, data.coverage)}`
       return `search (${searchType}): ${metricsSummaryLine(data.totals ?? ZERO_METRICS, data.prevTotals)}`
     }),
+    ...warningLines(trend),
     part(indexing, 'indexing', (data) => {
       if (data.totalUrls === 0)
         return 'indexing: no stored URL Inspection verdicts (unknown, not zero or indexed)'
@@ -502,7 +523,7 @@ async function renderClicks(ctx: ViewContext): Promise<{ text: string, window: O
     ...formatDataStates(ctx.dataStates),
     coverageLine(trend.coverage),
     metricsSummaryLine(trend.totals ?? ZERO_METRICS, trend.prevTotals),
-    ...(trend.warnings ?? []).map(visibleLine),
+    ...warningLines({ _tag: 'Read', data: trend }, pages, queries, devices, countries),
     part(pages, 'pages', (data) => {
       const rows = sortDimensionRows(data.rows ?? [], 'clicks').slice(0, limit)
       if (!rows.length) {
@@ -607,7 +628,7 @@ async function renderPages(ctx: ViewContext): Promise<{ text: string, window: Op
     sorted.length > 0
       ? table(['page', 'clicks', 'impressions', 'ctr', 'pos'], sorted.map(row => [pathOf(row.key), ...dimensionCells(row, hasComp)]))
       : emptySearchNotice(ctx, data.coverage),
-    data.rowsTruncated && sort === 'clicks-change' && 'clicks-change ranks rows within the top fetched rows by clicks; unknown means a row fell outside the comparison slice.',
+    changeSortNote(data, sort, 'page'),
     ...(data.warnings ?? []).map(visibleLine),
     'filters: days, startDate, endDate, searchType, limit, sort=clicks|impressions|clicks-change|position, page',
   )
@@ -653,7 +674,7 @@ async function renderQueries(ctx: ViewContext): Promise<{ text: string, window: 
             ? `queries: unknown (${unavailableReason})`
             : 'No search queries reported for this page in this window. Google omits rare queries, so the page can still hold clicks.')
         : emptySearchNotice(ctx, data.coverage),
-    data.rowsTruncated && sort === 'clicks-change' && 'clicks-change ranks rows within the top fetched rows by clicks; unknown means a row fell outside the comparison slice.',
+    changeSortNote(data, sort, 'query'),
     sorted.length > 0 && 'Google omits rare queries, so listed query clicks can be lower than Site or page totals.',
     ...(data.warnings ?? []).map(visibleLine),
     'filters: days, startDate, endDate, searchType, limit, sort=clicks|impressions|clicks-change|position, page, query',
@@ -682,28 +703,32 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
   // Exact-URL lookup mode: `--at example.com:indexing /a /b`
   if (ctx.items.length > 0) {
     const lookupHost = ctx.targetHost ?? host
-    const urls = ctx.items.map(item => HTTP_SCHEME_RE.test(item) ? item : `https://${lookupHost}${item.startsWith('/') ? item : `/${item}`}`)
+    const scheme = /^http:/i.test(ctx.site.siteUrl) ? 'http' : 'https'
+    const urls = ctx.items.map(item => HTTP_SCHEME_RE.test(item) ? item : `${scheme}://${lookupHost}${item.startsWith('/') ? item : `/${item}`}`)
     if (ctx.adapter.mode === 'hosted' && (lookupHost !== host || urls.some(url => hostOfSiteUrl(url) !== host)))
       throw new OpenFailure(`Use URLs on the registered host ${host} for this Site.`, 'invalid_target')
     const lookups = await mapParallel(urls, async (url) => {
       const inspection = await ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal })
       recordStates(ctx, inspection.dataStates)
       // A Page can describe a nearby stored URL. Each batch row is an exact lookup.
-      return { url, inspection: inspection.found && inspection.url === url ? inspection : null }
+      const exact = inspection.found && isSameUrl(inspection.url, url)
+      return { url, inspection: exact ? inspection : null, missing: inspection.incomplete ? 'not_checked' : 'not_inspected' }
     })
-    const rows = lookups.map(({ url, inspection }) => [
+    const rows = lookups.map(({ url, inspection, missing }) => [
       quoted(url, OPEN_TARGET_MAX_CHARS),
-      inspection ? (inspection.verdict ?? 'unknown') : 'not_inspected',
+      inspection ? (inspection.verdict ?? 'unknown') : missing,
       inspection ? quoted(inspection.coverageState ?? 'unknown', 60) : 'unknown',
       inspection ? day(inspection.lastCrawlTime) : '-',
-      inspection ? day(inspection.lastCheckedAt) : 'never',
+      inspection ? day(inspection.lastCheckedAt) : '-',
     ])
+    const says = (verdict: string): boolean => lookups.some(({ inspection, missing }) => !inspection && missing === verdict)
     return {
       text: lines(
         `${lookupHost}:indexing  ${ctx.items.length} URLs checked against stored Google URL Inspection verdicts`,
         ...formatDataStates(ctx.dataStates),
         table(['url', 'verdict', 'coverage state', 'last crawl', 'checked'], rows),
-        'not_inspected means no stored URL Inspection verdict was found; it does not mean excluded or indexed.',
+        says('not_checked') && 'not_checked means the lookup stopped before the end of the stored verdicts. A verdict can exist.',
+        `not_inspected means no stored URL Inspection verdict was found; it does not mean excluded or indexed.${ctx.adapter.mode === 'hosted' && says('not_inspected') ? ' The Hosted list can leave out a URL that is not in the current Sitemaps.' : ''}`,
       ),
     }
   }
@@ -966,7 +991,10 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
         return `search: ${emptySearchNotice(ctx, data.coverage)}`
       return `search: ${metricsSummaryLine(data.totals ?? ZERO_METRICS, data.prevTotals)}`
     }),
+    ...warningLines(trend, queries),
     part(inspection, 'indexing', (data) => {
+      if (!data.found && data.incomplete)
+        return `indexing: not checked (unknown)${data.note ? `. ${visibleLine(data.note)}` : ''}`
       if (!data.found)
         return `indexing: no stored URL Inspection verdict (unknown)${data.note ? `. ${visibleLine(data.note)}` : ''}`
       const canonicalNote = data.googleCanonical && data.userCanonical && data.googleCanonical !== data.userCanonical
@@ -992,7 +1020,6 @@ export async function renderPage(ctx: ViewContext, url: string, path: string): P
         'Google omits rare queries, so page clicks can exceed listed query clicks.',
       )
     }),
-    ...(trend._tag === 'Read' ? (trend.data.warnings ?? []).map(visibleLine) : []),
     hasHostMetrics
       ? `next: ${host}:daily,page=${path} | ${host}:queries,page=${path} | ${host}:indexing`
       : `next: ${pageHost}:indexing`,

@@ -9,8 +9,8 @@ const GLOBAL_OPTIONS = new Set(['help', 'h', 'version', 'no-color'])
 
 /** `sql` takes a statement, and a statement can start with a comment: `-- the last month`. */
 const FREE_TEXT = 'statement'
-/** This argument takes every word that is left. */
-const WORD_LIST = 'urls'
+/** These arguments take every word that is left. */
+const WORD_LISTS = ['urls', 'targets']
 
 /**
  * The first word after `--` that the command cannot use. Without this check,
@@ -21,7 +21,7 @@ function unusableWord(definitions: ArgsDef, words: readonly string[], after: rea
   const names = Object.keys(definitions).filter(name => definitions[name]?.type === 'positional')
   if (names.includes(FREE_TEXT))
     return undefined
-  const room = names.includes(WORD_LIST) ? Infinity : Math.max(0, names.length - words.length)
+  const room = WORD_LISTS.some(name => names.includes(name)) ? Infinity : Math.max(0, names.length - words.length)
   return after.find((word, index) => word.startsWith('-') || index >= room)
 }
 

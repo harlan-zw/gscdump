@@ -4,7 +4,7 @@ import type { OpenAdapter, OpenedTarget, OpenRequest, OpenSiteEntry } from './ty
 import { OPEN_ITEMS_MAX, OPEN_MAX_DAYS, OPEN_TARGETS_MAX, parseOpenTarget } from '@gscdump/contracts'
 import { createHostedOpenAdapter } from './hosted'
 import { formatDataStates, lines, visibleLine } from './text'
-import { matchOpenSite, OpenFailure } from './types'
+import { inclusiveDayCount, matchOpenSite, OpenFailure } from './types'
 import { mapParallel, renderList, renderPage, renderSite, renderSites } from './views'
 
 export { createHostedOpenAdapter } from './hosted'
@@ -67,6 +67,25 @@ function wireBytes(text: string): number {
 }
 
 /**
+ * One text that is larger than the budget on its own, such as 100 long URLs.
+ * It loses rows, never its header or its last line, which explains the rows.
+ */
+function cutText(text: string, maxBytes: number): string {
+  const [header = '', ...rest] = text.split('\n')
+  const last = rest.pop()
+  const kept = [header]
+  const notice = (missing: number): string => `${missing} lines not shown because the reply reached its byte budget. Use fewer targets or add limit=<rows>.`
+  let bytes = wireBytes([header, notice(rest.length), last ?? ''].join('\n'))
+  for (const line of rest) {
+    bytes += wireBytes(line)
+    if (bytes > maxBytes)
+      break
+    kept.push(line)
+  }
+  return lines(...kept, notice(rest.length - kept.length + 1), last)
+}
+
+/**
  * Join opened target texts up to `maxBytes`, naming any targets omitted so no
  * requested target disappears silently.
  */
@@ -76,9 +95,13 @@ export function fittedOpenText(opened: readonly OpenedTarget[], maxBytes = DEFAU
   let bytes = 0
   for (const entry of opened) {
     const size = wireBytes(entry.text)
-    if (shown.length === 0 || bytes + size <= maxBytes) {
+    if (bytes + size <= maxBytes) {
       shown.push(entry.text)
       bytes += size
+    }
+    else if (shown.length === 0) {
+      shown.push(cutText(entry.text, maxBytes))
+      bytes = maxBytes
     }
     else {
       omitted.push(entry.target)
@@ -107,6 +130,8 @@ function validateRequestBounds(request: OpenRequest): string | null {
     return 'endDate must be YYYY-MM-DD.'
   if (startDate && endDate && startDate > endDate)
     return 'endDate must be on or after startDate.'
+  if (startDate && endDate && inclusiveDayCount(startDate, endDate) > OPEN_MAX_DAYS)
+    return `startDate to endDate can span at most ${OPEN_MAX_DAYS} days.`
   return null
 }
 

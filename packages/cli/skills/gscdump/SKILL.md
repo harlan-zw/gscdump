@@ -355,9 +355,12 @@ gscdump open --at example.com:indexing /pricing /docs
 ```
 
 - Targets: `sites`, `<host>`, `<host>:<list>[,key=value]`, or a full Page URL (`https://<host>/<path>`).
+- When two Sites have the same host, use the Site ID that the error names, for example `d_example.com:pages`.
 - Lists: `clicks`, `daily`, `pages`, `queries`, `indexing`, `sitemaps`, `bing`, `tables`.
-- Pass `--days N`, `--start`/`--end`, `--type <searchType>`, `--mode local|hosted`, or `--json` for structured output.
+- Pass `--days N`, `--start`/`--end`, `--type <searchType>`, `--mode local|hosted`, or `--json` for structured output. One window has at most 486 days.
 - Output preserves date coverage, Site data states (`no_data`, `partial`, `stale`, `paused`, `sync_failed`, `unconnected`), and Count freshness. `unknown` never means zero.
+- `not_inspected` means that no stored verdict was found. `not_checked` means that the lookup stopped early, so a verdict can exist. Neither one is an indexing verdict.
+- `The host is not verified for <dates>` means that the figures for these dates can include other hosts. Say so when you use them.
 
 ## Sync before local analysis
 

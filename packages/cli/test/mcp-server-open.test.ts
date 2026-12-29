@@ -118,4 +118,19 @@ describe('local MCP open tool', () => {
     expect(batchAt.isError, resultText(batchAt)).not.toBe(true)
     expect(resultText(batchAt)).toContain('25 URLs checked')
   })
+
+  it('keeps one large at batch in the reply limit and says what is missing', async () => {
+    const result = await client.callTool({
+      name: 'open',
+      arguments: {
+        at: 'example.com:indexing',
+        targets: ['/a', ...Array.from({ length: 99 }, (_, i) => `/${i}/${'x'.repeat(1_900)}`)],
+      },
+    }) as CallToolResult
+    const text = resultText(result)
+    expect(result.isError).not.toBe(true)
+    expect(text.length).toBeLessThan(90_000)
+    expect(text).toContain('"https://example.com/a"  PASS')
+    expect(text).toMatch(/\d+ lines not shown because the reply reached its byte budget/)
+  })
 })

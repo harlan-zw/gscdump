@@ -49,8 +49,8 @@ it('refuses an option after -- in every command, and every word that the command
       if (!refusal?.includes(JSON.stringify(word)))
         accepted.push(`${given.join(' ')} -- ${word}: ${refusal ?? 'runs'}`)
     }
-    // A list of URLs can go on after --. Every other command has all its words.
-    if (!positionals.some(([name]) => name === 'urls') && !(await checkCliArgs(main, [...given, '--', 'extra'])))
+    // A list of URLs or targets can go on after --. Every other command has all its words.
+    if (!positionals.some(([name]) => name === 'urls' || name === 'targets') && !(await checkCliArgs(main, [...given, '--', 'extra'])))
       accepted.push(`${given.join(' ')} -- extra: runs`)
   }
   expect(accepted).toEqual([])
@@ -60,6 +60,8 @@ it('refuses an option after -- in every command, and every word that the command
   expect(await checkCliArgs(main, ['sites', 'connect', '--', 'example.com'])).toBeUndefined()
   expect(await checkCliArgs(main, ['indexing', 'inspect', '--yes', '--', 'https://example.com/a', 'https://example.com/b'])).toBeUndefined()
   expect(await checkCliArgs(main, ['sql', '--', '-- a comment'])).toBeUndefined()
+  expect(await checkCliArgs(main, ['open', '--', 'example.com', 'example.com:clicks'])).toBeUndefined()
+  expect(await checkCliArgs(main, ['open', 'example.com', '--', 'example.com:clicks', 'example.com:pages'])).toBeUndefined()
 })
 
 it('changes nothing for a person who asked for help', async () => {

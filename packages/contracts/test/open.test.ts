@@ -32,6 +32,15 @@ describe('open target contracts', () => {
     })
   })
 
+  it('parses the Site IDs of a Local Store', () => {
+    for (const id of ['d_example.com', 'h_example.com', 'h_example.com_Blog', 'sc-creator-profile_ab12']) {
+      expect(parseOpenTarget(id)).toEqual({ _tag: 'Ok', value: { _tag: 'Site', site: id, host: null } })
+      expect(parseOpenTarget(`${id}:pages`)).toMatchObject({ _tag: 'Ok', value: { _tag: 'List', site: id, host: null } })
+    }
+    expect(parseOpenTarget('d_')._tag).toBe('Err')
+    expect(parseOpenTarget('x_example.com')._tag).toBe('Err')
+  })
+
   it('parses every supported list and key=value filters', () => {
     for (const list of OPEN_LISTS) {
       expect(parseOpenTarget(`example.com:${list}`)).toEqual({
@@ -115,6 +124,9 @@ describe('open target contracts', () => {
     expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], startDate: '2026-03-01' }).success).toBe(false)
     expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], startDate: '2026-03-28', endDate: '2026-03-01' }).success).toBe(false)
     expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], days: 0 }).success).toBe(false)
+    // Dates have the same limit as days: 486.
+    expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], startDate: '2024-12-01', endDate: '2026-03-31' }).success).toBe(true)
+    expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], startDate: '2024-11-30', endDate: '2026-03-31' }).success).toBe(false)
     expect(openTargetsRequestSchema.safeParse({ targets: ['sites'], days: 28 }).success).toBe(true)
   })
 })
