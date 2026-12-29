@@ -681,14 +681,15 @@ async function renderIndexing(ctx: ViewContext): Promise<{ text: string }> {
       const url = HTTP_SCHEME_RE.test(item) ? item : `https://${lookupHost}${item.startsWith('/') ? item : `/${item}`}`
       const inspection = await ctx.adapter.readPageInspection(ctx.site, url, { signal: ctx.signal })
       recordStates(ctx, inspection.dataStates)
-      return { url, inspection }
+      // A Page can describe a nearby stored URL. Each batch row is an exact lookup.
+      return { url, inspection: inspection.found && inspection.url === url ? inspection : null }
     })
     const rows = lookups.map(({ url, inspection }) => [
       quoted(url, OPEN_TARGET_MAX_CHARS),
-      inspection.found ? (inspection.verdict ?? 'unknown') : 'not_inspected',
-      inspection.found ? quoted(inspection.coverageState ?? 'unknown', 60) : 'unknown',
-      inspection.found ? day(inspection.lastCrawlTime) : '-',
-      inspection.found ? day(inspection.lastCheckedAt) : 'never',
+      inspection ? (inspection.verdict ?? 'unknown') : 'not_inspected',
+      inspection ? quoted(inspection.coverageState ?? 'unknown', 60) : 'unknown',
+      inspection ? day(inspection.lastCrawlTime) : '-',
+      inspection ? day(inspection.lastCheckedAt) : 'never',
     ])
     return {
       text: lines(

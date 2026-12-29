@@ -624,6 +624,28 @@ describe('@gscdump/sdk/open', () => {
     expect(list?.text).toContain('https://example.com/old')
   })
 
+  it('shows only exact stored URLs in indexing batches', async () => {
+    const adapter = createFakeAdapter({
+      readPageInspection: async (_site, url) => ({
+        found: true,
+        url: 'https://example.com/docs/',
+        verdict: url === 'https://example.com/docs/' ? 'PASS' : 'NEUTRAL',
+        coverageState: 'Indexed',
+        lastCrawlTime: null,
+        lastCheckedAt: null,
+      }),
+    })
+    const [batch] = await openTargets(adapter, {
+      at: 'example.com:indexing',
+      targets: ['/docs', 'http://example.com/docs/', '/docs/'],
+      now: NOW,
+    })
+    expect(batch?.text).toContain('"https://example.com/docs"  not_inspected')
+    expect(batch?.text).toContain('"http://example.com/docs/"  not_inspected')
+    expect(batch?.text).toContain('"https://example.com/docs/"  PASS')
+    expect(batch?.text).not.toContain('NEUTRAL')
+  })
+
   it('rejects a full Page URL on a different URL-prefix host', async () => {
     const adapter = createFakeAdapter({
       listSites: async () => [{ ...SAMPLE_SITE, siteUrl: 'https://www.example.com/', host: 'www.example.com' }],
