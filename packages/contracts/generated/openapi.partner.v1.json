@@ -43656,7 +43656,7 @@
                 "properties": {
                   "preview": {
                     "additionalProperties": false,
-                    "description": "The whole answer of partner.sites.registered_host.preview when its _tag is eligible. Change nothing in it.",
+                    "description": "The data of the answer of partner.sites.registered_host.preview, without its meta, when the _tag is eligible. Change nothing in it.",
                     "properties": {
                       "_tag": {
                         "const": "eligible",

@@ -28,7 +28,7 @@ function inputs(operation: HttpV1OperationDefinition): [path: string, descriptio
       return []
     const root = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as JsonSchema
     const seen = new Set<JsonSchema>()
-    const found = new Map<string, string>()
+    const found: [path: string, description: string][] = []
     const walk = (node: JsonSchema, path: string): void => {
       const resolved = node.$ref ? node.$ref === '#' ? root : root.$defs![node.$ref.slice('#/$defs/'.length)]! : node
       if (seen.has(resolved))
@@ -36,17 +36,17 @@ function inputs(operation: HttpV1OperationDefinition): [path: string, descriptio
       seen.add(resolved)
       for (const [name, property] of Object.entries(resolved.properties ?? {})) {
         const at = `${path}.${name}`
-        found.set(at, property.description ?? '')
+        found.push([at, property.description ?? ''])
         if (!COPIED.has(name))
           walk(property, at)
       }
       if (resolved.items)
         walk(resolved.items, path)
-      for (const option of [...resolved.anyOf ?? [], ...resolved.oneOf ?? [], ...resolved.allOf ?? []])
-        walk(option, path)
+      for (const [index, option] of [...resolved.anyOf ?? [], ...resolved.oneOf ?? [], ...resolved.allOf ?? []].entries())
+        walk(option, `${path}<${index}>`)
     }
     walk(root, `${operation.id} ${location}`)
-    return [...found]
+    return found
   })
 }
 

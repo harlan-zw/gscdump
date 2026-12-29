@@ -61,7 +61,7 @@ The host then needs its own files, in `gscdump.com`.
 
 ## Words for an input
 
-`gscdump api <operation> --schema` and the OpenAPI documents show these words. A person or an agent reads them before a call.
+The OpenAPI documents show these words. A person or an agent reads them before a call.
 A test fails for a query, path, header or body input without a description.
 
 ```ts

@@ -98,7 +98,7 @@ export const siteVersionPreviewSchema = z.discriminatedUnion('_tag', [
 ])
 
 export const siteVersionBeginRequestSchema = z.strictObject({
-  preview: eligible.describe('The whole answer of partner.sites.registered_host.preview when its _tag is eligible. Change nothing in it.'),
+  preview: eligible.describe('The data of the answer of partner.sites.registered_host.preview, without its meta, when the _tag is eligible. Change nothing in it.'),
 })
 export const siteVersionCandidateRequestSchema = z.strictObject({
   version: z.number().int().positive().describe('Version of the candidate, as partner.sites.registered_host.begin returned it.'),
