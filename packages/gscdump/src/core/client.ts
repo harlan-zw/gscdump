@@ -22,7 +22,10 @@ const GSC_API = 'https://searchconsole.googleapis.com'
 const INDEXING_API = 'https://indexing.googleapis.com'
 const SITE_VERIFICATION_API = 'https://www.googleapis.com/siteVerification/v1'
 
-/** Default deadline for each attempt of a direct Google API request, body included. A `signal` does not replace it. */
+/**
+ * Default deadline for each attempt of a direct Google API request, body included. A `signal` does
+ * not replace it. All attempts of a call together get a third more, 40 seconds by default.
+ */
 export const DEFAULT_GSC_REQUEST_TIMEOUT_MS = 30_000
 
 /**
@@ -159,7 +162,13 @@ interface CallState {
   /** The signal of the caller. Each attempt sends another one, which also has the deadline. */
   caller: AbortSignal | undefined
   waitMs: number
+  /** What all attempts together may still take. A wait between them does not count: Google asked for it. */
+  leftMs?: number
+  attempt?: { startedAt: number, limitMs: number }
 }
+
+/** A silent Google gets one full attempt, and then a third of the time for another one. */
+const TOTAL_DEADLINE_FACTOR = 4 / 3
 
 const CALL_STATE = Symbol('gscdump.callState')
 const SENT_ONCE = Symbol('gscdump.sentOnce')
@@ -177,6 +186,36 @@ const ONCE = { [SENT_ONCE]: true } as const satisfies GscFetchOptions
 
 function callStateOf(options: GscFetchOptions): CallState {
   return options[CALL_STATE] ??= { caller: options.signal ?? undefined, waitMs: 0 }
+}
+
+function startAttempt(options: FetchOptions): void {
+  const { signal, timeout } = options
+  if (!timeout)
+    return
+  const call = callStateOf(options)
+  call.leftMs ??= Math.round(timeout * TOTAL_DEADLINE_FACTOR)
+  const limitMs = Math.ceil(Math.min(timeout, call.leftMs))
+  call.attempt = { startedAt: Date.now(), limitMs }
+  const deadline = AbortSignal.timeout(limitMs)
+  options.signal = signal ? AbortSignal.any([signal, deadline]) : deadline
+}
+
+function endAttempt(options: FetchOptions): void {
+  const call = callStateOf(options)
+  if (call.leftMs === undefined || !call.attempt)
+    return
+  const { startedAt, limitMs } = call.attempt
+  call.leftMs -= options.signal?.aborted ? limitMs : Math.min(limitMs, Date.now() - startedAt)
+  if (call.leftMs <= 0)
+    options.retry = false
+}
+
+/** Reads the body inside the attempt, because ofetch does not repeat a call whose body breaks off. */
+async function fetchWithBody(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const response = await globalThis.fetch(input, init)
+  if (!response.body || (init as FetchOptions | undefined)?.responseType === 'stream')
+    return response
+  return new Response(await response.arrayBuffer(), response)
 }
 
 function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
@@ -256,11 +295,10 @@ export function createFetch(auth: Auth, options?: FetchOptions): $Fetch {
       }
       await runHooks(options?.onRequest, ctx)
       // Last, so that the time of a hook does not count. ofetch starts no deadline when there is a signal.
-      const { signal, timeout } = ctx.options
-      if (timeout)
-        ctx.options.signal = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
+      startAttempt(ctx.options)
     },
     async onRequestError(ctx) {
+      endAttempt(ctx.options)
       const callOptions: GscFetchOptions = ctx.options
       if (callOptions[SENT_ONCE] || callStateOf(callOptions).caller?.aborted)
         ctx.options.retry = false
@@ -272,12 +310,14 @@ export function createFetch(auth: Auth, options?: FetchOptions): $Fetch {
       const retryable = new Set(baseRetryStatusCodes)
       if (ctx.response.status === 403 && isQuota403(ctx.response._data))
         retryable.add(403)
-      if (ctx.options)
+      if (ctx.options) {
         ctx.options.retryStatusCodes = [...retryable]
+        endAttempt(ctx.options)
+      }
 
       await runHooks(options?.onResponseError, ctx)
     },
-  })
+  }, { fetch: fetchWithBody })
 }
 
 /** Per-call options. `signal` cancels the in-flight request (and, for `query`, the next page too). */

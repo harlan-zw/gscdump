@@ -59,10 +59,47 @@ describe('google request deadline', () => {
     ['without a signal', undefined],
     ['with a signal', new AbortController().signal],
   ])('asks Google again after a time out, %s', async (_, signal) => {
-    const { url, requests } = await serve(silent, silent, answer)
+    const { url, requests } = await serve(silent, answer)
 
-    await expect(createFetch('t', { timeout: 60, retry: 2, retryDelay: 0 })(url, { signal })).resolves.toEqual({ ok: true })
-    expect(requests()).toBe(3)
+    await expect(createFetch('t', { timeout: 600, retryDelay: 0 })(url, { signal })).resolves.toEqual({ ok: true })
+    expect(requests()).toBe(2)
+  })
+
+  it('gives up soon after the deadline when Google stays silent', async () => {
+    const { url, requests } = await serve(silent)
+    const started = performance.now()
+
+    await expect(createFetch('t', { timeout: 600, retryDelay: 0 })(url)).rejects.toThrow('timeout')
+    // One full attempt, and one that gets a third of the time.
+    expect(performance.now() - started).toBeLessThan(1_100)
+    expect(requests()).toBe(2)
+  })
+
+  it('does not count a wait that Google asked for', async () => {
+    const { url, requests } = await serve((request, response) => {
+      response.statusCode = 503
+      response.setHeader('retry-after', '1')
+      response.end()
+    }, answer)
+
+    await expect(createFetch('t', { timeout: 500 })(url)).resolves.toEqual({ ok: true })
+    expect(requests()).toBe(2)
+  })
+
+  it('asks again after an answer that stops inside its body', async () => {
+    const { url, requests } = await serve(stalled, answer)
+
+    await expect(createFetch('t', { timeout: 300, retryDelay: 0 })(url)).resolves.toEqual({ ok: true })
+    expect(requests()).toBe(2)
+  })
+
+  it('hands a streamed body on before it ends', async () => {
+    const { url } = await serve(stalled)
+
+    const body = await createFetch('t', { timeout: 300, retry: 0 })<ReadableStream, 'stream'>(url, { responseType: 'stream' })
+    const reader = (body as unknown as ReadableStream<Uint8Array>).getReader()
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('{"ok":')
+    await expect(reader.read()).rejects.toThrow('timeout')
   })
 
   it.each([
@@ -95,6 +132,16 @@ describe('google calls that use up a quota', () => {
     vi.stubGlobal('fetch', fetch)
 
     await expect(call()).rejects.toThrow('fetch failed')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends a URL Inspection once when its answer breaks off', async () => {
+    const fetch = vi.fn(async () => new Response(new ReadableStream({
+      start: controller => controller.error(new TypeError('terminated')),
+    }), { headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetch)
+
+    await expect(client().inspect(site, 'https://example.com/')).rejects.toThrow('terminated')
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
