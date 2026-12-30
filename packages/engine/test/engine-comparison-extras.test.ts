@@ -74,9 +74,9 @@ async function runComparison(
   const fileSets = { FILES: { table, partitions } }
   const baseCtx = { userId: ctx.userId, siteId: ctx.siteId }
   const [main, count, totalsRow] = await Promise.all([
-    engine.runSQL({ ctx: baseCtx, table, fileSets, sql: comparison.sql, params: comparison.params }),
-    engine.runSQL({ ctx: baseCtx, table, fileSets, sql: comparison.countSql, params: comparison.countParams }),
-    engine.runSQL({ ctx: baseCtx, table, fileSets, sql: totals.sql, params: totals.params }),
+    engine.runSQL({ searchType: 'web', ctx: baseCtx, table, fileSets, sql: comparison.sql, params: comparison.params }),
+    engine.runSQL({ searchType: 'web', ctx: baseCtx, table, fileSets, sql: comparison.countSql, params: comparison.countParams }),
+    engine.runSQL({ searchType: 'web', ctx: baseCtx, table, fileSets, sql: totals.sql, params: totals.params }),
   ])
   return {
     rows: main.rows,
@@ -104,7 +104,7 @@ async function runExtras(
   }
   const baseCtx = { userId: ctx.userId, siteId: ctx.siteId }
   const results = await Promise.all(extras.map(e =>
-    engine.runSQL({ ctx: baseCtx, table, fileSets, sql: e.sql, params: e.params }),
+    engine.runSQL({ searchType: 'web', ctx: baseCtx, table, fileSets, sql: e.sql, params: e.params }),
   ))
   return extras.map((e, i) => ({ key: e.key, rows: results[i]!.rows }))
 }
@@ -436,6 +436,7 @@ describe('queryCanonicalVariantsRollup (integration)', () => {
 
     // Materialised path: build the rollup over real DuckDB, decode the parquet.
     const results = await rebuildRollups({
+      searchType: 'web',
       engine: rollupEngine(engine),
       dataSource,
       ctx: { userId: 'u1', siteId: 's1' },

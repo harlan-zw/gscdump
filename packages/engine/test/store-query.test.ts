@@ -6,9 +6,10 @@ import type { Row, TableName } from '../src/storage'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { and, between, contains, country, date, eq, gsc, gte, impressions, inArray, or, page, query } from 'gscdump/query'
+import { and, between, contains, country, date, eq, gsc, gte, impressions, inArray, or, page, query, regex } from 'gscdump/query'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createNodeHarness, resetNodeDuckDB } from '../src/adapters/node'
+import { rebuildRollups } from '../src/rollups'
 
 let dir: string
 let store: NodeHarness
@@ -78,6 +79,14 @@ describe('store query', () => {
     expect(await read(gsc.select(query).where(where(eq(date, NEXT_DAY))).getState())).toMatchObject([{ query: 'nuxt seo', clicks: 1 }])
   })
 
+  it.each([
+    ['contains', contains(date, '2026-12')],
+    ['a regex', regex(date, '^2026')],
+    ['an impossible day', eq(date, '2026-13-45')],
+  ])('refuses %s on a date', async (_name, filter) => {
+    await expect(read(gsc.select(query).where(where(filter)).getState())).rejects.toMatchObject({ queryError: { kind: 'invalid-filter' } })
+  })
+
   it('returns up to 1,000 rows when the state sets no limit', async () => {
     await write('pages', NEXT_DAY, Array.from({ length: 1200 }, (_, i) => fact('url', `/p/${i}`, 1, 10, NEXT_DAY)))
     const rows = await read(gsc.select(page).where(between(date, NEXT_DAY, NEXT_DAY)).getState())
@@ -91,6 +100,29 @@ describe('store query scope', () => {
   it('adds all search types only when the caller asks for all', async () => {
     const { rows } = await store.engine.query({ userId: store.userId, siteId: 's', searchType: 'all' }, state)
     expect(rows).toMatchObject([{ country: 'usa', clicks: 100 }])
+  })
+
+  // JavaScript callers and casts skip the required type.
+  it('refuses an untyped caller that names no search type', async () => {
+    const tenant = { userId: store.userId, siteId: 's' }
+    await expect(store.engine.query(tenant as never, state)).rejects.toThrow(/searchType/)
+    await expect(store.engine.runSQL({ ctx: tenant, fileSets: { FILES: { table: 'countries' } }, sql: 'SELECT 1 FROM read_parquet({{FILES}})' } as never)).rejects.toThrow(/searchType/)
+  })
+
+  it('refuses a rollup without one search type, and writes nothing', async () => {
+    const written: string[] = []
+    const rebuild = (searchType: unknown) => rebuildRollups({
+      engine: { runSQL: opts => store.engine.runSQL(opts), listPartitions: async () => [] },
+      dataSource: { ...store.dataSource, write: async (key: string) => void written.push(key) },
+      ctx: { userId: store.userId, siteId: 's' },
+      defs: [{ id: 'fixed', windowDays: null, build: async () => 1 }],
+      searchType,
+    } as never)
+    await expect(rebuild(undefined)).rejects.toThrow(/searchType/)
+    await expect(rebuild('all')).rejects.toThrow(/searchType/)
+    expect(written).toEqual([])
+    await rebuild('web')
+    expect(written).toHaveLength(1)
   })
 
   it('refuses a state that asks for another search type than the context', async () => {

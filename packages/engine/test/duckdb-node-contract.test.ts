@@ -143,7 +143,7 @@ describe('contract: engine-duckdb-node vs engine-duckdb-wasm', () => {
     const runner = (sql: string): Promise<Array<Record<string, unknown>>> => handle.query(sql).then(rows => rows as Array<Record<string, unknown>>)
     await attachParquetIndex(runner, { tables })
 
-    const nodeSource = createEngineQuerySource({ engine, ctx: CTX })
+    const nodeSource = createEngineQuerySource({ searchType: 'web', engine, ctx: CTX })
 
     const wasmRunner = {
       query: (sql: string, params?: unknown[]) => handle.query(sql, params).then(rows => rows as Array<Record<string, unknown>>),

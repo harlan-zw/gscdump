@@ -20,6 +20,7 @@ describe('runSQL multi-table ambiguity', () => {
     const engine = makeEngine()
     await expect(
       engine.runSQL({
+        searchType: 'web',
         ctx: { userId: 'u1', siteId: 's1' },
         fileSets: {
           FILES: { table: 'pages' },
@@ -33,6 +34,7 @@ describe('runSQL multi-table ambiguity', () => {
   it('accepts multi-table fileSets when opts.table is explicit', async () => {
     const engine = makeEngine()
     const res = await engine.runSQL({
+      searchType: 'web',
       ctx: { userId: 'u1', siteId: 's1' },
       fileSets: {
         FILES: { table: 'pages' },

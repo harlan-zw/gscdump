@@ -266,6 +266,7 @@ describe('analysis sources', () => {
     ])
 
     const source = createEngineQuerySource({
+      searchType: 'web',
       engine,
       ctx: { userId: 'u1', siteId: 's1' },
     })

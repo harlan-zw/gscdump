@@ -131,6 +131,7 @@ describe('query_canonical_daily rollup (integration)', () => {
 
   async function buildDaily(engine: StorageEngine, dataSource: any): Promise<string> {
     const results = await rebuildRollups({
+      searchType: 'web',
       engine: rollupEngine(engine),
       dataSource,
       ctx: { userId: 'u1', siteId: 's1' },
@@ -167,7 +168,7 @@ describe('query_canonical_daily rollup (integration)', () => {
     }
   }
 
-  const ctx = { userId: 'u1', siteId: 's1', table: 'queries' as TableName }
+  const ctx = { userId: 'u1', siteId: 's1', table: 'queries' as TableName, searchType: 'web' as const }
 
   function byCanonical(rows: Array<Record<string, unknown>>) {
     return new Map(rows.map(r => [String(r.queryCanonical), {
@@ -393,6 +394,7 @@ describe('query_canonical_daily rollup (integration)', () => {
     let sawMidWindowPause = false
     while (!done) {
       const r = await rebuildCanonicalDailyResumable({
+        searchType: 'web',
         engine: rollupEngine(engine) as any,
         ctx: rCtx,
         dataSource,
@@ -439,6 +441,7 @@ describe('query_canonical_daily rollup (integration)', () => {
     const base = rollupEngine(engine)
     const sqlCalls: string[] = []
     const r = await rebuildCanonicalDailyResumable({
+      searchType: 'web',
       engine: {
         ...base,
         async runSQL(opts) {
@@ -474,6 +477,7 @@ describe('query_canonical_daily rollup (integration)', () => {
     const base = rollupEngine(engine)
     const sqlCalls: string[] = []
     const r = await rebuildCanonicalDailyResumable({
+      searchType: 'web',
       engine: {
         ...base,
         async runSQL(opts) {

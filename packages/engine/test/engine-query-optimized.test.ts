@@ -52,6 +52,7 @@ async function runOptimized(
   const partitions = enumeratePartitions(plan.dateRange.startDate, plan.dateRange.endDate)
   const { sql, params } = resolveToSQLOptimized(state, { adapter, siteId: undefined })
   const result = await engine.runSQL({
+    searchType: 'web',
     ctx: { userId: ctx.userId, siteId: ctx.siteId },
     table,
     fileSets: { FILES: { table, partitions } },

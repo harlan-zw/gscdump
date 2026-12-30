@@ -20,7 +20,7 @@ import type { ColumnDef } from '../schema'
 import { encodeJsonBigintSafe } from '@gscdump/lakehouse/bigint'
 import { encodeRowsToParquetFlex } from '../adapters/hyparquet'
 import { engineErrors } from '../errors'
-import { DEFAULT_SEARCH_TYPE } from '../layout'
+import { DEFAULT_SEARCH_TYPE, requireSearchType } from '../layout'
 import { isoDateToUtcMs } from './dates'
 
 export interface RollupCtx extends TenantCtx {
@@ -268,9 +268,18 @@ export interface RebuildRollupResult {
   error?: EngineError
 }
 
+/** A rollup holds one search type. A sum over all of them would overwrite the web rollup. */
+export function requireRollupSearchType(searchType: SearchType): SearchType {
+  const value: string = requireSearchType(searchType)
+  if (value === 'all')
+    throw new TypeError('A rollup holds one searchType. Build one rollup for each type.')
+  return searchType
+}
+
 export async function rebuildRollups(
   opts: RebuildRollupsOptions,
 ): Promise<RebuildRollupResult[]> {
+  const searchType = requireRollupSearchType(opts.searchType)
   const now = opts.now ?? (() => Date.now())
   const dataEndMs = opts.dataEndDate !== undefined ? isoDateToUtcMs(opts.dataEndDate) : null
   const results: RebuildRollupResult[] = []
@@ -284,7 +293,7 @@ export async function rebuildRollups(
     // slice — they always build once at the legacy/web path so their output
     // never lands under a per-slice prefix the read path won't look at. Slice-
     // aware defs honour the requested searchType.
-    const defSearchType = def.sliceOrthogonal === true ? DEFAULT_SEARCH_TYPE : opts.searchType
+    const defSearchType = def.sliceOrthogonal === true ? DEFAULT_SEARCH_TYPE : searchType
     try {
       const payload = await def.build({
         engine: opts.engine,

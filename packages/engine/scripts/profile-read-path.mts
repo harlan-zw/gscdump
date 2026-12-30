@@ -26,7 +26,7 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { createNodeDuckDBHandle, resetNodeDuckDB } from '../src/adapters/duckdb-node'
 import { createDuckDBExecutor } from '../src/duckdb'
-import { substituteNamedFiles } from '../src/parquet-plan'
+import { substituteNamedFiles } from '../src/named-files'
 import { collectSpans } from '../src/profile'
 
 // Table-agnostic: COUNT(*) still opens + scans every file without assuming any

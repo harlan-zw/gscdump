@@ -339,6 +339,10 @@ export function buildLogicalComparisonPlanResult(
   if (!previousResult.ok)
     return previousResult
 
+  // Both windows share the row conditions, so a day of one window empties the other.
+  if ([currentResult.value, previousResult.value].some(plan => plan.filteredDimensions.includes('date')))
+    return err(queryErrors.comparedDateFilter())
+
   const usesMultipleDatasets = currentResult.value.dataset !== previousResult.value.dataset
   if (usesMultipleDatasets && !capabilities.multiDataset)
     return err(queryErrors.unsupportedCapability('multiDataset', 'logical comparison plan'))

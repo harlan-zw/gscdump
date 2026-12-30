@@ -40,6 +40,7 @@ describe('engine read path honors AbortSignal', () => {
     controller.abort(new DOMException('cancelled', 'AbortError'))
 
     await expect(engine.runSQL({
+      searchType: 'web',
       ctx: { userId: 'u1', siteId: 's1' },
       table: 'pages',
       fileSets: { FILES: { table: 'pages' } },
@@ -77,6 +78,7 @@ describe('engine read path honors AbortSignal', () => {
 
     const controller = new AbortController()
     const result = await engine.runSQL({
+      searchType: 'web',
       ctx: { userId: 'u1', siteId: 's1' },
       table: 'pages',
       fileSets: { FILES: { table: 'pages' } },

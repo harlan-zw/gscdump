@@ -85,6 +85,12 @@ export const queryErrors = {
   invalidOrGroup(): QueryError {
     return { kind: 'invalid-filter', message: 'An OR group can hold dimension filters only. Move date, searchType, metric, and topLevel conditions outside the group.' }
   },
+  invalidDateFilter(): QueryError {
+    return { kind: 'invalid-filter', message: 'Filter date with a range, or use equals or notEquals with a day such as 2026-12-01.' }
+  },
+  comparedDateFilter(): QueryError {
+    return { kind: 'invalid-filter', message: 'A comparison takes its days from the date range of each window. Remove the filter on single days.' }
+  },
   unsupportedLiveOrGroup(): QueryError {
     return { kind: 'invalid-filter', message: 'Google cannot match this OR group. Use exact values of one dimension, or send one request for each condition.' }
   },

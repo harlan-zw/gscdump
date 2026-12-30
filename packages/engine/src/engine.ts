@@ -22,7 +22,7 @@ import { buildLogicalPlan } from 'gscdump/query/plan'
 import { compactTieredImpl, dedupeOverlappingTiers, enumeratePartitions, overlappingDateFiles, splitOverlappingTiers } from './compaction'
 import { gcOrphansImpl } from './gc'
 import { sumByStoredKey } from './ingest'
-import { dayPartition, hourPartition, inferSearchType, mondayOfWeek, monthPartition, objectKey, quarterOfMonth, quarterPartition, tenantPrefix, weekPartition } from './layout'
+import { dayPartition, hourPartition, inferSearchType, mondayOfWeek, monthPartition, objectKey, quarterOfMonth, quarterPartition, requireSearchType, tenantPrefix, weekPartition } from './layout'
 import { extractParquetPushdown } from './parquet-pushdown'
 import { resolveToSQL } from './resolver/compile'
 import { createParquetResolverAdapter } from './resolver/pg-adapter'
@@ -254,6 +254,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
 
   async function runSQL(opts: RunSQLOptions): Promise<QueryResult> {
     opts.signal?.throwIfAborted()
+    const searchType = requireSearchType(opts.searchType)
     const profiler = opts.profiler
     const entries = Object.entries(opts.fileSets)
     const datePartitions: Record<string, { files: ManifestEntry[], start: string, end: string }> = {}
@@ -279,7 +280,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
           siteId: opts.ctx.siteId,
           table: ref.table,
           partitions,
-          ...(opts.searchType !== 'all' ? { searchType: opts.searchType } : {}),
+          ...(searchType !== 'all' ? { searchType } : {}),
         })
         const candidates = resolveDates && overlappingDateFiles(list)
         if (candidates && range) {
@@ -343,9 +344,10 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
   }
 
   async function query(ctx: QueryCtx, state: BuilderState): Promise<QueryResult> {
+    const searchType = requireSearchType(ctx.searchType)
     const stateSearchType = extractSearchType(state)
-    if (stateSearchType !== undefined && stateSearchType !== ctx.searchType)
-      throw new Error(`The query asks for ${stateSearchType} rows, and the Store read covers ${ctx.searchType}. Name one search type in both.`)
+    if (stateSearchType !== undefined && stateSearchType !== searchType)
+      throw new Error(`The query asks for ${stateSearchType} rows, and the Store read covers ${searchType}. Name one search type in both.`)
     const plan = buildLogicalPlan(state, { regex: true })
     if (plan.groupByDimensions.includes('queryCanonical') || plan.filteredDimensions.includes('queryCanonical'))
       throw new Error('A Store query cannot read queryCanonical. Use runOptimizedQuery with a query dimension.')
@@ -368,7 +370,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
       params: resolved.params,
       signal: ctx.signal,
       ...(pushdown ? { pushdownFilters: { FILES: pushdown } } : {}),
-      searchType: ctx.searchType,
+      searchType,
       ...(ctx.profiler ? { profiler: ctx.profiler } : {}),
     })
   }

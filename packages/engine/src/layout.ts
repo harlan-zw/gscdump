@@ -94,6 +94,17 @@ export function objectKey(
 export function inferSearchType(entry: Pick<ManifestEntry, 'searchType'>): SearchType {
   return entry.searchType ?? DEFAULT_SEARCH_TYPE
 }
+
+/**
+ * Refuse a Store read that names no search type. The types already do, but a
+ * JavaScript caller or a cast would get the sum of every type.
+ */
+export function requireSearchType<T extends string>(searchType: T | undefined): T {
+  if (searchType === undefined)
+    throw new TypeError('This Store read needs a searchType, such as "web". Pass "all" to add every search type.')
+  return searchType
+}
+
 /**
  * Infer the tier for an entry that pre-dates the `tier` field. Daily files
  * are `raw`; monthly files are `d30`. Anything else (already migrated, or

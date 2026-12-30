@@ -79,6 +79,8 @@ function parseFilterResult(input: unknown, ancestors = new Set<object>()): Resul
       || (expression2 !== undefined && !isCalendarDate(expression2)))) {
       return invalid()
     }
+    if (dimension === 'date' && !isDateOperator(operator) && ((operator !== 'equals' && operator !== 'notEquals') || !isCalendarDate(expression)))
+      return err(queryErrors.invalidDateFilter())
     if (isMetric(dimension) !== isMetricOperator(operator))
       return invalid()
     if (isMetricOperator(operator) && (!expression.trim() || !Number.isFinite(Number(expression))

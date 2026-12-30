@@ -77,6 +77,7 @@ describe('query_dim canonical integration', () => {
     const { sql, params } = resolveToSQLOptimized(state, { adapter, siteId: undefined })
     const partitions = enumeratePartitions('2026-03-01', '2026-03-31')
     const res = await engine.runSQL({
+      searchType: 'web',
       ctx: tenant,
       table: 'queries' as TableName,
       fileSets: { FILES: { table: 'queries' as TableName, partitions }, QUERY_DIM: queryDim },
@@ -157,6 +158,7 @@ describe('query_dim canonical integration', () => {
     const cmp = resolveComparisonSQL(current, previous, { adapter, siteId: undefined })
     const partitions = enumeratePartitions('2026-03-01', '2026-03-14')
     const res = await engine.runSQL({
+      searchType: 'web',
       ctx: tenant,
       table: 'queries' as TableName,
       fileSets: { FILES: { table: 'queries' as TableName, partitions }, QUERY_DIM: queryDim },

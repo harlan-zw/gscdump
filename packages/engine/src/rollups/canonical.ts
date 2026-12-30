@@ -10,7 +10,7 @@ import type {
 import { encodeJsonBigintSafe } from '@gscdump/lakehouse/bigint'
 import { encodeRowsToParquetFlex } from '../adapters/hyparquet'
 import { createQueryDimStore } from '../entities'
-import { rollupKey, rollupParquetKey } from './core'
+import { requireRollupSearchType, rollupKey, rollupParquetKey } from './core'
 import {
   DAILY_MAX_WINDOW_DAYS,
   planRollupWindows,
@@ -330,7 +330,8 @@ export async function rebuildCanonicalDailyResumable(opts: {
   shardCount?: number
   deadlineMs: number
 }): Promise<{ done: boolean, nextWindowOffset: number, nextPageOffset: number, windowsTotal: number, windowsBuilt: number, rowsWritten: number }> {
-  const { engine, ctx, dataSource, searchType, builtAt, windowOffset, deadlineMs } = opts
+  const { engine, ctx, dataSource, builtAt, windowOffset, deadlineMs } = opts
+  const searchType = requireRollupSearchType(opts.searchType)
   const startPageOffset = opts.pageOffset ?? 0
   const pageRows = opts.pageRows ?? ROLLUP_PAGE_ROWS_DAILY
   const maxWindowDays = opts.maxWindowDays ?? DAILY_MAX_WINDOW_DAYS

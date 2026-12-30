@@ -13,7 +13,7 @@ import {
   resolveComparisonSQL,
   resolveToSQLOptimized,
 } from '@gscdump/engine/resolver'
-import { and, between, date, extractDateRange, normalizeFilter } from 'gscdump/query'
+import { and, between, date, extractDateRange, normalizeFilter, queryErrors, queryErrorToException } from 'gscdump/query'
 
 export interface QueryAnalyzerExtraQuery {
   name: string
@@ -204,12 +204,18 @@ function readTotals(row: Record<string, unknown> | undefined): { clicks: number,
 const DATE_RANGE_OPERATORS = new Set<string>(['gte', 'gt', 'lte', 'lt', 'between'])
 
 /** The filter without its date range and metric thresholds. */
-function rowConditions(filter: Filter<any>): Filter<any> {
+function rowConditions(filter: Filter<any> | undefined): Filter<any> {
+  if (!filter)
+    return and()
   return {
     ...filter,
     _filters: filter._filters.filter(leaf => !DATE_RANGE_OPERATORS.has(leaf.operator) && !leaf.operator.startsWith('metric')),
     _nestedGroups: filter._nestedGroups?.map(rowConditions).filter(group => group._filters.length > 0 || group._nestedGroups?.length),
   }
+}
+
+function filtersSingleDays(filter: Filter<any>): boolean {
+  return filter._filters.some(leaf => leaf.dimension === 'date') || !!filter._nestedGroups?.some(filtersSingleDays)
 }
 
 /**
@@ -219,11 +225,13 @@ function rowConditions(filter: Filter<any>): Filter<any> {
  */
 function comparedWindowState(current: BuilderState, window: BuilderState, params: AnalysisParams): BuilderState {
   const { startDate, endDate } = extractDateRange(window.filter)
-  const conditions = normalizeFilter(current.filter)
+  const conditions = rowConditions(normalizeFilter(current.filter))
+  if (filtersSingleDays(conditions) || filtersSingleDays(rowConditions(normalizeFilter(window.filter))))
+    throw queryErrorToException(queryErrors.comparedDateFilter())
   const range = startDate && endDate ? [between(date, startDate, endDate)] : []
   return {
     ...current,
-    filter: and(...range, ...(conditions ? [rowConditions(conditions)] : [])),
+    filter: and(...range, conditions),
     orderBy: undefined,
     rowLimit: fetchBudgetOf(params),
     startRow: undefined,

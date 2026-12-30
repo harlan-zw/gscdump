@@ -31,7 +31,7 @@ import type {
 } from './types'
 
 import { sql } from 'drizzle-orm'
-import { and, gte, impressions } from 'gscdump/query'
+import { and, gte, impressions, queryErrors, queryErrorToException } from 'gscdump/query'
 import { buildLogicalComparisonPlan, buildLogicalPlan } from 'gscdump/query/plan'
 import { comparisonList, LOST_ROW_SQL, thresholdWindow, toThresholds } from '../comparison-rows'
 import { requireTenantValue } from './tenant'
@@ -519,6 +519,8 @@ export function buildComparisonTotalsSql<TK extends string>(
   const { adapter } = options
   const currentScope = buildScope(withMinimumImpressions(current, options), options)
   const previousScope = buildScope(withMinimumImpressions(previous, options), options)
+  if ([currentScope, previousScope].some(scope => scope.plan.filteredDimensions.includes('date')))
+    throw queryErrorToException(queryErrors.comparedDateFilter())
   if (!sharesTotalsScope(adapter, currentScope, previousScope))
     return { _tag: 'Separate', current: buildTotalsSql(current, options), previous: buildTotalsSql(previous, options) }
 

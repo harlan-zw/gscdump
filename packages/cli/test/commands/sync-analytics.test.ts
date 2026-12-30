@@ -221,6 +221,7 @@ describe('sync command (local analytics)', () => {
     expect(rawQuerySpy.mock.calls.map(([, params]) => params.startRow)).toEqual([0, 2, 3])
     const harness = createNodeHarness({ dataDir: tmpDir })
     const result = await harness.runRawSql({
+      searchType: 'web',
       siteUrl: SITE,
       table: 'pages',
       sql: 'SELECT url, clicks, impressions FROM read_parquet({{FILES}}) ORDER BY url',
@@ -259,6 +260,7 @@ describe('sync command (local analytics)', () => {
     expect(rawQuerySpy.mock.calls.map(([, params]) => params.startRow)).toEqual(stop === 'request failure' ? [0, 1] : [0])
     const harness = createNodeHarness({ dataDir: tmpDir })
     const result = await harness.runRawSql({
+      searchType: 'web',
       siteUrl: SITE,
       table: 'pages',
       sql: 'SELECT url, clicks, impressions FROM read_parquet({{FILES}})',
@@ -595,6 +597,7 @@ describe('sync command (local analytics)', () => {
     })
     const harness = createNodeHarness({ dataDir: tmpDir })
     const result = await harness.runRawSql({
+      searchType: 'web',
       siteUrl: SITE,
       table: 'dates',
       sql: 'SELECT * REPLACE (date::VARCHAR AS date) FROM read_parquet({{FILES}})',
@@ -630,6 +633,7 @@ describe('sync command (local analytics)', () => {
 
     const harness = createNodeHarness({ dataDir: tmpDir })
     const result = await harness.runRawSql({
+      searchType: 'web',
       siteUrl: SITE,
       table: 'pages',
       sql: 'SELECT url, clicks, impressions, sum_position FROM read_parquet({{FILES}})',
@@ -647,6 +651,7 @@ describe('sync command (local analytics)', () => {
     })
     const harness = createNodeHarness({ dataDir: tmpDir })
     const result = await harness.runRawSql({
+      searchType: 'web',
       siteUrl: SITE,
       table: 'dates',
       sql: 'SELECT * FROM read_parquet({{FILES}})',
@@ -677,6 +682,7 @@ describe('sync command (local analytics)', () => {
 
     const harness = createNodeHarness({ dataDir: tmpDir })
     const result = await harness.runRawSql({
+      searchType: 'web',
       siteUrl: SITE,
       table: 'dates',
       sql: 'SELECT clicks, impressions FROM read_parquet({{FILES}})',
