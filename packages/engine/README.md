@@ -190,7 +190,8 @@ The existing array APIs and their default bytes are unchanged.
 | `@gscdump/engine` | Storage runtime: `createStorageEngine`, codec/executor factories, storage contracts. |
 | `@gscdump/engine/contracts` | `StorageEngine`, `Row`, `TableName`, `WriteCtx`, `ManifestEntry`, ... |
 | `@gscdump/engine/schema` | `SCHEMAS`, `allTables`, `inferTable`, column metadata. |
-| `@gscdump/engine/planner` | `resolveToSQL`, `enumeratePartitions`, partition planning. |
+| `@gscdump/engine/planner` | `enumeratePartitions`, partition planning. |
+| `@gscdump/engine/resolver` | `resolveToSQL` and the comparison SQL, for every dialect adapter. |
 | `@gscdump/engine/ingest` | GSC row → storage row helpers (`createRowAccumulator`, `transformGscRow`). |
 | `@gscdump/engine/columnar-pack` | `GSC1` columnar read pack: encode, decode, and archetype reads (`planColumnarPackArchetype`, `readColumnarPackArchetype`). Browser and Worker safe. |
 | `@gscdump/engine/ingest-accumulator` | Stateful ingest flushing behind injected storage and recovery hooks. |
@@ -225,7 +226,7 @@ The existing array APIs and their default bytes are unchanged.
 |---|---|
 | `createStorageEngine` and storage contracts (`StorageEngine`, `Row`, `WriteCtx`, ...) | Public |
 | Adapters (`/node`, `/filesystem`, `/hyparquet`, `/r2`) | Public |
-| Planner (`resolveToSQL`, `enumeratePartitions`) | Public |
+| Planner (`enumeratePartitions`) and resolver (`resolveToSQL`) | Public |
 | Schema (`SCHEMAS`, `allTables`, ...) | Public |
 | Files outside the declared package exports | Private |
 

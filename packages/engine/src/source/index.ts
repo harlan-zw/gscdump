@@ -8,7 +8,7 @@ import type { BuilderState } from 'gscdump/query'
 import type { PlannerCapabilities } from 'gscdump/query/plan'
 import type { AnalysisParams, AnalysisResult } from '../analysis-types'
 import type { AnalyzerRegistry } from '../analyzer/registry'
-import type { SearchType, StorageEngine, TenantCtx } from '../storage'
+import type { SearchTypeScope, StorageEngine, TenantCtx } from '../storage'
 import type {
   AnalysisQuerySource,
   ExecuteSqlOptions,
@@ -59,14 +59,8 @@ const ENGINE_SOURCE_CAPABILITIES: SourceCapabilities = {
 export interface EngineQuerySourceOptions {
   engine: StorageEngine
   ctx: TenantCtx
-  /**
-   * Restrict every manifest lookup the source performs to a single search-type
-   * slice. Threads into `engine.query` and `engine.runSQL` so the wrapped
-   * source returns rows from one cohort instead of unioning web + non-web
-   * parquet. Undefined preserves legacy cross-type behaviour for web-only
-   * tenants and admin paths.
-   */
-  searchType?: SearchType
+  /** Search types of every row and SQL read of the source. */
+  searchType: SearchTypeScope
 }
 
 /**
@@ -92,7 +86,7 @@ export function createEngineQuerySource(
         throw new Error('engine query source does not support queryCanonical; use browser/sqlite query sources for derived dimensions')
       }
       const result = await engine.query(
-        { ...ctx, ...(searchType !== undefined ? { searchType } : {}) },
+        { ...ctx, searchType },
         state,
       )
       return coerceRows(result.rows as QueryRow[])
@@ -107,7 +101,7 @@ export function createEngineQuerySource(
         fileSets,
         sql,
         params: params ?? [],
-        ...(searchType !== undefined ? { searchType } : {}),
+        searchType,
       })
       return coerceRows(rows as QueryRow[])
     },

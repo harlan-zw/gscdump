@@ -2,7 +2,7 @@
  * Sqlite-dialect {@link ResolverAdapter} — D1 `gsc_*` tables, `site_id` scoped.
  */
 
-import type { ResolverAdapter } from '@gscdump/engine/resolver'
+import type { SiteResolverAdapter } from '@gscdump/engine/resolver'
 import type { SqliteRowExecutor } from './runner'
 
 import { createResolverAdapter } from '@gscdump/engine/resolver'
@@ -20,7 +20,7 @@ export interface CreateSqliteResolverAdapterOptions {
 
 export function createSqliteResolverAdapter(
   options: CreateSqliteResolverAdapterOptions = {},
-): ResolverAdapter<TableKey> {
+): SiteResolverAdapter<TableKey> {
   return createResolverAdapter<TableKey>({
     schema,
     // Logical engine `TableName` → physical per-user D1 table. Physical names
@@ -47,7 +47,7 @@ export function createSqliteResolverAdapter(
       ? sql`NOT (${expr} REGEXP ${pattern})`
       : sql`${expr} REGEXP ${pattern}`,
     tableLabel: 'sqlite/resolver-adapter',
-    includeSiteId: true,
+    scope: 'site',
     queryDimTableRef: () => sql.raw('"gsc_query_dim" AS "query_dim"'),
     queryDimSiteScoped: true,
     compile: compileSqlite,
@@ -85,7 +85,7 @@ export interface CreateSqliteResolverAdapterFromExecutorOptions {
  */
 export async function createSqliteResolverAdapterFromExecutor(
   options: CreateSqliteResolverAdapterFromExecutorOptions,
-): Promise<ResolverAdapter<TableKey>> {
+): Promise<SiteResolverAdapter<TableKey>> {
   const regex = await probeSqliteRegex(options.executor)
   return createSqliteResolverAdapter({ regex })
 }

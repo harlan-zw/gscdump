@@ -267,6 +267,7 @@
   queryErrors: object
   queryErrorToException: function
   regex: function
+  resolveGoogleFilterGroups: function
   resolveToBody: function
   resolveToBodyResult: function
   searchAppearance: object

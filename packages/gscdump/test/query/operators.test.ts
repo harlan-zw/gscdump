@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { country, date, device, page, query } from '../../src/query/columns'
+import { clicks, country, date, device, page, query } from '../../src/query/columns'
 import { Countries, Devices } from '../../src/query/constants'
-import { and, between, contains, eq, inArray, like, ne, not, notRegex, or, regex } from '../../src/query/operators'
+import { and, between, contains, eq, gte, inArray, like, ne, not, notRegex, or, regex, topLevel } from '../../src/query/operators'
 
 describe('operators', () => {
   describe('eq', () => {
@@ -183,6 +183,10 @@ describe('operators', () => {
         between(date, '2024-01-01', '2024-01-31'),
         eq(query, 'foo'),
       )).toThrow(/date/)
+    })
+
+    it.each([gte(clicks, 10), topLevel(page)])('rejects a condition that every row must meet', (condition) => {
+      expect(() => or(contains(query, 'nuxt'), condition as never)).toThrow(/outside the or\(\) group/)
     })
   })
 

@@ -80,6 +80,7 @@ export type {
 export { QuerySourceCoverageError, runComparisonQuery, runOptimizedQuery } from './run-query'
 export { assertSchemaInSync } from './schema-drift'
 export type { AssertSchemaInSyncOptions } from './schema-drift'
+export { resolverOptionsFor } from './tenant'
 export type {
   ComparisonFilter,
   ComparisonOrderBy,
@@ -90,4 +91,10 @@ export type {
   ResolvedSQLOptimized,
   ResolverAdapter,
   ResolverOptions,
+  ResolverReadOptions,
+  ResolverScope,
+  ResolverTenant,
+  SiteAndTypeResolverAdapter,
+  SiteResolverAdapter,
+  UnscopedResolverAdapter,
 } from './types'

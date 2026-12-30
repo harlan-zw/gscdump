@@ -5,7 +5,7 @@
  */
 
 import type { AnalysisParams } from '@gscdump/engine/analysis-types'
-import { between, clicks, ctr, date, gsc, impressions, position, query } from 'gscdump/query'
+import { and, between, clicks, ctr, date, eq, gsc, impressions, position, query } from 'gscdump/query'
 import { describe, expect, it } from 'vitest'
 import {
   buildDataDetailRows,
@@ -37,6 +37,12 @@ describe('buildDataQueryRows', () => {
   it('adds previous-period queries for a comparison', () => {
     const plan = buildDataQueryRows({ type: 'data-query', q: keywordBreakdown, qc: keywordBreakdown } as AnalysisParams)
     expect(Object.keys(plan).sort()).toEqual(['main', 'prevMain', 'prevTotals', 'totals'])
+  })
+
+  it('refuses a comparison with a date filter, which would empty the earlier window', () => {
+    const oneDay = { ...keywordBreakdown, filter: and(keywordBreakdown.filter!, eq(date, '2026-01-05')) }
+    expect(() => buildDataQueryRows({ type: 'data-query', q: oneDay, qc: keywordBreakdown } as AnalysisParams)).toThrow(/date range/)
+    expect(() => buildDataQueryRows({ type: 'data-query', q: keywordBreakdown, qc: oneDay } as AnalysisParams)).toThrow(/date range/)
   })
 
   it('rejects a date dimension (use data-detail)', () => {

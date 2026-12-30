@@ -460,7 +460,7 @@ const semanticClustersCommand = defineCommand({
       )
     }
 
-    const entries = await store.engine.listLive({ userId: store.userId, siteId, table: 'queries' as TableName })
+    const entries = await store.engine.listLive({ userId: store.userId, siteId, table: 'queries' as TableName, searchType: 'web' })
     if (entries.length === 0)
       throw new Error(`No local queries data for ${siteUrl}. Run: gscdump sync --site ${siteUrl}`)
 
@@ -476,6 +476,7 @@ const semanticClustersCommand = defineCommand({
     const { rows } = await store.engine.runSQL({
       ctx: tenantCtx,
       table: 'queries' as TableName,
+      searchType: 'web',
       fileSets: { FILES: { table: 'queries' as TableName, partitions: enumeratePartitions(window.start, window.end) } },
       sql: `
         SELECT

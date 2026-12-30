@@ -51,7 +51,7 @@ describe('write paths sum rows that share a stored key', () => {
   }
 
   async function pageMetrics(engine: ReturnType<typeof setup>['engine']) {
-    const result = await engine.query({ userId: 'u', siteId: 's' }, pagesState)
+    const result = await engine.query({ userId: 'u', siteId: 's', searchType: 'web' }, pagesState)
     return Object.fromEntries(result.rows.map(r => [String(r.page), {
       clicks: Number(r.clicks),
       impressions: Number(r.impressions),

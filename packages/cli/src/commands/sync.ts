@@ -893,7 +893,7 @@ async function syncSite(opts: SiteOptions & { run: SyncRun }): Promise<SiteSyncR
             userId: ctx.userId,
             ...(ctx.siteId !== undefined ? { siteId: ctx.siteId } : {}),
             table,
-            ...(searchType !== undefined ? { searchType } : {}),
+            searchType,
           })
           return entries.map(e => ({ partition: e.partition, bytes: e.bytes }))
         },
@@ -901,6 +901,7 @@ async function syncSite(opts: SiteOptions & { run: SyncRun }): Promise<SiteSyncR
       dataSource: store.dataSource,
       ctx: scope,
       defs: DEFAULT_ROLLUPS,
+      searchType: 'web',
     }).catch((err: Error) => {
       rollupError = err.message
       logger.warn(`Rollup rebuild failed: ${err.message}`)

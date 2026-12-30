@@ -139,7 +139,7 @@ describe('storageEngine.query', () => {
     const bytes = await dataSource.read(pinnedKey)
     expect(bytes.byteLength).toBeGreaterThan(0)
 
-    const result = await engine.query({ userId: 'u1', siteId: 's1' }, stateForDay('2026-04-10'))
+    const result = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, stateForDay('2026-04-10'))
     expect(result.objectKeys).toHaveLength(1)
     expect(result.objectKeys[0]).not.toBe(pinnedKey)
   })
@@ -150,7 +150,7 @@ describe('storageEngine.query', () => {
     await engine.writeDay(makeCtx({ date: '2026-04-05' }), [pageRow('/april', '2026-04-05')])
 
     const state = stateForRange('2026-03-10', '2026-04-10')
-    const result = await engine.query({ userId: 'u1', siteId: 's1' }, state)
+    const result = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, state)
     expect(result.objectKeys.length).toBe(2)
   })
 })
@@ -486,7 +486,7 @@ describe('schema evolution', () => {
 
     await engine.writeDay(makeCtx(), [pageRow('/', '2026-04-10')])
 
-    const result = await engine.query({ userId: 'u1', siteId: 's1' }, stateForDay('2026-04-10'))
+    const result = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, stateForDay('2026-04-10'))
     expect(result.rows).toHaveLength(1)
     expect(result.rows[0].future_col).toBeNull()
     expect(result.rows[0].url).toBe('/')

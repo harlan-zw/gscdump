@@ -183,6 +183,8 @@ const body = builder.toBody()
 
 **Operators:** `eq`, `ne`, `contains`, `like`, `regex`, `notRegex`, `inArray`, `between`, `and`, `or`, `not`.
 
+Google joins every filter with AND. A request to Google accepts `inArray`, or an `or` group of exact values of one dimension. Any other `or` group throws. Stored data accepts every `or` group of dimension filters.
+
 ### Other Client Methods
 
 Using the `client` from [API Usage](#api-usage):

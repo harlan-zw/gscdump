@@ -45,7 +45,7 @@ export interface DimensionFilter {
 export interface DimensionFilterGroup {
   filters?: DimensionFilter[]
   filterLists?: GscSearchAnalyticsFilterList[]
-  groupType?: string | null
+  groupType?: 'and' | null
 }
 
 /** An exact match against any of the given country or device values. */

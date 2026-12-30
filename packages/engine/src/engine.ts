@@ -15,19 +15,25 @@ import type {
   TenantCtx,
   WriteCtx,
 } from './storage'
+import { isGenerativeAiTable } from 'gscdump/contracts'
 import { normalizeUrl } from 'gscdump/normalize'
+import { extractSearchType } from 'gscdump/query'
 import { buildLogicalPlan } from 'gscdump/query/plan'
-import { compactTieredImpl, dedupeOverlappingTiers, overlappingDateFiles, splitOverlappingTiers } from './compaction'
+import { compactTieredImpl, dedupeOverlappingTiers, enumeratePartitions, overlappingDateFiles, splitOverlappingTiers } from './compaction'
 import { gcOrphansImpl } from './gc'
 import { sumByStoredKey } from './ingest'
-import { dayPartition, hourPartition, inferSearchType, mondayOfWeek, monthPartition, objectKey, quarterOfMonth, quarterPartition, tenantPrefix, weekPartition } from './layout'
-import { compileLogicalQueryPlan } from './parquet-plan'
+import { dayPartition, hourPartition, inferSearchType, mondayOfWeek, monthPartition, objectKey, quarterOfMonth, quarterPartition, requireSearchType, tenantPrefix, weekPartition } from './layout'
 import { extractParquetPushdown } from './parquet-pushdown'
+import { resolveToSQL } from './resolver/compile'
+import { createParquetResolverAdapter } from './resolver/pg-adapter'
 import { currentSchemaVersion, SCHEMAS } from './schema'
 
 const URL_PURGE_TABLES: readonly TableName[] = ['pages', 'page_queries', 'generative_ai_pages']
 
 export const MAX_DAY_BYTES = 100 * 1024 * 1024
+
+/** Rows of a Store query without a `rowLimit`. The resolver alone stops at 100. */
+const STORE_QUERY_ROW_LIMIT = 1000
 
 const URL_COLUMNS = new Set<string>()
 for (const t of Object.keys(SCHEMAS) as TableName[]) {
@@ -248,6 +254,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
 
   async function runSQL(opts: RunSQLOptions): Promise<QueryResult> {
     opts.signal?.throwIfAborted()
+    const searchType = requireSearchType(opts.searchType)
     const profiler = opts.profiler
     const entries = Object.entries(opts.fileSets)
     const datePartitions: Record<string, { files: ManifestEntry[], start: string, end: string }> = {}
@@ -273,11 +280,7 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
           siteId: opts.ctx.siteId,
           table: ref.table,
           partitions,
-          // Without this, a tenant with mixed-searchType writes would union
-          // web + Discover (etc.) parquet into the same query — clicks /
-          // impressions double, CTR smears. Undefined preserves the legacy
-          // cross-type behaviour for web-only tenants.
-          ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
+          ...(searchType !== 'all' ? { searchType } : {}),
         })
         const candidates = resolveDates && overlappingDateFiles(list)
         if (candidates && range) {
@@ -341,21 +344,33 @@ export function createStorageEngine(opts: EngineOptions): StorageEngine {
   }
 
   async function query(ctx: QueryCtx, state: BuilderState): Promise<QueryResult> {
+    const searchType = requireSearchType(ctx.searchType)
+    const stateSearchType = extractSearchType(state)
+    if (stateSearchType !== undefined && stateSearchType !== searchType)
+      throw new Error(`The query asks for ${stateSearchType} rows, and the Store read covers ${searchType}. Name one search type in both.`)
     const plan = buildLogicalPlan(state, { regex: true })
+    if (plan.groupByDimensions.includes('queryCanonical') || plan.filteredDimensions.includes('queryCanonical'))
+      throw new Error('A Store query cannot read queryCanonical. Use runOptimizedQuery with a query dimension.')
     const table: TableName = ctx.table ?? plan.dataset
-    const resolved = compileLogicalQueryPlan(plan, table)
+    // The AI tables keep complete URLs, and the resolver reads a Page as a path.
+    if (isGenerativeAiTable(table))
+      throw new Error(`A Store query cannot read ${table}. Use runSQL.`)
+    const resolved = resolveToSQL(
+      { ...state, rowLimit: state.rowLimit ?? STORE_QUERY_ROW_LIMIT },
+      { adapter: createParquetResolverAdapter() },
+    )
     // Prune row groups in the pure-JS decode path (ignored by SQL-native
     // executors). The `FILES` placeholder is the only fileSet this path emits.
     const pushdown = extractParquetPushdown(state, table)
     return runSQL({
       ctx: { userId: ctx.userId, siteId: ctx.siteId },
       table,
-      fileSets: { FILES: { table, partitions: resolved.partitions } },
+      fileSets: { FILES: { table, partitions: enumeratePartitions(plan.dateRange.startDate, plan.dateRange.endDate) } },
       sql: resolved.sql,
       params: resolved.params,
       signal: ctx.signal,
       ...(pushdown ? { pushdownFilters: { FILES: pushdown } } : {}),
-      ...(ctx.searchType !== undefined ? { searchType: ctx.searchType } : {}),
+      searchType,
       ...(ctx.profiler ? { profiler: ctx.profiler } : {}),
     })
   }

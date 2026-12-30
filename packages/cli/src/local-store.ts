@@ -49,7 +49,7 @@ export interface LocalStore {
     siteUrl: string
     table: import('@gscdump/engine/contracts').TableName
     params?: unknown[]
-    searchType?: import('gscdump/query').SearchType
+    searchType: import('@gscdump/engine/contracts').SearchTypeScope
   }) => Promise<{
     rows: import('@gscdump/engine/contracts').Row[]
     sql: string

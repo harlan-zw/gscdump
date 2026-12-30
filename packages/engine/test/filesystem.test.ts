@@ -621,7 +621,7 @@ describe('integration: filesystem + JSON codec (no DuckDB)', () => {
       },
     } as any
 
-    const q1 = await engine.query({ userId: 'u1', siteId: 's1' }, state)
+    const q1 = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, state)
     expect(q1.rows).toHaveLength(3)
     expect(q1.objectKeys).toHaveLength(3)
 
@@ -631,7 +631,7 @@ describe('integration: filesystem + JSON codec (no DuckDB)', () => {
       { raw: 1, d7: 1, d30: 999 },
     )
 
-    const q3 = await engine.query({ userId: 'u1', siteId: 's1' }, state)
+    const q3 = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, state)
     expect(q3.rows).toHaveLength(3)
     expect(q3.objectKeys).toHaveLength(1)
     expect(q3.objectKeys[0]).toContain('monthly/2026-03')

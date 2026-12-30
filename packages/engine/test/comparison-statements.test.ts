@@ -4,7 +4,7 @@
 
 import type { BuilderState } from 'gscdump/query'
 import type { ComparisonFilter, ComparisonOrderBy } from '../src/resolver'
-import { and, between, contains, date, eq, gsc, gte, impressions, query } from 'gscdump/query'
+import { and, between, contains, date, eq, gsc, gte, impressions, inArray, query } from 'gscdump/query'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createNodeDuckDBHandle, resetNodeDuckDB } from '../src/adapters/duckdb-node'
 import {
@@ -276,6 +276,25 @@ describe('comparison list in two statements', () => {
       expect.objectContaining({ query: 'new launch', clicks: 7, prevClicks: 0 }),
       expect.objectContaining({ query: 'tied entry', clicks: 7, prevClicks: 0 }),
     ])
+  })
+
+  it.each([
+    ['one day', eq(date, '2026-03-08')],
+    ['a list of days', inArray(date, ['2026-03-08', '2026-03-09'])],
+  ])('refuses a date filter of %s, which would empty the earlier window', (_name, filter) => {
+    const refused = expect.objectContaining({ queryError: expect.objectContaining({ kind: 'invalid-filter', message: expect.stringContaining('date range') }) })
+    const thrownBy = (run: () => unknown): unknown => {
+      try {
+        return run()
+      }
+      catch (error) {
+        return error
+      }
+    }
+    const current = withFilter(CURRENT, filter)
+    expect(thrownBy(() => resolveComparisonSQL(current, PREVIOUS, options))).toEqual(refused)
+    expect(thrownBy(() => resolveComparisonSQL(CURRENT, withFilter(PREVIOUS, filter), options))).toEqual(refused)
+    expect(thrownBy(() => buildComparisonTotalsSql(totalsState(current), totalsState(PREVIOUS), options))).toEqual(refused)
   })
 
   it('answers every metric when the state selects one', async () => {

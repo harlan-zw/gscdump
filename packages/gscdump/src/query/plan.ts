@@ -14,7 +14,7 @@ import type {
 } from './types'
 import { err, ok, unwrapResult } from '../core/result'
 import { queryErrors, queryErrorToException } from './errors'
-import { isDateOperator, isMetric, isQueryParam, isRegexOperator } from './operator-meta'
+import { isQueryParam, isRegexOperator, isRowCondition } from './operator-meta'
 import {
   extractDateRange,
   extractMetricFilters,
@@ -55,10 +55,8 @@ export interface LogicalMetricFilter {
   expression2?: number
 }
 
-// Tree representation of dimension filters that preserves AND/OR group
-// structure. The compiler uses this to emit `(a OR b)`-style SQL; the flat
-// `dimensionFilters` list is retained for callers that only need the leaves
-// (e.g. dataset inference).
+// Dimension filters with their AND/OR groups. The plan holds no flat list of
+// conditions: a compiler that joined one with AND answered OR queries wrongly.
 export interface LogicalFilterLeaf {
   kind: 'leaf'
   filter: LogicalDimensionFilter
@@ -82,7 +80,8 @@ export interface LogicalQueryPlan {
     startDate: string
     endDate: string
   }
-  dimensionFilters: LogicalDimensionFilter[]
+  /** The dimensions that `dimensionFilterTree` tests. */
+  filteredDimensions: Dimension[]
   dimensionFilterTree?: LogicalFilterNode
   metricFilters: LogicalMetricFilter[]
   // Row-level WHERE filters on raw metric columns. Distinct from `metricFilters`
@@ -191,27 +190,9 @@ export function isDatasetResolvable(
  */
 export function isStateResolvable(state: BuilderState): boolean {
   const filterDims = collectInternalFilters(normalizeFilter(state.filter) as FilterInput | undefined)
-    .filter(f => !isMetric(f.dimension))
-    .filter(f => !(f.dimension === 'date' && isDateOperator(f.operator)))
-    .filter(f => !(f.operator === 'topLevel' || f.operator.startsWith('metric')))
-    .filter(f => !isQueryParam(f.dimension))
+    .filter(f => !isRowCondition(f))
     .map(f => f.dimension as Dimension)
   return isDatasetResolvable(state.dimensions, filterDims)
-}
-
-// True iff the leaf is a real dimension predicate (not a date window, query
-// param, metric HAVING, or topLevel marker). These get extracted onto the
-// plan's top-level fields and must NOT appear in the dimension filter tree.
-function isDimensionLeaf(filter: InternalFilter): boolean {
-  if (isMetric(filter.dimension))
-    return false
-  if (filter.dimension === 'date' && isDateOperator(filter.operator))
-    return false
-  if (filter.operator === 'topLevel' || filter.operator.startsWith('metric'))
-    return false
-  if (isQueryParam(filter.dimension))
-    return false
-  return true
 }
 
 function toLogicalDimensionFilter(filter: InternalFilter): LogicalDimensionFilter {
@@ -233,7 +214,7 @@ function buildDimensionFilterTree(
   const children: LogicalFilterNode[] = []
 
   for (const f of filter._filters as InternalFilter[]) {
-    if (!isDimensionLeaf(f))
+    if (isRowCondition(f))
       continue
     children.push({ kind: 'leaf', filter: toLogicalDimensionFilter(f) })
   }
@@ -273,10 +254,8 @@ export function buildLogicalPlanResult(
 
   const allFilters = collectInternalFilters(normalizedFilter)
 
-  // Regex pushdown gate, hoisted to a single pre-check over the flat (incl.
-  // nested) dimension leaves. `collectInternalFilters` already recurses nested
-  // groups, so this covers both the `dimensionFilters` list and the filter tree.
-  if (!capabilities.regex && allFilters.some(f => isDimensionLeaf(f) && isRegexOperator(f.operator)))
+  // Regex pushdown gate over every dimension leaf, nested groups included.
+  if (!capabilities.regex && allFilters.some(f => !isRowCondition(f) && isRegexOperator(f.operator)))
     return err(queryErrors.unsupportedCapability('regex', 'logical plan'))
 
   const metricFilters = extractMetricFilters(normalizedFilter)
@@ -285,31 +264,14 @@ export function buildLogicalPlanResult(
   const prefilters = extractMetricFilters(normalizedPrefilter)
 
   const queryParams: Partial<Record<QueryParamName, string>> = {}
-  const dimensionFilters: LogicalDimensionFilter[] = []
-
   for (const filter of allFilters) {
-    if (isMetric(filter.dimension))
-      continue
-    if (filter.dimension === 'date' && isDateOperator(filter.operator))
-      continue
-    if (filter.operator === 'topLevel' || filter.operator.startsWith('metric'))
-      continue
-    if (isQueryParam(filter.dimension)) {
+    if (isQueryParam(filter.dimension))
       queryParams[filter.dimension] = filter.expression
-      continue
-    }
-
-    dimensionFilters.push({
-      dimension: filter.dimension as Dimension,
-      operator: filter.operator as FilterOperator,
-      expression: filter.expression,
-      expression2: filter.expression2,
-    })
   }
 
   const dimensionFilterTree = buildDimensionFilterTree(normalizedFilter)
 
-  const filterDims = dimensionFilters.map(filter => filter.dimension)
+  const filterDims = [...new Set(allFilters.filter(filter => !isRowCondition(filter)).map(filter => filter.dimension as Dimension))]
   // A cross-dimension query (grouped + filtered dimensions spanning two stored
   // datasets) has no table carrying every referenced column. Fail here with a
   // typed error rather than letting the SQL resolver throw a raw "unknown
@@ -325,7 +287,7 @@ export function buildLogicalPlanResult(
     hasDate: state.dimensions.includes('date'),
     metrics: state.metrics ? [...state.metrics] : ['clicks', 'impressions', 'ctr', 'position'],
     dateRange: { startDate, endDate },
-    dimensionFilters,
+    filteredDimensions: filterDims,
     dimensionFilterTree,
     metricFilters: metricFilters.map(filter => ({
       metric: filter.dimension as Metric,
@@ -376,6 +338,10 @@ export function buildLogicalComparisonPlanResult(
   const previousResult = buildLogicalPlanResult(previous, capabilities)
   if (!previousResult.ok)
     return previousResult
+
+  // Both windows share the row conditions, so a day of one window empties the other.
+  if ([currentResult.value, previousResult.value].some(plan => plan.filteredDimensions.includes('date')))
+    return err(queryErrors.comparedDateFilter())
 
   const usesMultipleDatasets = currentResult.value.dataset !== previousResult.value.dataset
   if (usesMultipleDatasets && !capabilities.multiDataset)

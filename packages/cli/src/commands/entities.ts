@@ -257,13 +257,14 @@ const embeddingsBuildSubCommand = defineCommand({
     const siteId = store.siteIdFor(siteUrl)
     const tenantCtx: TenantCtx = { userId: store.userId, siteId }
 
-    const entries = await store.engine.listLive({ userId: store.userId, siteId, table: 'queries' as TableName })
+    const entries = await store.engine.listLive({ userId: store.userId, siteId, table: 'queries' as TableName, searchType: 'web' })
     if (entries.length === 0)
       throw new Error(`No local queries data for ${siteUrl}. Run: gscdump sync --site ${siteUrl}`)
 
     const { rows } = await store.engine.runSQL({
       ctx: tenantCtx,
       table: 'queries' as TableName,
+      searchType: 'web',
       fileSets: { FILES: { table: 'queries' as TableName, partitions: entries.map(e => e.partition) } },
       sql: `
         SELECT query, SUM(impressions) AS impressions

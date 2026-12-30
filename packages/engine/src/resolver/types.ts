@@ -5,15 +5,15 @@
  * `sqlite/`, `duckdb/`) need to satisfy. Composers in `core/compiler.ts`
  * consume it; dialect impls supply schema + regex + compile.
  *
- * `siteIdColRef` is optional — absent for single-tenant parquet, present
- * for D1 `gsc_*` tables.
+ * `scope` names what the tables of an adapter mix. It decides which tenant
+ * values a read must pass, so a read that forgets one does not compile.
  */
 
 import type { SQL } from 'drizzle-orm'
 import type { Dimension, InternalFilter, Metric } from 'gscdump/query'
 import type { LogicalDataset, PlannerCapabilities } from 'gscdump/query/plan'
 
-export interface ResolverAdapter<TableKey extends string = string> {
+interface ResolverAdapterBase<TableKey extends string> {
   readonly METRIC_NAMES: readonly Metric[]
   readonly capabilities: PlannerCapabilities
   readonly schema: Record<TableKey, unknown>
@@ -25,8 +25,6 @@ export interface ResolverAdapter<TableKey extends string = string> {
   fromSql: (tableKey: TableKey, options?: { queryCanonical?: boolean }) => SQL
   dateColRef: (tableKey: TableKey) => SQL
   urlToPathExpr: (col: string) => string
-  siteIdColRef?: (tableKey: TableKey) => SQL
-  searchTypeColRef?: (tableKey: TableKey) => SQL
   dimExprSql: (dim: Dimension, tableKey: TableKey) => SQL
   metricSql: (metric: Metric, tableKey: TableKey) => SQL
   dimensionPredicates: (filters: InternalFilter[], tableKey: TableKey) => SQL[]
@@ -35,6 +33,31 @@ export interface ResolverAdapter<TableKey extends string = string> {
   topLevelPredicate: (filters: InternalFilter[], tableKey: TableKey) => SQL | undefined
   compile: (query: SQL) => { sql: string, params: unknown[] }
 }
+
+/** The files hold one Site and one search type, such as the Parquet Store. */
+export interface UnscopedResolverAdapter<TableKey extends string = string> extends ResolverAdapterBase<TableKey> {
+  readonly scope: 'none'
+}
+
+/** The tables hold the rows of many Sites, such as the D1 `gsc_*` tables. */
+export interface SiteResolverAdapter<TableKey extends string = string> extends ResolverAdapterBase<TableKey> {
+  readonly scope: 'site'
+  siteIdColRef: (tableKey: TableKey) => SQL
+}
+
+/** The tables hold the rows of many Sites and search types, such as the Iceberg fact tables. */
+export interface SiteAndTypeResolverAdapter<TableKey extends string = string> extends ResolverAdapterBase<TableKey> {
+  readonly scope: 'site-and-type'
+  siteIdColRef: (tableKey: TableKey) => SQL
+  searchTypeColRef: (tableKey: TableKey) => SQL
+}
+
+export type ResolverAdapter<TableKey extends string = string>
+  = | UnscopedResolverAdapter<TableKey>
+    | SiteResolverAdapter<TableKey>
+    | SiteAndTypeResolverAdapter<TableKey>
+
+export type ResolverScope = ResolverAdapter['scope']
 
 export type ComparisonFilter = 'new' | 'lost' | 'improving' | 'declining'
 
@@ -48,17 +71,20 @@ export interface ComparisonOrderBy {
   dir: 'asc' | 'desc'
 }
 
-export interface ResolverOptions<TableKey extends string = string> {
-  adapter: ResolverAdapter<TableKey>
-  /** Optional site scope. Required for multi-tenant D1; omitted for parquet. */
-  siteId?: string | number
-  /**
-   * Optional searchType scope. Required for multi-tenant Iceberg; omitted for
-   * parquet. `number` is the int-encoded code (`SEARCH_TYPE_INT`) for catalogs
-   * whose `search_type` partition column is INT — bound bare (unquoted) so the
-   * int partition prunes; `string` for the default string-encoded catalogs.
-   */
-  searchType?: string | number
+/**
+ * An adapter with every tenant value that its tables need. If the adapter is
+ * only known at run time, build these with `resolverOptionsFor`.
+ *
+ * `searchType` is the int-encoded code (`SEARCH_TYPE_INT`) for catalogs whose
+ * `search_type` partition column is INT, so the partition prunes. It is the name
+ * for string-encoded catalogs. `'all'` adds the rows of every search type.
+ */
+export type ResolverTenant<TableKey extends string = string>
+  = | { adapter: UnscopedResolverAdapter<TableKey>, siteId?: undefined, searchType?: undefined }
+    | { adapter: SiteResolverAdapter<TableKey>, siteId: string | number, searchType?: undefined }
+    | { adapter: SiteAndTypeResolverAdapter<TableKey>, siteId: string | number, searchType: string | number }
+
+export interface ResolverReadOptions {
   /**
    * Optional non-comparison scan guard. When set, direct row/totals queries
    * add `impressions >= value` before aggregation. This can materially reduce
@@ -68,6 +94,8 @@ export interface ResolverOptions<TableKey extends string = string> {
    */
   minimumImpressions?: number
 }
+
+export type ResolverOptions<TableKey extends string = string> = ResolverTenant<TableKey> & ResolverReadOptions
 
 export interface ResolvedSQL {
   sql: string

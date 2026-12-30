@@ -39,7 +39,7 @@ describe('engine empty-parquet handling', () => {
     expect(entry.rowCount).toBe(0)
     expect(entry.bytes).toBeGreaterThan(0)
 
-    const result = await engine.query({ userId: 'u1', siteId: 's1' }, stateForDay('2026-04-10'))
+    const result = await engine.query({ userId: 'u1', siteId: 's1', searchType: 'web' }, stateForDay('2026-04-10'))
     expect(result.rows).toEqual([])
   })
 
@@ -94,7 +94,7 @@ describe('engine empty-parquet handling', () => {
     expect(live.length).toBeGreaterThanOrEqual(1)
 
     const res = await engine.query(
-      { userId: 'u1', siteId: 's1' },
+      { userId: 'u1', siteId: 's1', searchType: 'web' },
       {
         dimensions: ['page'],
         filter: {

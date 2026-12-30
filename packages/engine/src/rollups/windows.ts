@@ -234,7 +234,7 @@ async function runPagedQuery(opts: {
   engine: RollupEngine
   ctx: TenantCtx
   table: TableName
-  searchType?: SearchType
+  searchType: SearchType
   fileSets: Record<string, FileSetRef>
   coreSql: string
   orderBy: string
@@ -247,7 +247,7 @@ async function runPagedQuery(opts: {
       table: opts.table,
       fileSets: opts.fileSets,
       sql: `${opts.coreSql}\nORDER BY ${opts.orderBy}\nLIMIT ${opts.pageRows} OFFSET ${offset}`,
-      ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
+      searchType: opts.searchType,
     })
     out.push(...result.rows)
     if (result.rows.length < opts.pageRows)
@@ -272,7 +272,7 @@ export async function runWindowed(opts: {
   engine: RollupEngine
   ctx: TenantCtx
   table: TableName
-  searchType?: SearchType
+  searchType: SearchType
   sqlFor: (w: { start: string, end: string }) => string
   /**
    * Extra named file sets merged into every window's `runSQL` (alongside the
@@ -288,7 +288,7 @@ export async function runWindowed(opts: {
   const parts = await opts.engine.listPartitions({
     ctx: opts.ctx,
     table: opts.table,
-    ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
+    searchType: opts.searchType,
   })
   const windows = planRollupWindows(parts, undefined, opts.maxWindowDays)
   const rows: Row[] = []
@@ -299,7 +299,7 @@ export async function runWindowed(opts: {
         engine: opts.engine,
         ctx: opts.ctx,
         table: opts.table,
-        ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
+        searchType: opts.searchType,
         fileSets,
         coreSql: opts.sqlFor(w),
         orderBy: opts.paginate.orderBy,
@@ -312,7 +312,7 @@ export async function runWindowed(opts: {
       table: opts.table,
       fileSets,
       sql: opts.sqlFor(w),
-      ...(opts.searchType !== undefined ? { searchType: opts.searchType } : {}),
+      searchType: opts.searchType,
     })
     rows.push(...result.rows)
   }

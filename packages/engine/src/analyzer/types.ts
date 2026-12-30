@@ -83,6 +83,7 @@ export type Plan = SqlPlan | RowQueriesPlan
 export interface BuildContext {
   adapter?: ResolverAdapter<any>
   siteId?: string | number
+  searchType?: string | number
 }
 
 /**

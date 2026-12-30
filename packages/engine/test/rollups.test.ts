@@ -189,6 +189,7 @@ describe('rebuildRollups searchType namespacing', () => {
       },
     }
     const results = await rebuildRollups({
+      searchType: 'web',
       engine: makeFakeEngine({} as Record<TableName, Row[]>),
       dataSource: ds,
       ctx: { userId: 'u1', siteId: 's1' },
@@ -219,6 +220,7 @@ describe('rebuildRollups', () => {
     }
 
     const results = await rebuildRollups({
+      searchType: 'web',
       engine: makeFakeEngine({} as Record<TableName, Row[]>),
       dataSource: ds,
       windowAnchorMs: 1_700_000_000_000,
@@ -252,6 +254,7 @@ describe('rebuildRollups', () => {
     })
 
     await rebuildRollups({
+      searchType: 'web',
       engine,
       dataSource: ds,
       windowAnchorMs: 1_700_000_000_000,
@@ -436,6 +439,7 @@ describe('rebuildRollups dataEndDate anchoring', () => {
     const { ds } = makeFakeDataSource()
     const sink: { windowAnchorMs?: number } = {}
     await rebuildRollups({
+      searchType: 'web',
       engine: makeFakeEngine({} as Record<TableName, Row[]>),
       dataSource: ds,
       ctx: { userId: 'u1', siteId: 's1' },
@@ -450,6 +454,7 @@ describe('rebuildRollups dataEndDate anchoring', () => {
     const { ds } = makeFakeDataSource()
     const sink: { windowAnchorMs?: number } = {}
     await rebuildRollups({
+      searchType: 'web',
       engine: makeFakeEngine({} as Record<TableName, Row[]>),
       dataSource: ds,
       ctx: { userId: 'u1', siteId: 's1' },
@@ -462,6 +467,7 @@ describe('rebuildRollups dataEndDate anchoring', () => {
   it('rejects a malformed dataEndDate', async () => {
     const { ds } = makeFakeDataSource()
     await expect(rebuildRollups({
+      searchType: 'web',
       engine: makeFakeEngine({} as Record<TableName, Row[]>),
       dataSource: ds,
       ctx: { userId: 'u1', siteId: 's1' },
@@ -523,6 +529,7 @@ describe('parquet rollups', () => {
       ],
     })
     const results = await rebuildRollups({
+      searchType: 'web',
       engine,
       dataSource: ds,
       ctx: { userId: 'u1', siteId: 's1' },
@@ -557,6 +564,7 @@ describe('parquet rollups', () => {
       },
     }
     const results = await rebuildRollups({
+      searchType: 'web',
       engine: makeFakeEngine({}),
       dataSource: ds,
       ctx: { userId: 'u1' },
@@ -683,7 +691,7 @@ describe('indexPercentRollup', () => {
     expect(payload.days[1].ratio).toBeCloseTo(0.5)
   })
 
-  it('defaults omitted page-fact searchType to web instead of cross-type unioning', async () => {
+  it('counts web clicks when the runner builds another search type', async () => {
     const { ds } = makeFakeDataSource()
     const ctx = { userId: 'u1', siteId: 's1' }
     await publishSitemapGeneration(createSitemapStore({ dataSource: ds }), ctx, {
@@ -706,19 +714,10 @@ describe('indexPercentRollup', () => {
       },
     }
 
-    await indexPercentRollup.build({
-      engine,
-      ctx,
-      dataSource: ds,
-      windowAnchorMs: 1_700_000_000_000,
-    })
+    await rebuildRollups({ engine, ctx, dataSource: ds, defs: [indexPercentRollup], searchType: 'image', now: () => 1_700_000_000_000 })
 
-    expect(listCalls[0]).toEqual(expect.objectContaining({ table: 'pages', searchType: 'web' }))
-    const numerator = runCalls.find(call => call.fileSets.PAGES)
-    const denominator = runCalls.find(call => !call.fileSets.PAGES)
-    expect(numerator).toEqual(expect.objectContaining({ table: 'pages', searchType: 'web' }))
-    expect(denominator).toEqual(expect.objectContaining({ table: 'pages' }))
-    expect(denominator).not.toHaveProperty('searchType')
+    expect(listCalls).toEqual([expect.objectContaining({ table: 'pages', searchType: 'web' })])
+    expect(runCalls.map(call => call.searchType)).toEqual(['web', 'web'])
   })
 
   it('reads only immutable bases referenced by the published manifest', async () => {
@@ -1034,10 +1033,10 @@ describe('rebuildRollups idempotency', () => {
     }
 
     const first = makeFakeDataSource()
-    const r1 = await rebuildRollups({ ...opts, dataSource: first.ds, windowAnchorMs: 1_700_000_000_000 })
+    const r1 = await rebuildRollups({ searchType: 'web', ...opts, dataSource: first.ds, windowAnchorMs: 1_700_000_000_000 })
 
     const second = makeFakeDataSource()
-    const r2 = await rebuildRollups({ ...opts, dataSource: second.ds, windowAnchorMs: 1_700_000_000_000 })
+    const r2 = await rebuildRollups({ searchType: 'web', ...opts, dataSource: second.ds, windowAnchorMs: 1_700_000_000_000 })
 
     expect(r1).toEqual(r2)
     // Same key written, store has exactly one object, identical bytes.
@@ -1049,7 +1048,7 @@ describe('rebuildRollups idempotency', () => {
     // Re-run a second time against the SAME store: overwrites in place, no
     // duplicate object, byte-identical envelope.
     const before = new TextDecoder().decode(first.store.get(r1[0].objectKey)!)
-    const r3 = await rebuildRollups({ ...opts, dataSource: first.ds, windowAnchorMs: 1_700_000_000_000 })
+    const r3 = await rebuildRollups({ searchType: 'web', ...opts, dataSource: first.ds, windowAnchorMs: 1_700_000_000_000 })
     expect(r3).toEqual(r1)
     expect(first.store.size).toBe(1)
     expect(new TextDecoder().decode(first.store.get(r3[0].objectKey)!)).toBe(before)

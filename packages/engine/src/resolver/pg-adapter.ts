@@ -1,13 +1,14 @@
 /**
  * Canonical pg-core {@link ResolverAdapter} for the parquet / DuckDB read
  * path. DuckDB (node + wasm) speaks Postgres-flavored SQL, so the same
- * adapter compiles queries for both runtimes. Single-tenant: `siteIdColRef`
- * is absent.
+ * adapter compiles queries for both runtimes. Single-tenant: its scope is
+ * `none`.
  */
 
 import type { SQL } from 'drizzle-orm'
 import type { LogicalDataset } from 'gscdump/query/plan'
-import type { ResolverAdapter } from './types'
+import type { CreateResolverAdapterConfig } from './adapter'
+import type { SiteAndTypeResolverAdapter, UnscopedResolverAdapter } from './types'
 import { DEFAULT_PARTITION_KEY_ENCODING } from '@gscdump/lakehouse/schema'
 import { sql } from 'drizzle-orm'
 import { varchar } from 'drizzle-orm/pg-core/columns/varchar'
@@ -83,17 +84,17 @@ const PG_BASE_CONFIG = {
     ? sql`NOT regexp_matches(${expr}, ${pattern})`
     : sql`regexp_matches(${expr}, ${pattern})`,
   urlToPathExpr: (col: string) => `CASE WHEN ${col} LIKE 'http%' THEN COALESCE(NULLIF(regexp_replace(${col}, '^https?://[^/]+', ''), ''), '/') ELSE ${col} END`,
-  includeSiteId: false,
   compile: compilePg,
   capabilities: {
     regex: true,
     comparisonJoin: true,
     windowTotals: true,
   },
-} satisfies Omit<Parameters<typeof createResolverAdapter<PgTableKey>>[0], 'tableLabel' | 'tableRef'>
+} satisfies Omit<CreateResolverAdapterConfig<PgTableKey>, 'tableLabel' | 'tableRef'>
 
-export const pgResolverAdapter: ResolverAdapter<PgTableKey> = createResolverAdapter<PgTableKey>({
+export const pgResolverAdapter: UnscopedResolverAdapter<PgTableKey> = createResolverAdapter<PgTableKey>({
   ...PG_BASE_CONFIG,
+  scope: 'none',
   tableLabel: 'pg-resolver-adapter',
 })
 
@@ -134,22 +135,23 @@ export interface R2SqlResolverAdapterOptions extends ResolverAdapterOptions {
  * undercount while preserving bound params.
  */
 function withPartitionKeyEncoding(
-  adapter: ResolverAdapter<PgTableKey>,
+  adapter: SiteAndTypeResolverAdapter<PgTableKey>,
   encoding: R2SqlResolverAdapterOptions['partitionKeyEncoding'],
-): ResolverAdapter<PgTableKey> {
+): SiteAndTypeResolverAdapter<PgTableKey> {
   if ((encoding ?? DEFAULT_PARTITION_KEY_ENCODING) === 'int')
     return adapter
 
   return {
     ...adapter,
-    siteIdColRef: tk => sql`CONCAT(${adapter.siteIdColRef!(tk)}, '')`,
-    searchTypeColRef: tk => sql`CONCAT(${adapter.searchTypeColRef!(tk)}, '')`,
+    siteIdColRef: tk => sql`CONCAT(${adapter.siteIdColRef(tk)}, '')`,
+    searchTypeColRef: tk => sql`CONCAT(${adapter.searchTypeColRef(tk)}, '')`,
   }
 }
 
-export function createParquetResolverAdapter(options: ResolverAdapterOptions = {}): ResolverAdapter<PgTableKey> {
+export function createParquetResolverAdapter(options: ResolverAdapterOptions = {}): UnscopedResolverAdapter<PgTableKey> {
   return createResolverAdapter<PgTableKey>({
     ...PG_BASE_CONFIG,
+    scope: 'none',
     tableLabel: 'parquet-resolver-adapter',
     queryCanonicalSource: options.queryCanonicalSource ?? 'queryDim',
     tableRef: tk => sql.raw(`read_parquet({{FILES}}, union_by_name = true) AS "${tk}"`),
@@ -160,11 +162,10 @@ export function createParquetResolverAdapter(options: ResolverAdapterOptions = {
 /**
  * Multi-tenant pg-flavored adapter for the Iceberg / R2 SQL read path.
  * Set `dialect: 'r2sql'` to emit R2 SQL regex predicates. The default targets DuckDB.
- * Identical SQL output to `pgResolverAdapter` except WHERE clauses inject
- * `site_id = ?` AND `search_type = ?` automatically when those scopes are
- * passed to `resolveToSQL`. Required for the Iceberg fact tables which are
- * shared across tenants — querying without these predicates would leak
- * cross-tenant data. Single-use: the adapter has no `tableRef` override,
+ * Identical SQL output to `pgResolverAdapter` except that every WHERE clause
+ * holds `site_id = ?` AND `search_type = ?`. The Iceberg fact tables are shared
+ * across tenants, so `ResolverOptions` requires both values for this adapter.
+ * Single-use: the adapter has no `tableRef` override,
  * so callers must rewrite bare table names to their qualified form (e.g.
  * `${namespace}.pages`) before sending to R2 SQL.
  *
@@ -175,12 +176,11 @@ export function createParquetResolverAdapter(options: ResolverAdapterOptions = {
  */
 export function createIcebergResolverAdapter(
   options: R2SqlResolverAdapterOptions & { dialect?: 'duckdb' | 'r2sql' } = {},
-): ResolverAdapter<PgTableKey> {
+): SiteAndTypeResolverAdapter<PgTableKey> {
   const adapter = createResolverAdapter<PgTableKey>({
     ...PG_BASE_CONFIG,
     schema: icebergSchema,
-    includeSiteId: true,
-    includeSearchType: true,
+    scope: 'site-and-type',
     tableLabel: 'iceberg-resolver-adapter',
     regexPredicate: options.dialect === 'r2sql'
       ? (expr, pattern, negate) => negate
@@ -213,12 +213,11 @@ export function createIcebergResolverAdapter(
  */
 export function createR2SqlResolverAdapter(
   options: R2SqlResolverAdapterOptions = {},
-): ResolverAdapter<PgTableKey> {
+): SiteAndTypeResolverAdapter<PgTableKey> {
   const adapter = createResolverAdapter<PgTableKey>({
     ...PG_BASE_CONFIG,
     schema: icebergSchema,
-    includeSiteId: true,
-    includeSearchType: true,
+    scope: 'site-and-type',
     tableLabel: 'r2-sql-resolver-adapter',
     queryCanonicalSource: options.queryCanonicalSource ?? 'queryDim',
     capabilities: {

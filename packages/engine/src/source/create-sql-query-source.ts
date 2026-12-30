@@ -8,28 +8,19 @@
  * the raw-SQL escape hatch, and capability reporting in a single place.
  */
 
-import type { ResolverAdapter } from '../resolver/types'
+import type { ResolverTenant } from '../resolver/types'
 import type { AnalysisQuerySource, AnalysisSourceKind, QueryRow, SourceCapabilities } from './source-types'
 import { coerceRows } from '../coerce'
 import { resolveToSQL } from '../resolver/compile'
 
-export interface CreateSqlQuerySourceOptions<TKey extends string> {
+/** The adapter and the tenant values that its tables need, plus the driver glue. */
+export type CreateSqlQuerySourceOptions<TKey extends string> = ResolverTenant<TKey> & {
   /** Debug-only identifier surfaced on the source for error messages. */
   name: string
   /** Telemetry tag stamped onto analyzer result meta. */
   kind?: AnalysisSourceKind
-  /** Dialect-specific adapter; compiles `BuilderState` → `{ sql, params }`. */
-  adapter: ResolverAdapter<TKey>
   /** Drives the underlying DB. Called for both typed queries and raw SQL. */
   execute: (sql: string, params: unknown[]) => Promise<QueryRow[]>
-  /** Tenant id for multi-tenant dialects; forwarded to `resolveToSQL`. */
-  siteId?: string | number
-  /**
-   * Search-type scope for multi-tenant dialects; forwarded to `resolveToSQL`.
-   * `number` = int-encoded code (`SEARCH_TYPE_INT`) for INT `search_type`
-   * catalogs (bound bare so the int partition prunes); `string` otherwise.
-   */
-  searchType?: string | number
   /** Additional capability flags merged on top of `adapter.capabilities`. */
   extraCapabilities?: Partial<SourceCapabilities>
 }
@@ -44,8 +35,9 @@ export function createSqlQuerySource<TKey extends string>(
     capabilities: { ...adapter.capabilities, ...extraCapabilities, adapter: true },
     adapter,
     siteId,
+    searchType,
     async queryRows(state) {
-      const resolved = resolveToSQL(state, { adapter, siteId, searchType })
+      const resolved = resolveToSQL(state, options)
       const rows = await execute(resolved.sql, resolved.params)
       return coerceRows(rows)
     },

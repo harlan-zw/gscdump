@@ -55,8 +55,10 @@ export interface AnalysisQuerySource {
    * `BuilderState` at plan-build time. Optional for pure row sources.
    */
   adapter?: ResolverAdapter<any>
-  /** Tenant scope; multi-tenant dialects (sqlite/D1) require it, parquet omits it. */
+  /** Site of the source. `resolverOptionsFor` refuses an adapter that needs one and has none. */
   siteId?: string | number
+  /** Search type of the source, encoded as the adapter's catalog stores it. */
+  searchType?: string | number
   queryRows: (state: BuilderState) => Promise<QueryRow[]>
   /**
    * Optional raw-SQL escape hatch. Receives the compiled SQL plan with

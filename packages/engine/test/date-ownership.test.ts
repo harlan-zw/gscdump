@@ -28,7 +28,7 @@ function fixture(today = '2026-06-01') {
   const write = (date: string, ...urls: string[]) => engine.writeDay({ ...scope, date }, rows(date, urls))
   const compact = (thresholds: typeof week) => engine.compactTiered(scope, thresholds)
   const pages = async (start = day, end = next, all = false) => {
-    const { rows } = await engine.query({ ...scope, searchType: all ? undefined : 'web' }, {
+    const { rows } = await engine.query({ ...scope, searchType: all ? 'all' : 'web' }, {
       dimensions: ['page'],
       filter: between(date, start, end),
     })

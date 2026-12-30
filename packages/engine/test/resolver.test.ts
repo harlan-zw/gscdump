@@ -1,8 +1,9 @@
 import type { BuilderState } from 'gscdump/query'
 import { DuckDBInstance } from '@duckdb/node-api'
 import { describe, expect, it } from 'vitest'
-import { FILES_PLACEHOLDER, resolveParquetSQL, substituteNamedFiles } from '../src/planner'
+import { substituteNamedFiles } from '../src/planner'
 import {
+  buildExtrasQueries,
   resolveComparisonSQL,
   resolveComparisonSQLOptimized,
   resolveToSQL as resolverResolveToSQL,
@@ -14,6 +15,7 @@ import {
   createR2SqlResolverAdapter,
   pgResolverAdapter,
 } from '../src/resolver/pg-adapter'
+import { resolverOptionsFor } from '../src/resolver/tenant'
 
 function state(partial: Partial<BuilderState>): BuilderState {
   return {
@@ -30,69 +32,20 @@ function state(partial: Partial<BuilderState>): BuilderState {
   }
 }
 
-describe('resolveParquetSQL', () => {
-  it('builds GROUP BY + ORDER BY + LIMIT with FILES placeholder', () => {
-    const r = resolveParquetSQL(state({}), 'pages')
-    expect(r.sql).toContain(FILES_PLACEHOLDER)
-    expect(r.sql).toMatch(/GROUP BY url/)
-    expect(r.sql).toMatch(/ORDER BY clicks DESC/)
-    expect(r.sql).toMatch(/LIMIT/)
-    expect(r.params).toEqual(['2026-03-01', '2026-03-31'])
-  })
-
-  it('enumerates candidate partitions for the date range (daily + monthly)', () => {
-    const r = resolveParquetSQL(state({}), 'pages')
-    expect(r.partitions).toContain('daily/2026-03-01')
-    expect(r.partitions).toContain('daily/2026-03-31')
-    expect(r.partitions).toContain('monthly/2026-03')
-  })
-
-  it('translates a metric HAVING filter to a metricExpr comparison', () => {
-    const r = resolveParquetSQL(state({
-      filter: {
-        _filters: [
-          { dimension: 'date', operator: 'between', expression: '2026-03-01', expression2: '2026-03-31' },
-          { dimension: 'clicks', operator: 'metricGte', expression: '100' },
-        ],
-      } as any,
-    }), 'pages')
-    expect(r.sql).toMatch(/HAVING/)
-    expect(r.sql).toMatch(/SUM\(clicks\)\s*AS\s+DOUBLE\)\s*>=\s*\?/)
-    expect(r.params).toContain(100)
-  })
-
-  it('translates contains/regex to DuckDB-safe predicates', () => {
-    const r = resolveParquetSQL(state({
-      filter: {
-        _filters: [
-          { dimension: 'date', operator: 'between', expression: '2026-03-01', expression2: '2026-03-31' },
-          { dimension: 'page', operator: 'includingRegex', expression: '^/blog/' },
-        ],
-      } as any,
-    }), 'pages')
-    expect(r.sql).toMatch(/regexp_matches\(url, \?\)/)
-    expect(r.params).toContain('^/blog/')
-  })
-
-  it('throws when date range is missing', () => {
-    expect(() => resolveParquetSQL(state({ filter: undefined }), 'pages')).toThrow(/date range/i)
-  })
-})
-
 describe('substituteNamedFiles', () => {
   it('replaces the FILES placeholder with a SQL string-list', () => {
-    const sql = `SELECT * FROM read_parquet(${FILES_PLACEHOLDER})`
+    const sql = 'SELECT * FROM read_parquet({{FILES}})'
     const out = substituteNamedFiles(sql, { FILES: ['a.parquet', 'b.parquet'] })
     expect(out).toBe('SELECT * FROM read_parquet([\'a.parquet\', \'b.parquet\'])')
   })
 
   it('escapes single quotes in keys', () => {
-    const out = substituteNamedFiles(`read_parquet(${FILES_PLACEHOLDER})`, { FILES: ['a\'b.parquet'] })
+    const out = substituteNamedFiles('read_parquet({{FILES}})', { FILES: ['a\'b.parquet'] })
     expect(out).toBe('read_parquet([\'a\'\'b.parquet\'])')
   })
 
   it('emits an empty list when no keys', () => {
-    const out = substituteNamedFiles(`read_parquet(${FILES_PLACEHOLDER})`, { FILES: [] })
+    const out = substituteNamedFiles('read_parquet({{FILES}})', { FILES: [] })
     expect(out).toBe('read_parquet([])')
   })
 
@@ -332,20 +285,23 @@ describe('createIcebergResolverAdapter', () => {
     expect(r.params).toContain('web')
   })
 
-  it('omits search_type predicate when searchType option is not set', () => {
-    const adapter = createIcebergResolverAdapter()
-    const r = resolverResolveToSQL(state({}), { adapter, siteId: 42 })
-    expect(r.sql).toContain('"pages"."site_id"')
-    expect(r.sql).not.toContain('"pages"."search_type"')
-    expect(r.params).toContain(42)
+  it.each([
+    ['search type', { siteId: 42 }, /needs a searchType/],
+    ['Site', { searchType: 'image' }, /needs a siteId/],
+    ['Site and search type', {}, /needs a siteId/],
+  ])('refuses a read without its %s', (_name, tenant, message) => {
+    const options = { adapter: createIcebergResolverAdapter(), ...tenant } as never
+    expect(() => resolverResolveToSQL(state({}), options)).toThrow(message)
+    expect(() => resolveComparisonSQL(state({}), state({}), options)).toThrow(message)
+    expect(() => buildExtrasQueries(state({ dimensions: ['queryCanonical'] }), options)).toThrow(message)
+    expect(() => resolverOptionsFor(options)).toThrow(message)
   })
 
-  it('omits site_id predicate when siteId option is not set', () => {
-    const adapter = createIcebergResolverAdapter()
-    const r = resolverResolveToSQL(state({}), { adapter, searchType: 'image' })
-    expect(r.sql).not.toContain('"pages"."site_id"')
-    expect(r.sql).toContain('"pages"."search_type"')
-    expect(r.params).toContain('image')
+  it('reads every search type of one Site only when the caller asks for all', () => {
+    const r = resolverResolveToSQL(state({}), { adapter: createIcebergResolverAdapter(), siteId: 42, searchType: 'all' })
+    expect(r.sql).toContain('"pages"."site_id"')
+    expect(r.sql).not.toContain('"pages"."search_type"')
+    expect(r.params).toEqual([42, '2026-03-01', '2026-03-31'])
   })
 
   it('uses CONCAT partition predicates for string-encoded R2 SQL catalogs', () => {
@@ -513,25 +469,5 @@ describe('clicks DESC impressions tie-breaker', () => {
       connection.closeSync()
       instance.closeSync()
     }
-  })
-
-  it('adds impressions DESC tie-breaker to resolveParquetSQL only for clicks DESC with impressions selected', () => {
-    const defaultPlan = resolveParquetSQL(state({ dimensions: ['query'] }), 'queries')
-    expect(defaultPlan.sql).toContain('ORDER BY clicks DESC, impressions DESC, query ASC')
-
-    const ascPlan = resolveParquetSQL(state({
-      dimensions: ['query'],
-      orderBy: { column: 'clicks', dir: 'asc' },
-    }), 'queries')
-    expect(ascPlan.sql).toContain('ORDER BY clicks ASC, query ASC')
-    expect(ascPlan.sql).not.toContain('impressions DESC')
-
-    const clicksOnlyPlan = resolveParquetSQL(state({
-      dimensions: ['query'],
-      metrics: ['clicks'],
-      orderBy: { column: 'clicks', dir: 'desc' },
-    }), 'queries')
-    expect(clicksOnlyPlan.sql).toContain('ORDER BY clicks DESC, query ASC')
-    expect(clicksOnlyPlan.sql).not.toContain('impressions DESC')
   })
 })

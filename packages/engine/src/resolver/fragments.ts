@@ -19,8 +19,6 @@ export interface SqlFragmentsConfig<TableKey extends string> {
   metricCast: 'REAL' | 'DOUBLE'
   regexPredicate: (expr: SQL, pattern: string, negate: boolean) => SQL
   tableLabel: string
-  includeSiteId: boolean
-  includeSearchType?: boolean
   urlToPathExpr?: (col: string) => string
   /**
    * Override the FROM-clause table reference. Default emits the bound drizzle
@@ -57,8 +55,8 @@ export interface SqlFragments<TableKey extends string> {
   tableRef: (tableKey: TableKey) => SQL
   fromSql: (tableKey: TableKey, options?: { queryCanonical?: boolean }) => SQL
   dateColRef: (tableKey: TableKey) => SQL
-  siteIdColRef?: (tableKey: TableKey) => SQL
-  searchTypeColRef?: (tableKey: TableKey) => SQL
+  siteIdColRef: (tableKey: TableKey) => SQL
+  searchTypeColRef: (tableKey: TableKey) => SQL
   dimExprSql: (dim: Dimension, tableKey: TableKey) => SQL
   metricSql: (metric: Metric, tableKey: TableKey) => SQL
   havingPredicates: (filters: InternalFilter[], tableKey: TableKey) => SQL[]
@@ -104,8 +102,6 @@ export function createSqlFragments<TableKey extends string>(
     metricCast,
     regexPredicate,
     tableLabel,
-    includeSiteId,
-    includeSearchType,
     urlToPathExpr: urlToPathExprOverride,
     tableRef: tableRefOverride,
     queryCanonicalSource = 'queryDim',
@@ -279,11 +275,7 @@ export function createSqlFragments<TableKey extends string>(
   function dimensionPredicates(filters: InternalFilter[], tableKey: TableKey): SQL[] {
     const preds: SQL[] = []
     for (const f of filters) {
-      if (isMetricDimension(f.dimension))
-        continue
-      if (f.dimension === 'date')
-        continue
-      if (f.operator === 'topLevel')
+      if (isMetricDimension(f.dimension) || f.operator === 'topLevel')
         continue
 
       const dim = f.dimension as Dimension
@@ -339,8 +331,8 @@ export function createSqlFragments<TableKey extends string>(
     tableRef,
     fromSql,
     dateColRef,
-    siteIdColRef: includeSiteId ? siteIdColRef : undefined,
-    searchTypeColRef: includeSearchType ? searchTypeColRef : undefined,
+    siteIdColRef,
+    searchTypeColRef,
     dimExprSql,
     metricSql,
     havingPredicates,

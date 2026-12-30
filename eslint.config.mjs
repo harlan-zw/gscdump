@@ -40,12 +40,12 @@ const preferGranularCoreSubpaths = {
     },
     {
       name: '@gscdump/engine',
-      importNames: ['SCHEMAS', 'allTables', 'currentSchemaVersion', 'dimensionToColumn', 'inferTable'],
+      importNames: ['SCHEMAS', 'allTables', 'currentSchemaVersion', 'inferTable'],
       message: 'Import schema primitives from @gscdump/engine/schema.',
     },
     {
       name: '@gscdump/engine',
-      importNames: ['enumeratePartitions', 'FILES_PLACEHOLDER', 'resolveToSQL', 'substituteNamedFiles'],
+      importNames: ['enumeratePartitions', 'resolveToSQL', 'substituteNamedFiles'],
       message: 'Import query-planning primitives from @gscdump/engine/planner.',
     },
     {

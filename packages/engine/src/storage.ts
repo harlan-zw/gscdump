@@ -6,6 +6,12 @@ import { encodeJsonBigintSafe } from '@gscdump/lakehouse/bigint'
 export type { Grain, Row, TableName, TenantCtx } from '@gscdump/contracts'
 export type { SearchType } from 'gscdump/query'
 
+/**
+ * The search types of a read: one of them, or `'all'` for their sum. The Store
+ * holds every type, and a total over all of them is seldom what a report means.
+ */
+export type SearchTypeScope = SearchType | 'all'
+
 export interface WriteCtx extends TenantCtx {
   table: TableName
   date?: string
@@ -50,17 +56,13 @@ export interface QueryProfiler {
 }
 
 export interface QueryCtx extends TenantCtx {
+  /** Overrides the table that the dimensions imply. The AI tables need `runSQL`. */
   table?: TableName
   signal?: AbortSignal
   /** Optional read-path profiler; forwarded into `runSQL` and the executor. */
   profiler?: QueryProfiler
-  /**
-   * Restrict the query to a single GSC search-type partition (`web`,
-   * `discover`, etc.). Undefined preserves the cross-type union for
-   * legacy/web-only deployments; explicit value scopes the read to
-   * manifest entries written for that type. Mirrors {@link WriteCtx.searchType}.
-   */
-  searchType?: SearchType
+  /** A state that names another search type is refused. */
+  searchType: SearchTypeScope
   /**
    * Temporal granularity for this query. `'day'` (default) reads daily
    * partitions only and skips any `hourly/` partitions. `'hour'` reads only
@@ -514,9 +516,9 @@ export interface RunSQLOptions {
    * search-type slice. Applies uniformly across all `fileSets`; per-
    * fileSet overrides aren't supported (the only multi-fileSet caller,
    * comparison joins, always wants the same slice for both windows).
-   * Undefined keeps the legacy cross-type union.
+   * File sets with their own `keys` skip the manifest and this scope.
    */
-  searchType?: SearchType
+  searchType: SearchTypeScope
   /**
    * Per-placeholder parquet pushdown filter, forwarded verbatim to the
    * executor. Keyed by fileSet name (matching `fileSets`). See

@@ -13,7 +13,7 @@ import type { AnalysisQuerySource } from '@gscdump/engine/source'
 import type { GoogleSearchConsoleClient } from 'gscdump'
 import type { BuilderState, Filter } from 'gscdump/query'
 import { googleSearchConsole } from 'gscdump'
-import { and, normalizeBuilderStateResult, page, queryErrors, queryErrorToException, regex } from 'gscdump/query'
+import { and, normalizeBuilderStateResult, page, queryErrors, queryErrorToException, regex, resolveGoogleFilterGroups } from 'gscdump/query'
 import { createGscApiQuerySource } from './source'
 import { hostPagePattern } from './sync-slice'
 
@@ -37,6 +37,7 @@ export function canProxyToGsc(state: BuilderState): boolean {
   return !hasMatchingFilter(normalized.prefilter, () => true)
     && !normalized.dimensions.some(d => PRO_ONLY_DIMENSIONS.has(d))
     && !hasMatchingFilter(normalized.filter, dimension => PRO_ONLY_DIMENSIONS.has(dimension))
+    && resolveGoogleFilterGroups(normalized.filter).ok
 }
 
 export interface CreateLiveGscSourceOptions {

@@ -235,7 +235,7 @@ export function createGscdumpV1BrowserSchemas(
   // `_constraints` is the marker every `gscdump/query` operator emits, so a
   // builder filter passes as it is. It carries no query meaning.
   const filterConstraints = z.strictObject({}).optional().describe('Not used. The query builder adds it.')
-  const groupType = z.enum(['and', 'or']).optional().describe('How to join the conditions of this group: and (default), or or.')
+  const groupType = z.enum(['and', 'or']).optional().describe('How to join the conditions of this group: and (default), or or. An or group takes dimension conditions only.')
   // Both generics: with only the output named, zod leaves the input `unknown`,
   // and the SDK would type-check any value as a rows filter.
   const normalizedFilter: z.ZodType<NormalizedFilterV1, NormalizedFilterV1> = z.lazy(() => z.union([

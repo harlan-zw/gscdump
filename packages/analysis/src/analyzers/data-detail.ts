@@ -9,6 +9,7 @@
 import type { AnalysisParams } from '@gscdump/engine/analysis-types'
 import type { Row } from '@gscdump/engine/contracts'
 import { defineAnalyzer, requireAdapter } from '@gscdump/engine/analyzer'
+import { resolverOptionsFor } from '@gscdump/engine/resolver'
 import { buildDataDetailPlan, buildDataDetailRows, shapeDataDetailRowResults, shapeDataDetailRows } from '../query'
 
 export type DataDetailResult = Row
@@ -18,7 +19,7 @@ export const dataDetailAnalyzer = defineAnalyzer<AnalysisParams, Row, DataDetail
   sqlRequires: ['executeSql', 'attachedTables', 'adapter'],
 
   buildSql(params, ctx) {
-    const plan = buildDataDetailPlan(params, { adapter: requireAdapter(ctx, 'data-detail'), siteId: ctx.siteId })
+    const plan = buildDataDetailPlan(params, resolverOptionsFor({ ...ctx, adapter: requireAdapter(ctx, 'data-detail') }))
     return {
       sql: plan.sql,
       params: plan.params,

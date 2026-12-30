@@ -1,4 +1,4 @@
-import type { GscSearchAnalyticsDimension, GscSearchAnalyticsFilterGroup, GscSearchAnalyticsFilterOperator, GscSearchAnalyticsRequest, GscSearchType } from '../contracts'
+import type { GscSearchAnalyticsDimension, GscSearchAnalyticsFilter, GscSearchAnalyticsFilterGroup, GscSearchAnalyticsFilterOperator, GscSearchAnalyticsRequest, GscSearchType } from '../contracts'
 import type { Result } from '../core/result'
 import type { SearchType } from './constants'
 import type { QueryError } from './errors'
@@ -7,7 +7,7 @@ import { addDays } from '../core/gsc-dates'
 import { err, ok, unwrapResult } from '../core/result'
 import { SearchTypes } from './constants'
 import { queryErrors, queryErrorToException } from './errors'
-import { isDateOperator, isMetric, isMetricOperator, isQueryParam, isSpecialOperator } from './operator-meta'
+import { isDateOperator, isMetric, isMetricOperator, isQueryParam, isRowCondition, isSpecialOperator } from './operator-meta'
 
 const KNOWN_DIMENSIONS = new Set<string>(['page', 'query', 'queryCanonical', 'country', 'device', 'date', 'hour', 'searchAppearance', 'brandedClassification'])
 const FILTER_OPERATORS = new Set<string>(['equals', 'notEquals', 'contains', 'notContains', 'includingRegex', 'excludingRegex'])
@@ -79,7 +79,11 @@ function parseFilterResult(input: unknown, ancestors = new Set<object>()): Resul
       || (expression2 !== undefined && !isCalendarDate(expression2)))) {
       return invalid()
     }
-    if (isMetricOperator(operator) && (!isMetric(dimension) || !expression.trim() || !Number.isFinite(Number(expression))
+    if (dimension === 'date' && !isDateOperator(operator) && ((operator !== 'equals' && operator !== 'notEquals') || !isCalendarDate(expression)))
+      return err(queryErrors.invalidDateFilter())
+    if (isMetric(dimension) !== isMetricOperator(operator))
+      return invalid()
+    if (isMetricOperator(operator) && (!expression.trim() || !Number.isFinite(Number(expression))
       || (expression2 !== undefined && (!expression2.trim() || !Number.isFinite(Number(expression2)))))) {
       return invalid()
     }
@@ -97,9 +101,11 @@ function parseFilterResult(input: unknown, ancestors = new Set<object>()): Resul
       nested.push(parsed.value)
     }
   }
-  if (groupType === 'or' && (leaves.length === 0 || nested.length > 0
-    || leaves.some(leaf => leaf.dimension === 'searchType' || (leaf.dimension === 'date' && isDateOperator(leaf.operator))))) {
-    return invalid()
+  if (groupType === 'or') {
+    if (leaves.length === 0 || nested.length > 0)
+      return invalid()
+    if (leaves.some(isRowCondition))
+      return err(queryErrors.invalidOrGroup())
   }
   ancestors.delete(input)
   return ok({
@@ -185,25 +191,23 @@ export function normalizeBuilderState(state: unknown): BuilderState {
   return unwrapResult(normalizeBuilderStateResult(state), queryErrorToException)
 }
 
-interface FilterExtraction {
+interface RequestFields {
   startDate?: string
   endDate?: string
   searchType?: string
-  dimensionFilter?: Filter<any>
 }
 
-function extractSpecialFilters(filter?: Filter<any>): FilterExtraction {
+/** The conditions of a filter that Google takes as request fields. */
+function extractRequestFields(filter?: Filter<any>): RequestFields {
   // Defensive: a filter whose `_filters` isn't an array (malformed partner body
   // reaching a direct caller that bypassed normalizeFilter) would crash the
-  // `for (const f of filter._filters)` below — treat it as no special filters.
+  // `for (const f of filter._filters)` below — treat it as no request fields.
   if (!filter || !Array.isArray(filter._filters))
     return {}
 
   let startDate: string | undefined
   let endDate: string | undefined
   let searchType: string | undefined
-  const otherFilters: InternalFilter[] = []
-  const cleanedNestedGroups: Filter<any>[] = []
 
   // Process flat filters
   for (const f of filter._filters) {
@@ -234,14 +238,6 @@ function extractSpecialFilters(filter?: Filter<any>): FilterExtraction {
         searchType = f.expression
       }
     }
-    else if (isMetricOperator(f.operator) || isSpecialOperator(f.operator)) {
-      // Metric and special filters are server-side only, skip for GSC API body
-      // but preserve in otherFilters so getState() retains them
-      otherFilters.push(f)
-    }
-    else {
-      otherFilters.push(f)
-    }
   }
 
   // Process nested groups recursively.
@@ -250,33 +246,22 @@ function extractSpecialFilters(filter?: Filter<any>): FilterExtraction {
   // silently override the user's top-level date range.
   if (filter._nestedGroups) {
     for (const nested of filter._nestedGroups) {
-      const extracted = extractSpecialFilters(nested)
+      const extracted = extractRequestFields(nested)
       if (!startDate && extracted.startDate)
         startDate = extracted.startDate
       if (!endDate && extracted.endDate)
         endDate = extracted.endDate
       if (!searchType && extracted.searchType)
         searchType = extracted.searchType
-      if (extracted.dimensionFilter) {
-        cleanedNestedGroups.push(extracted.dimensionFilter)
-      }
     }
   }
 
-  const dimensionFilter = (otherFilters.length > 0 || cleanedNestedGroups.length > 0)
-    ? {
-        ...filter,
-        _filters: otherFilters,
-        _nestedGroups: cleanedNestedGroups.length > 0 ? cleanedNestedGroups : undefined,
-      } as Filter<any>
-    : undefined
-
-  return { startDate, endDate, searchType, dimensionFilter }
+  return { startDate, endDate, searchType }
 }
 
 export function extractDateRange(input?: FilterInput): { startDate?: string, endDate?: string } {
   const filter = normalizeFilter(input)
-  const { startDate, endDate } = extractSpecialFilters(filter)
+  const { startDate, endDate } = extractRequestFields(filter)
   return { startDate, endDate }
 }
 
@@ -312,7 +297,7 @@ export function extractSearchType(state: BuilderState | undefined | null): Searc
     return state.searchType
   const filter = (state as { filter?: unknown }).filter
   const normalized = normalizeFilter(filter as FilterInput | undefined)
-  const raw = extractSpecialFilters(normalized).searchType
+  const raw = extractRequestFields(normalized).searchType
   if (typeof raw !== 'string' || raw.length === 0)
     return undefined
   return KNOWN_SEARCH_TYPES.has(raw) ? raw as SearchType : undefined
@@ -331,7 +316,7 @@ export function resolveToBodyResult(input: BuilderState): Result<GscSearchAnalyt
     return parsed
   const state = parsed.value
   // Extract date constraints and query params from filter
-  const { startDate, endDate, searchType, dimensionFilter } = extractSpecialFilters(state.filter)
+  const { startDate, endDate, searchType } = extractRequestFields(state.filter)
 
   if (!startDate || !endDate)
     return err(queryErrors.missingDateRange())
@@ -374,7 +359,10 @@ export function resolveToBodyResult(input: BuilderState): Result<GscSearchAnalyt
     body.dataState = state.dataState
   }
 
-  const filterGroups = resolveFilter(dimensionFilter)
+  const groups = resolveGoogleFilterGroups(state.filter)
+  if (!groups.ok)
+    return groups
+  const filterGroups = groups.value
   const apiLeafFilters = filterGroups.flatMap(g => g.filters ?? [])
   const filtersByQuery = apiLeafFilters.some(f => f.dimension === 'query')
   const usesBrand = body.dimensions?.includes('brandedClassification') || apiLeafFilters.some(f => f.dimension === 'brandedClassification')
@@ -424,55 +412,69 @@ export function resolveToBody(state: BuilderState): GscSearchAnalyticsRequest {
   return unwrapResult(resolveToBodyResult(state), queryErrorToException)
 }
 
-function isApiFilter(f: InternalFilter): boolean {
-  return !isMetricOperator(f.operator) && !isSpecialOperator(f.operator)
+function toApiFilter(filter: InternalFilter): GscSearchAnalyticsFilter {
+  return {
+    dimension: filter.dimension as GscSearchAnalyticsDimension,
+    operator: filter.operator as GscSearchAnalyticsFilterOperator,
+    expression: filter.expression,
+  }
 }
 
-function resolveFilter(filter?: Filter<any>): GscSearchAnalyticsFilterGroup[] {
+const RE2_SPECIAL = /[\\^$.|?*+()[\]{}]/g
+/** Google refuses a longer filter expression. */
+const GOOGLE_FILTER_MAX_LENGTH = 4096
+
+/**
+ * One OR group as one filter. Google joins all groups and all filters with AND
+ * and refuses `groupType: 'or'`, so only exact values of one dimension fit.
+ */
+function resolveOrGroup(leaves: readonly InternalFilter[]): Result<GscSearchAnalyticsFilterGroup, QueryError> {
+  const [first] = leaves
+  if (!first || leaves.some(leaf => leaf.dimension !== first.dimension || leaf.operator !== 'equals'))
+    return err(queryErrors.unsupportedLiveOrGroup())
+  const { dimension } = first
+  const expressions = [...new Set(leaves.map(leaf => leaf.expression))]
+  if (dimension === 'country' || dimension === 'device')
+    return ok({ filters: [], filterLists: [{ dimension, expressions }] })
+  if (expressions.length === 1)
+    return ok({ filters: [toApiFilter(first)] })
+  // The brand dimension has no regex operator.
+  if (dimension === 'brandedClassification')
+    return err(queryErrors.unsupportedLiveOrGroup())
+  // `(?-i)` keeps the match case sensitive, as `equals` is.
+  const expression = `(?-i)^(?:${expressions.map(value => value.replace(RE2_SPECIAL, '\\$&')).join('|')})$`
+  if (expression.length > GOOGLE_FILTER_MAX_LENGTH)
+    return err(queryErrors.liveFilterTooLong(expression.length))
+  return ok({ filters: [toApiFilter({ dimension, operator: 'includingRegex', expression })] })
+}
+
+/**
+ * The filter groups of a Google request. Date ranges and `searchType` are
+ * request fields, and metric and `topLevel` conditions run on the returned
+ * rows, so all of them are left out.
+ *
+ * An error means that Google cannot apply the filter. Read the stored record
+ * instead, or send separate requests.
+ */
+export function resolveGoogleFilterGroups(input?: FilterInput): Result<GscSearchAnalyticsFilterGroup[], QueryError> {
+  const parsed = parseFilterResult(input)
+  if (!parsed.ok)
+    return parsed
+  const filter = parsed.value
   if (!filter)
-    return []
+    return ok([])
 
-  const groups: GscSearchAnalyticsFilterGroup[] = []
-  const groupType = filter._groupType ?? 'and'
-  const apiFilters = filter._filters.filter(isApiFilter)
-
-  // NOTE: Google docs flag `groupType: 'or'` as "not yet supported", but the API
-  // currently accepts it on the searchAnalytics.query endpoint. We pass it through
-  // and let Google decide; revisit if 400s start appearing in the wild.
-  if (groupType === 'or') {
-    const dimension = apiFilters[0]?.dimension
-    if ((dimension === 'country' || dimension === 'device')
-      && apiFilters.length === filter._filters.length
-      && apiFilters.every(f => f.dimension === dimension && f.operator === 'equals')) {
-      groups.push({ filters: [], filterLists: [{ dimension, expressions: [...new Set(apiFilters.map(f => f.expression))] }] })
-    }
-    else if (apiFilters.length > 0) {
-      groups.push({
-        groupType: 'or',
-        filters: apiFilters.map(f => ({
-          dimension: f.dimension as GscSearchAnalyticsDimension,
-          operator: f.operator as GscSearchAnalyticsFilterOperator,
-          expression: f.expression,
-        })),
-      })
-    }
+  const apiFilters = filter._filters.filter(leaf => !isRowCondition(leaf))
+  if (filter._groupType === 'or') {
+    const group = resolveOrGroup(apiFilters)
+    return group.ok ? ok([group.value]) : group
   }
-  else if (apiFilters.length > 0) {
-    groups.push({
-      filters: apiFilters.map(f => ({
-        dimension: f.dimension as GscSearchAnalyticsDimension,
-        operator: f.operator as GscSearchAnalyticsFilterOperator,
-        expression: f.expression,
-      })),
-    })
+  const groups: GscSearchAnalyticsFilterGroup[] = apiFilters.length > 0 ? [{ filters: apiFilters.map(toApiFilter) }] : []
+  for (const nested of filter._nestedGroups ?? []) {
+    const resolved = resolveGoogleFilterGroups(nested)
+    if (!resolved.ok)
+      return resolved
+    groups.push(...resolved.value)
   }
-
-  // Process nested groups (preserved OR groups from and())
-  if (filter._nestedGroups) {
-    for (const nested of filter._nestedGroups) {
-      groups.push(...resolveFilter(nested))
-    }
-  }
-
-  return groups
+  return ok(groups)
 }
