@@ -13,12 +13,12 @@ import type {
   Metric,
 } from 'gscdump/query'
 import type {
-  LogicalComparisonPlan,
   LogicalDimensionFilter,
   LogicalFilterNode,
   LogicalMetricFilter,
   LogicalQueryPlan,
 } from 'gscdump/query/plan'
+import type { ComparisonList, Threshold } from '../comparison-rows'
 import type {
   ComparisonFilter,
   ComparisonOrderBy,
@@ -33,12 +33,40 @@ import type {
 import { sql } from 'drizzle-orm'
 import { and, gte, impressions } from 'gscdump/query'
 import { buildLogicalComparisonPlan, buildLogicalPlan } from 'gscdump/query/plan'
+import { comparisonList, LOST_ROW_SQL, thresholdWindow, toThresholds } from '../comparison-rows'
 
 const COMPARISON_FILTER_SQL: Record<ComparisonFilter, SQL> = {
   new: sql`AND COALESCE(p.impressions, 0) = 0 AND COALESCE(c.impressions, 0) > 0`,
-  lost: sql`AND COALESCE(p.impressions, 0) > 0 AND COALESCE(c.impressions, 0) = 0`,
+  lost: sql.raw(`AND ${LOST_ROW_SQL}`),
   improving: sql`AND COALESCE(c.clicks, 0) > COALESCE(p.clicks, 0)`,
   declining: sql`AND COALESCE(c.clicks, 0) < COALESCE(p.clicks, 0) AND COALESCE(p.clicks, 0) > 0`,
+}
+
+const THRESHOLD_OPERATOR_SQL = {
+  metricGte: '>=',
+  metricGt: '>',
+  metricLte: '<=',
+  metricLt: '<',
+} as const satisfies Record<Threshold['operator'], string>
+
+// Tests the joined columns, never an aggregate. A row that a window's own HAVING
+// removes looks lost to the join.
+function thresholdSql(threshold: Threshold, list: ComparisonList): SQL {
+  const { metric, operator, value } = threshold
+  const test = (alias: 'c' | 'p'): SQL => {
+    const column = metric === 'position' ? `${alias}.position` : `COALESCE(${alias}.${metric}, 0)`
+    return sql`${sql.raw(`${column} ${THRESHOLD_OPERATOR_SQL[operator]}`)} ${value}`
+  }
+  switch (thresholdWindow(threshold, list)) {
+    case 'current':
+      return test('c')
+    case 'previous':
+      return test('p')
+    case 'either':
+      return sql`(${test('c')} OR ${test('p')})`
+    case 'shown':
+      return sql`((${sql.raw(LOST_ROW_SQL)} AND ${test('p')}) OR (NOT (${sql.raw(LOST_ROW_SQL)}) AND ${test('c')}))`
+  }
 }
 
 function collapseWs(s: string): string {
@@ -127,12 +155,12 @@ interface BuiltScope<TK extends string> {
   hasDate: boolean
   metrics: readonly Metric[]
   wherePredicates: SQL[]
+  /** The Site and search type predicates. */
+  tenantPredicates: SQL[]
   /** Every WHERE predicate except the Site, search type, and date range. */
   filterPredicates: SQL[]
   having: SQL[]
   dimFilters: InternalFilter[]
-  startDate?: string
-  endDate?: string
   queryCanonicalUsed: boolean
 }
 
@@ -214,13 +242,11 @@ function buildScope<TK extends string>(
   const queryCanonicalUsed = groupByDims.includes('queryCanonical')
     || plan.dimensionFilters.some(filter => filter.dimension === 'queryCanonical')
 
-  const wherePredicates: SQL[] = []
+  const tenantPredicates: SQL[] = []
   if (adapter.siteIdColRef && siteId != null)
-    wherePredicates.push(sql`${adapter.siteIdColRef(tableKey)} = ${siteId}`)
+    tenantPredicates.push(sql`${adapter.siteIdColRef(tableKey)} = ${siteId}`)
   if (adapter.searchTypeColRef && searchType != null)
-    wherePredicates.push(sql`${adapter.searchTypeColRef(tableKey)} = ${searchType}`)
-  wherePredicates.push(sql`${adapter.dateColRef(tableKey)} >= ${plan.dateRange.startDate}`)
-  wherePredicates.push(sql`${adapter.dateColRef(tableKey)} <= ${plan.dateRange.endDate}`)
+    tenantPredicates.push(sql`${adapter.searchTypeColRef(tableKey)} = ${searchType}`)
   const filterPredicates: SQL[] = [...adapter.prefilterPredicates(prefilters, tableKey)]
   // Prefer the tree (preserves OR groups); fall back to flat AND of leaves
   // for plans built without tree support (older callers).
@@ -236,7 +262,7 @@ function buildScope<TK extends string>(
   const tl = adapter.topLevelPredicate(topLevelFilters(plan), tableKey)
   if (tl)
     filterPredicates.push(tl)
-  wherePredicates.push(...filterPredicates)
+  const wherePredicates = [...tenantPredicates, ...datePredicates(adapter, tableKey, plan.dateRange), ...filterPredicates]
 
   const having = adapter.havingPredicates(metricFilters, tableKey)
 
@@ -247,25 +273,21 @@ function buildScope<TK extends string>(
     hasDate,
     metrics,
     wherePredicates,
+    tenantPredicates,
     filterPredicates,
     having,
     dimFilters,
-    startDate: plan.dateRange.startDate,
-    endDate: plan.dateRange.endDate,
     queryCanonicalUsed,
   }
 }
 
-function buildComparisonPlan(
-  current: BuilderState,
-  previous: BuilderState,
-  capabilities: ResolverOptions['adapter']['capabilities'],
-): LogicalComparisonPlan {
-  return buildLogicalComparisonPlan(
-    current,
-    previous,
-    capabilities,
-  )
+function datePredicates<TK extends string>(
+  adapter: ResolverOptions<TK>['adapter'],
+  tableKey: TK,
+  range: LogicalQueryPlan['dateRange'],
+): SQL[] {
+  const dateCol = adapter.dateColRef(tableKey)
+  return [sql`${dateCol} >= ${range.startDate}`, sql`${dateCol} <= ${range.endDate}`]
 }
 
 function compileCollapsed<TK extends string>(
@@ -505,7 +527,7 @@ export function buildComparisonTotalsSql<TK extends string>(
   previous: BuilderState,
   options: ResolverOptions<TK>,
 ): ResolvedComparisonTotalsSQL {
-  const { adapter, siteId, searchType } = options
+  const { adapter } = options
   const currentScope = buildScope(withMinimumImpressions(current, options), options)
   const previousScope = buildScope(withMinimumImpressions(previous, options), options)
   if (!sharesTotalsScope(adapter, currentScope, previousScope))
@@ -522,19 +544,18 @@ export function buildComparisonTotalsSql<TK extends string>(
     ...currentScope.metrics.map(m => sql`${windowMetricSql(m, columns, inWindow(currentRange))} as ${aliasRaw(m)}`),
     ...previousScope.metrics.map(m => sql`${windowMetricSql(m, columns, inWindow(previousRange))} as ${aliasRaw(PREVIOUS_TOTALS_ALIAS[m])}`),
   ]
-  const wherePredicates: SQL[] = []
-  if (adapter.siteIdColRef && siteId != null)
-    wherePredicates.push(sql`${adapter.siteIdColRef(tableKey)} = ${siteId}`)
-  if (adapter.searchTypeColRef && searchType != null)
-    wherePredicates.push(sql`${adapter.searchTypeColRef(tableKey)} = ${searchType}`)
   // The outer range keeps range pruning simple for engines that do not prune
   // on OR. The OR then drops the days between two distant windows.
-  const spanStart = currentRange.startDate < previousRange.startDate ? currentRange.startDate : previousRange.startDate
-  const spanEnd = currentRange.endDate > previousRange.endDate ? currentRange.endDate : previousRange.endDate
-  wherePredicates.push(sql`${dateCol} >= ${spanStart}`)
-  wherePredicates.push(sql`${dateCol} <= ${spanEnd}`)
-  wherePredicates.push(sql`((${inWindow(currentRange)}) OR (${inWindow(previousRange)}))`)
-  wherePredicates.push(...currentScope.filterPredicates)
+  const span = {
+    startDate: currentRange.startDate < previousRange.startDate ? currentRange.startDate : previousRange.startDate,
+    endDate: currentRange.endDate > previousRange.endDate ? currentRange.endDate : previousRange.endDate,
+  }
+  const wherePredicates: SQL[] = [
+    ...currentScope.tenantPredicates,
+    ...datePredicates(adapter, tableKey, span),
+    sql`((${inWindow(currentRange)}) OR (${inWindow(previousRange)}))`,
+    ...currentScope.filterPredicates,
+  ]
 
   const table = adapter.fromSql(tableKey, { queryCanonical: currentScope.queryCanonicalUsed })
   const query = sql`SELECT ${joinComma(selectExprs)} FROM ${table} WHERE ${joinAnd(wherePredicates)}`
@@ -574,12 +595,10 @@ function buildComparisonQueries<TK extends string>(
   comparisonOrderBy: ComparisonOrderBy | undefined,
   includeCount: boolean,
 ): { main: SQL, count: SQL } {
-  const { adapter, siteId, searchType } = options
-  const comparisonPlan = buildComparisonPlan(current, previous, adapter.capabilities)
-  const currentScope = buildScope(current, options)
-  const previousScope = buildScope(previous, options)
-  const { tableKey, groupByDims, metrics, wherePredicates: currentWhere, having } = currentScope
-  const table = adapter.fromSql(tableKey, { queryCanonical: currentScope.queryCanonicalUsed || previousScope.queryCanonicalUsed })
+  const { adapter } = options
+  const windows = buildLogicalComparisonPlan(current, previous, adapter.capabilities)
+  const { plan, tableKey, groupByDims, metrics, tenantPredicates, filterPredicates, queryCanonicalUsed } = buildScope(current, options)
+  const table = adapter.fromSql(tableKey, { queryCanonical: queryCanonicalUsed })
 
   const dimSelectExprs: SQL[] = []
   for (const d of groupByDims) {
@@ -590,60 +609,33 @@ function buildComparisonQueries<TK extends string>(
     else
       dimSelectExprs.push(expr)
   }
-  const currentSelect: SQL[] = [
-    ...dimSelectExprs,
-    ...metrics.map(m => sql`${adapter.metricSql(m, tableKey)} as ${aliasRaw(m)}`),
-  ]
-  const prevSelect: SQL[] = [
+  const windowSelect: SQL[] = [
     ...dimSelectExprs,
     ...adapter.METRIC_NAMES.map(m => sql`${adapter.metricSql(m, tableKey)} as ${aliasRaw(m)}`),
   ]
   const groupByExprs = groupByDims.map(d => adapter.dimExprSql(d, tableKey))
 
-  // Previous CTE reuses dimension filters + date window but drops HAVING /
-  // top-level — totals for comparison are unfiltered by current metric
-  // thresholds.
-  const prevWhere: SQL[] = []
-  if (adapter.siteIdColRef && siteId != null)
-    prevWhere.push(sql`${adapter.siteIdColRef(tableKey)} = ${siteId}`)
-  if (adapter.searchTypeColRef && searchType != null)
-    prevWhere.push(sql`${adapter.searchTypeColRef(tableKey)} = ${searchType}`)
-  if (previousScope.startDate)
-    prevWhere.push(sql`${adapter.dateColRef(tableKey)} >= ${previousScope.startDate}`)
-  if (previousScope.endDate)
-    prevWhere.push(sql`${adapter.dateColRef(tableKey)} <= ${previousScope.endDate}`)
-  const prevDimSql = comparisonPlan.current.dimensionFilterTree
-    ? compileFilterTree(comparisonPlan.current.dimensionFilterTree, adapter, tableKey)
-    : undefined
-  if (prevDimSql) {
-    prevWhere.push(prevDimSql)
+  // Only the date range differs. A condition on one window alone makes false lost and new rows.
+  const windowCte = (range: LogicalQueryPlan['dateRange']): SQL => {
+    const where = [...tenantPredicates, ...datePredicates(adapter, tableKey, range), ...filterPredicates]
+    const cte = sql`SELECT ${joinComma(windowSelect)} FROM ${table} WHERE ${joinAnd(where)}`
+    return groupByExprs.length > 0 ? sql`${cte} GROUP BY ${joinComma(groupByExprs)}` : cte
   }
-  else if (!comparisonPlan.current.dimensionFilterTree) {
-    prevWhere.push(...adapter.dimensionPredicates(
-      toInternalDimensionFilters(comparisonPlan.current.dimensionFilters),
-      tableKey,
-    ))
-  }
-
-  let currentCte = currentWhere.length > 0
-    ? sql`SELECT ${joinComma(currentSelect)} FROM ${table} WHERE ${joinAnd(currentWhere)}`
-    : sql`SELECT ${joinComma(currentSelect)} FROM ${table}`
-  if (groupByExprs.length > 0)
-    currentCte = sql`${currentCte} GROUP BY ${joinComma(groupByExprs)}`
-  if (having.length > 0)
-    currentCte = sql`${currentCte} HAVING ${joinAnd(having)}`
-
-  let previousCte = prevWhere.length > 0
-    ? sql`SELECT ${joinComma(prevSelect)} FROM ${table} WHERE ${joinAnd(prevWhere)}`
-    : sql`SELECT ${joinComma(prevSelect)} FROM ${table}`
-  if (groupByExprs.length > 0)
-    previousCte = sql`${previousCte} GROUP BY ${joinComma(groupByExprs)}`
+  const currentCte = windowCte(windows.current.dateRange)
+  const previousCte = windowCte(windows.previous.dateRange)
 
   const joinOn = groupByDims.length > 0
     ? sql.raw(groupByDims.map(d => `c.${d.replace(/\W/g, '')} = p.${d.replace(/\W/g, '')}`).join(' AND '))
     : sql.raw('1=1')
 
-  const filterClause = comparisonFilter ? COMPARISON_FILTER_SQL[comparisonFilter] : sql.raw('')
+  const list = comparisonList(comparisonFilter, comparisonOrderBy !== undefined)
+  const thresholds = plan.metricFilters.flatMap(({ metric, operator, expression, expression2 }) => toThresholds({ metric, operator, value: expression, value2: expression2 }))
+  const thresholdClause = thresholds.length > 0
+    ? sql`AND ${joinAnd(thresholds.map(threshold => thresholdSql(threshold, list)))}`
+    : sql.raw('')
+  const filterClause = comparisonFilter
+    ? sql`${thresholdClause} ${COMPARISON_FILTER_SQL[comparisonFilter]}`
+    : thresholdClause
 
   // A change order ranks the joined rows by period-over-period movement before
   // the row cap. Ordering by the current window instead caps away a large loser

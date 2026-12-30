@@ -267,6 +267,22 @@ describe('comparison list in two statements', () => {
     expect(together.previousTotals).toMatchObject({ clicks: 4, impressions: 40 })
   })
 
+  it('removes the stored rows that a prefilter refuses from both windows', async () => {
+    const prefilter = gte(impressions, 45)
+    const rows = await run(resolveComparisonSQL({ ...CURRENT, prefilter }, { ...PREVIOUS, prefilter }, options))
+    // Every stored row of "old guide" and of "nuxt sitemap" is below 45 impressions.
+    expect(rows).toEqual([
+      expect.objectContaining({ query: 'nuxt seo', clicks: 17, prevClicks: 11 }),
+      expect.objectContaining({ query: 'new launch', clicks: 7, prevClicks: 0 }),
+      expect.objectContaining({ query: 'tied entry', clicks: 7, prevClicks: 0 }),
+    ])
+  })
+
+  it('answers every metric when the state selects one', async () => {
+    const rows = await run(resolveComparisonSQL({ ...CURRENT, metrics: ['clicks'] }, PREVIOUS, options))
+    expect(rows[0]).toMatchObject({ query: 'nuxt seo', clicks: 17, impressions: 170, prevClicks: 11, prevImpressions: 110 })
+  })
+
   it('keeps a metric filter on rows only, never on the totals', async () => {
     const current = withFilter(CURRENT, gte(impressions, 80))
     const together = await readTogether(current, PREVIOUS)

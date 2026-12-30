@@ -4,7 +4,12 @@ import type {
   InternalFilter,
   Metric,
 } from 'gscdump/query'
+import type { LogicalMetricFilter } from 'gscdump/query/plan'
+import type { WindowMetrics } from '../comparison-rows'
+import type { ComparisonFilter, ComparisonOrderBy } from './types'
 import { normalizeUrl } from 'gscdump/normalize'
+import { extractMetricFilters } from 'gscdump/query'
+import { comparisonList, meetsThreshold, toThresholds } from '../comparison-rows'
 
 function collectInternalFilters(filter: FilterInput | undefined): InternalFilter[] {
   if (!filter || !('_filters' in filter))
@@ -92,6 +97,41 @@ export function matchesMetricFilter(row: Record<string, unknown>, filter: Intern
       return value >= target && value <= Number(filter.expression2)
     default:
       return true
+  }
+}
+
+function windowMetrics(row: Record<string, unknown>): WindowMetrics {
+  return {
+    clicks: metricValue(row, 'clicks'),
+    impressions: metricValue(row, 'impressions'),
+    ctr: metricValue(row, 'ctr'),
+    position: metricValue(row, 'position'),
+  }
+}
+
+/**
+ * The threshold test of one comparison read, for a host that joins the two
+ * windows itself. Pass an empty object for a window that has no row. The SQL
+ * comparison and the columnar pack read the same rule table.
+ *
+ * `list` says what the read asks for, because a minimum of clicks or
+ * impressions means more in a list of changes than in a plain list.
+ */
+export function comparisonThresholdTest(
+  filter: FilterInput | undefined,
+  list: { filter: ComparisonFilter | undefined, orderBy: ComparisonOrderBy | undefined },
+): (current: Record<string, unknown>, previous: Record<string, unknown>) => boolean {
+  const thresholds = extractMetricFilters(filter).flatMap(({ dimension, operator, expression, expression2 }) => toThresholds({
+    metric: dimension as Metric,
+    operator: operator as LogicalMetricFilter['operator'],
+    value: Number(expression),
+    value2: expression2 === undefined ? undefined : Number(expression2),
+  }))
+  const asked = comparisonList(list.filter, list.orderBy !== undefined)
+  return (current, previous) => {
+    const currentMetrics = windowMetrics(current)
+    const previousMetrics = windowMetrics(previous)
+    return thresholds.every(threshold => meetsThreshold(threshold, asked, currentMetrics, previousMetrics))
   }
 }
 

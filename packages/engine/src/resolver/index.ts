@@ -44,6 +44,7 @@ export type {
 export { createRollupExtrasOverlay } from './extras-overlay'
 export type { RollupRowsReader } from './extras-overlay'
 export {
+  comparisonThresholdTest,
   dimensionValue,
   getDimensionFilters,
   getFilterDimensions,
