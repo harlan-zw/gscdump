@@ -744,6 +744,7 @@ export function createGscdumpV1Protocol() {
           ],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Get user lifecycle',
@@ -799,6 +800,7 @@ export function createGscdumpV1Protocol() {
           ],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '4.7.0' },
         docs: {
           summary: 'Get user entitlements',
@@ -853,6 +855,7 @@ export function createGscdumpV1Protocol() {
           ],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'List available Search Console properties',
@@ -892,6 +895,7 @@ export function createGscdumpV1Protocol() {
           changes: [{ type: 'site.registration', idFrom: 'params.userId' }],
         },
         spends: 'sites',
+        repeat: 'same-state',
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Register a site',
@@ -919,6 +923,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [], changes: [{ type: 'partner.user', idFrom: 'principal.id' }] },
+        spends: null,
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Register a partner user',
@@ -954,6 +959,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'partner.user', idFrom: 'params.userId' }],
           changes: [{ type: 'partner.user', idFrom: 'params.userId' }],
         },
+        spends: null,
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Update user OAuth tokens',
@@ -992,6 +998,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
           changes: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
         },
+        spends: null,
         lifecycle: { introduced: '7.20.0' },
         docs: {
           summary: 'Create a custom Site annotation',
@@ -1052,6 +1059,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
           changes: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
         },
+        spends: null,
         lifecycle: { introduced: '7.20.0' },
         docs: {
           summary: 'Update a custom Site annotation',
@@ -1107,6 +1115,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
           changes: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
         },
+        spends: null,
         lifecycle: { introduced: '7.20.0' },
         docs: {
           summary: 'Delete a custom Site annotation',
@@ -1133,6 +1142,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        spends: null,
         lifecycle: { introduced: '1.7.0' },
         docs: { summary: 'Configure IndexNow connection', description: 'Stores an IndexNow key and key file location for the Site.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { key: 'abc12345' } }, response: { data: { _tag: 'verification-required', host: 'example.com', keyLocation: 'https://example.com/abc12345.txt', reason: null, automaticSending: { _tag: 'off' } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1150,6 +1160,7 @@ export function createGscdumpV1Protocol() {
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
         // Later: when Automatic sending is still on, a key that verifies again starts it again.
         spends: 'indexnow-urls',
+        repeat: 'same-state',
         lifecycle: { introduced: '1.7.0' },
         docs: { summary: 'Verify IndexNow key file', description: 'Checks the key file on the exact Site host.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' } }, response: { data: { _tag: 'connected', host: 'example.com', keyLocation: 'https://example.com/abc12345.txt', verifiedAt: '2026-09-30T00:00:00.000Z', automaticSending: { _tag: 'off' } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1167,6 +1178,7 @@ export function createGscdumpV1Protocol() {
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
         // Later: when Automatic sending is still on, a key that verifies again starts it again.
         spends: 'indexnow-urls',
+        repeat: 'same-state',
         lifecycle: { introduced: '1.8.0' },
         docs: { summary: 'Switch IndexNow host', description: 'Moves the stored IndexNow connection to an allowed sibling host (apex or www.) on domain properties without rotating the stored key, then runs verification immediately.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { host: 'www.example.com' } }, response: { data: { _tag: 'connected', host: 'www.example.com', keyLocation: 'https://www.example.com/abc12345.txt', verifiedAt: '2026-09-30T00:00:00.000Z', automaticSending: { _tag: 'off' } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1183,6 +1195,7 @@ export function createGscdumpV1Protocol() {
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
         spends: 'indexnow-urls',
+        repeat: 'idempotency-key',
         lifecycle: { introduced: '1.7.0' },
         docs: { summary: 'Submit IndexNow change notifications', description: 'Queues change notifications and returns a Submission Receipt. Acceptance does not prove indexing.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { urls: ['https://example.com/page'], idempotencyKey: 'req_01' } }, response: { data: { submissionReceipt: { _tag: 'queued', id: 'in_01', trigger: 'manual', urls: ['https://example.com/page'], createdAt: '2026-09-30T00:00:00.000Z', updatedAt: '2026-09-30T00:00:00.000Z', attempts: 0, httpStatus: null, reason: null, retryAt: null } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1200,6 +1213,7 @@ export function createGscdumpV1Protocol() {
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
         // Later: once on, gscdump sends new and changed URLs by itself.
         spends: 'indexnow-urls',
+        repeat: 'same-state',
         lifecycle: { introduced: '7.16.0' },
         docs: { summary: 'Turn IndexNow automatic sending on or off', description: 'With automatic sending on and a verified key, gscdump sends new and changed sitemap URLs after each sitemap update. Only changes after the switch turns on or the key verifies count. Removed URLs are never sent. Automatic Submissions use at most 500 of the Site\'s 1,000 daily URLs. The Site needs a configured key first. Acceptance does not prove indexing.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { automaticSending: 'on' } }, response: { data: { _tag: 'connected', host: 'example.com', keyLocation: 'https://example.com/abc12345.txt', verifiedAt: '2026-09-30T00:00:00.000Z', automaticSending: { _tag: 'on', since: '2026-11-18T00:00:00.000Z', lastCheck: null } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1215,6 +1229,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'partner.user', idFrom: 'params.userId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '5.1.0' },
         docs: { summary: 'Get Indexing API grant', description: 'Returns the user\'s Google Indexing API grant for the calling partner.', tags: ['Indexing'], examples: { request: { params: { userId: 'u_01' } }, response: { data: { _tag: 'missing' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1230,6 +1245,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'partner.user', idFrom: 'params.userId' }], changes: [{ type: 'partner.user', idFrom: 'params.userId' }] },
+        spends: null,
         lifecycle: { introduced: '5.1.0' },
         docs: { summary: 'Store Indexing API grant', description: 'Stores the Google Indexing API grant that the partner obtained with its dedicated Cloud project. A grant without the Indexing API scope is refused.', tags: ['Indexing'], examples: { request: { params: { userId: 'u_01' }, body: { refreshToken: 'refresh', scope: 'openid email https://www.googleapis.com/auth/indexing', googleEmail: 'owner@example.com' } }, response: { data: { _tag: 'granted', googleEmail: 'owner@example.com', grantedAt: '2026-10-01T00:00:00.000Z' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1245,6 +1261,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'partner.user', idFrom: 'params.userId' }], changes: [{ type: 'partner.user', idFrom: 'params.userId' }] },
+        spends: null,
         lifecycle: { introduced: '5.1.0' },
         docs: { summary: 'Revoke Indexing API grant', description: 'Revokes the grant at Google, then deletes it.', tags: ['Indexing'], examples: { request: { params: { userId: 'u_01' } }, response: { data: { _tag: 'missing' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1261,6 +1278,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '5.8.0' },
         docs: { summary: 'Get Site Indexing API grant', description: 'Returns the Indexing API grant a Google Submission for this Site uses, without naming its Google account.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' } }, response: { data: { _tag: 'granted', grantedAt: '2026-10-01T00:00:00.000Z' }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1277,6 +1295,7 @@ export function createGscdumpV1Protocol() {
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
         spends: 'google-submissions',
+        repeat: 'idempotency-key',
         lifecycle: { introduced: '5.1.0' },
         docs: { summary: 'Submit a Google Indexing API notification', description: 'Sends one URL_UPDATED notification for one URL with the Site user\'s Indexing API grant and returns a Submission Receipt. Acceptance does not prove indexing.', tags: ['Indexing'], examples: { request: { params: { siteId: 's_01' }, body: { url: 'https://example.com/jobs/1', idempotencyKey: 'req_01' } }, response: { data: { submissionReceipt: { _tag: 'accepted', id: 'gi_01', url: 'https://example.com/jobs/1', createdAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z', attempts: 1, httpStatus: 200, reason: null } }, meta: { requestId: 'req_01', surface: 'partner', version: '1.0' } } } },
       }),
@@ -1310,6 +1329,7 @@ export function createGscdumpV1Protocol() {
           ],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '4.8.0' },
         docs: {
           summary: 'List Bing state for every Site',
@@ -1364,6 +1384,7 @@ export function createGscdumpV1Protocol() {
           ],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '7.26.0' },
         docs: {
           summary: 'List IndexNow state for every Site',
@@ -1397,6 +1418,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        spends: null,
         lifecycle: { introduced: '4.8.0' },
         docs: {
           summary: 'Link a Site to Bing',
@@ -1430,6 +1452,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '4.8.0' },
         docs: {
           summary: 'Authorize Bing for a Site',
@@ -1462,6 +1485,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }, { type: 'user.sites', idFrom: 'principal.id' }] },
+        spends: null,
         lifecycle: { introduced: '7.34.0' },
         docs: {
           summary: 'Confirm a partner Bing authorization',
@@ -1495,6 +1519,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }], changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }] },
+        spends: null,
         lifecycle: { introduced: '4.8.0' },
         docs: {
           summary: 'Submit a Sitemap to Bing',
@@ -1544,6 +1569,7 @@ export function createGscdumpV1Protocol() {
           ],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '1.6.0' },
         docs: {
           summary: 'Get Bing connection',
@@ -1588,6 +1614,7 @@ export function createGscdumpV1Protocol() {
             { type: 'site.indexing', idFrom: 'params.siteId' },
           ],
         },
+        spends: null,
         lifecycle: { introduced: '1.6.0' },
         docs: {
           summary: 'Check Bing Site verification',
@@ -1629,6 +1656,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }], changes: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }] },
+        spends: null,
         lifecycle: { introduced: '4.8.0' },
         docs: {
           summary: 'Submit a Sitemap to Google',
@@ -1673,6 +1701,7 @@ export function createGscdumpV1Protocol() {
             { type: 'site.lifecycle', idFrom: 'params.siteId' },
           ],
         },
+        spends: null,
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Delete a site registration',
@@ -1755,6 +1784,7 @@ export function createGscdumpV1Protocol() {
         },
         // Later: gscdump asks Google about a watched URL again and again.
         spends: 'url-inspections',
+        repeat: 'same-state',
         lifecycle: { introduced: '4.6.0' },
         docs: {
           summary: 'Add Watched URLs',
@@ -1796,6 +1826,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.indexing', idFrom: 'params.siteId' }],
           changes: [{ type: 'site.indexing', idFrom: 'params.siteId' }],
         },
+        spends: null,
         lifecycle: { introduced: '4.6.0' },
         docs: {
           summary: 'Remove Watched URLs',
@@ -1840,6 +1871,7 @@ export function createGscdumpV1Protocol() {
             { type: 'site.lifecycle', idFrom: 'params.siteId' },
           ],
         },
+        spends: null,
         lifecycle: { introduced: '1.1.0' },
         docs: {
           summary: 'Re-check and recover site permission',
@@ -1878,6 +1910,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '1.1.0' },
         docs: {
           summary: 'Query keyword sparklines',
@@ -1917,6 +1950,7 @@ export function createGscdumpV1Protocol() {
         errors: generativeAiReportErrors,
         errorResponse: errorEnvelopeSchemas(generativeAiReportErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '8.2.0' },
         docs: {
           summary: 'Get generative AI performance',
@@ -1967,6 +2001,7 @@ export function createGscdumpV1Protocol() {
         errors: generativeAiReportErrors,
         errorResponse: errorEnvelopeSchemas(generativeAiReportErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '8.3.0' },
         docs: {
           summary: 'Get saved generative AI coverage',
@@ -1989,6 +2024,7 @@ export function createGscdumpV1Protocol() {
         ...profileRead,
         request: { params: siteParams, query: null, headers: profileHeaders, body: null },
         responses: { 200: profileListResponse },
+        spends: null,
         docs: {
           summary: 'List attached platform properties',
           description: 'Return platform properties shared with this Site.',
@@ -2007,6 +2043,7 @@ export function createGscdumpV1Protocol() {
         ...profileGrantRead,
         request: { params: siteParams, query: null, headers: profileHeaders, body: null },
         responses: { 200: profileCandidatesResponse },
+        spends: null,
         docs: {
           summary: 'List available platform properties',
           description: 'Use the linked Google credential owner’s key to find eligible properties.',
@@ -2024,6 +2061,7 @@ export function createGscdumpV1Protocol() {
         ...profileGrantWrite,
         request: { params: siteParams, query: null, headers: profileHeaders, body: attachPlatformPropertyV1Schema },
         responses: { 200: profileResponse },
+        spends: null,
         docs: {
           summary: 'Attach a platform property',
           description: 'Verify the exact Google property, share it with this Site, and start Sync.',
@@ -2041,6 +2079,7 @@ export function createGscdumpV1Protocol() {
         ...profileWrite,
         request: { params: profileBindingParams, query: null, headers: profileHeaders, body: updatePlatformPropertyV1Schema },
         responses: { 200: profileResponse },
+        spends: null,
         docs: {
           summary: 'Change platform property Sync',
           description: 'Pause collection or resume with the linked Google credential owner’s key.',
@@ -2058,6 +2097,7 @@ export function createGscdumpV1Protocol() {
         ...profileWrite,
         request: { params: profileBindingParams, query: null, headers: profileHeaders, body: null },
         responses: { 200: profileDetachResponse },
+        spends: null,
         docs: {
           summary: 'Detach a platform property',
           description: 'Revoke this Site’s access to the profile and stop its Sync.',
@@ -2076,6 +2116,7 @@ export function createGscdumpV1Protocol() {
         ...profileRead,
         request: { params: profileBindingParams, query: null, headers: profileHeaders, body: null },
         responses: { 200: profileCoverageResponse },
+        spends: null,
         docs: {
           summary: 'Get saved platform dates',
           description: 'Read checked history and saved dates for each Search type.',
@@ -2094,6 +2135,7 @@ export function createGscdumpV1Protocol() {
         ...profileGrantRead,
         request: { params: profileBindingParams, query: platformPropertyPerformanceQueryV1Schema, headers: profileHeaders, body: null },
         responses: { 200: profilePerformanceResponse },
+        spends: null,
         docs: {
           summary: 'Get live platform performance',
           description: 'Read daily Google performance using the linked credential owner’s key.',
@@ -2112,6 +2154,7 @@ export function createGscdumpV1Protocol() {
         auth: { ...profileRead.auth, scopes: ['analytics:execute'] },
         request: { params: profileBindingParams, query: null, headers: profileHeaders, body: platformPropertySqlInputV1Schema },
         responses: { 200: profileSqlResponse },
+        spends: null,
         docs: {
           summary: 'Query saved platform dates',
           description: 'Run read-only SQL on the attached profile’s saved date tables.',
@@ -2153,6 +2196,7 @@ export function createGscdumpV1Protocol() {
           ],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '1.2.0' },
         docs: {
           summary: 'Get sitemap index-percent',
@@ -2194,6 +2238,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }],
           changes: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Run a sitemap action',
@@ -2232,6 +2277,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerSiteErrors,
         errorResponse: errorEnvelopeSchemas(partnerSiteErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.sitemaps', idFrom: 'params.siteId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Query sitemap membership',
@@ -2254,6 +2300,7 @@ export function createGscdumpV1Protocol() {
         ...recordExportRead,
         request: { params: siteParams, query: null, headers: requestHeaders, body: null },
         responses: { 200: recordExportManifestResponse },
+        spends: null,
         docs: {
           summary: 'Get a Site record export manifest',
           description: 'Lists downloadable Parquet files for the Site, with coverage and column descriptions.',
@@ -2275,6 +2322,7 @@ export function createGscdumpV1Protocol() {
         ...recordExportRead,
         request: { params: siteParams.extend({ file: recordExportFileV1Schema.describe('File name from partner.sites.record_export.get, such as google_dates.parquet.') }), query: null, headers: requestHeaders, body: null },
         responses: { 200: recordExportParquetV1Response },
+        spends: null,
         docs: {
           summary: 'Download a Site record export file',
           description: 'Streams one Parquet file listed in the Site record export manifest.',
@@ -2298,6 +2346,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [], changes: [{ type: 'partner.team', idFrom: 'principal.id' }] },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Create a team',
@@ -2336,6 +2385,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'partner.team', idFrom: 'params.teamId' }],
           changes: [{ type: 'partner.team', idFrom: 'params.teamId' }],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Rename a team',
@@ -2371,6 +2421,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'partner.team', idFrom: 'params.teamId' }],
           changes: [{ type: 'partner.team', idFrom: 'params.teamId' }],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Delete a team',
@@ -2403,6 +2454,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'partner.team', idFrom: 'params.teamId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'List team members',
@@ -2438,6 +2490,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'partner.team', idFrom: 'params.teamId' }],
           changes: [{ type: 'partner.team', idFrom: 'params.teamId' }],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Add a team member',
@@ -2479,6 +2532,7 @@ export function createGscdumpV1Protocol() {
             { type: 'partner.user', idFrom: 'params.userId' },
           ],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Update a team member role',
@@ -2520,6 +2574,7 @@ export function createGscdumpV1Protocol() {
             { type: 'partner.user', idFrom: 'params.userId' },
           ],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Remove a team member',
@@ -2557,6 +2612,7 @@ export function createGscdumpV1Protocol() {
         },
         // The Site then counts for the Billing owner of the new Team.
         spends: 'sites',
+        repeat: 'same-state',
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Bind a site to a team',
@@ -2589,6 +2645,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'partner.team', idFrom: 'params.teamId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Get a team catalog',
@@ -2627,6 +2684,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'partner.team', idFrom: 'params.teamId' }],
           changes: [{ type: 'partner.team', idFrom: 'params.teamId' }],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Bind a team catalog',
@@ -2671,6 +2729,7 @@ export function createGscdumpV1Protocol() {
           ],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Get the site int-id crosswalk',
@@ -2694,6 +2753,7 @@ export function createGscdumpV1Protocol() {
         errors: partnerUserErrors,
         errorResponse: errorEnvelopeSchemas(partnerUserErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'partner.user', idFrom: 'params.userId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '7.12.0' },
         docs: { summary: 'Read partner integration activity', description: 'Reads retained activity attributed to credentials issued by this partner. Unknown counts remain null.', tags: ['Users'], examples: {
           request: { params: { userId: 'u_01' } },
@@ -2727,6 +2787,7 @@ export function createGscdumpV1Protocol() {
             { type: 'user.sites', idFrom: 'params.userId' },
           ],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Delete a partner user',
@@ -2768,6 +2829,7 @@ export function createGscdumpV1Protocol() {
           ],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Create a site verification token',
@@ -2809,6 +2871,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'partner.user', idFrom: 'params.userId' }],
           changes: [{ type: 'user.sites', idFrom: 'params.userId' }],
         },
+        spends: null,
         lifecycle: { introduced: '1.3.0' },
         docs: {
           summary: 'Add and verify a site',
@@ -2847,6 +2910,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'partner.user', idFrom: 'params.userId' }],
           changes: [{ type: 'partner.user', idFrom: 'params.userId' }],
         },
+        spends: null,
         lifecycle: { introduced: '3.8.0' },
         docs: {
           summary: 'Create a user API key',
@@ -2885,6 +2949,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'partner.user', idFrom: 'params.userId' }],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '3.8.0' },
         docs: {
           summary: 'List user API keys',
@@ -2923,6 +2988,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'partner.user', idFrom: 'params.userId' }],
           changes: [{ type: 'partner.user', idFrom: 'params.userId' }],
         },
+        spends: null,
         lifecycle: { introduced: '3.8.0' },
         docs: {
           summary: 'Revoke a user API key',
@@ -2947,6 +3013,7 @@ export function createGscdumpV1Protocol() {
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.registration', idFrom: 'params.siteId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '5.6.0' },
         docs: { summary: 'Get registered host identity', description: 'Returns the authorized Site version and its effective Team Catalog binding.', tags: ['Sites'], examples: {
           request: { params: { siteId: 's_01' } },
@@ -2965,6 +3032,7 @@ export function createGscdumpV1Protocol() {
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.registration', idFrom: 'params.siteId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '5.6.0' },
         docs: { summary: 'Preview registered host correction', description: 'Checks exact-host correction eligibility without creating resources or changing the Site.', tags: ['Sites'], examples: {
           request: { params: { siteId: 's_01' }, body: { requestedUrl: siteVersionExamplePreview.requestedUrl, catalogSiteId: 17, window: siteVersionExamplePreview.window } },
@@ -2983,6 +3051,7 @@ export function createGscdumpV1Protocol() {
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.registration', idFrom: 'params.siteId' }], changes: [{ type: 'site.lifecycle', idFrom: 'params.siteId' }] },
+        spends: null,
         lifecycle: { introduced: '5.6.0' },
         docs: { summary: 'Begin registered host correction', description: 'Reserves an isolated candidate. Current registration and current reads keep their existing version.', tags: ['Sites'], examples: {
           request: { params: { siteId: 's_01' }, body: { preview: siteVersionExamplePreview } },
@@ -3001,6 +3070,7 @@ export function createGscdumpV1Protocol() {
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [{ type: 'site.lifecycle', idFrom: 'params.siteId' }] },
+        spends: null,
         lifecycle: { introduced: '5.6.0' },
         docs: { summary: 'Verify registered host correction', description: 'Requires completed Google collection and matching physical coverage for every required slice.', tags: ['Sites'], examples: {
           request: { params: { siteId: 's_01' }, body: { version: 1, identity: siteVersionExampleIdentity } },
@@ -3019,6 +3089,7 @@ export function createGscdumpV1Protocol() {
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.registration', idFrom: 'params.siteId' }], changes: [{ type: 'site.registration', idFrom: 'params.siteId' }, { type: 'site.analytics', idFrom: 'params.siteId' }] },
+        spends: null,
         lifecycle: { introduced: '5.6.0' },
         docs: { summary: 'Promote registered host correction', description: 'Atomically promotes a verified candidate while preserving Source and Catalog identities.', tags: ['Sites'], examples: {
           request: { params: { siteId: 's_01' }, body: { version: 1, identity: siteVersionExampleIdentity } },
@@ -3037,6 +3108,7 @@ export function createGscdumpV1Protocol() {
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.registration', idFrom: 'params.siteId' }], changes: [{ type: 'site.lifecycle', idFrom: 'params.siteId' }] },
+        spends: null,
         lifecycle: { introduced: '5.6.0' },
         docs: { summary: 'Abort registered host correction', description: 'Excludes the candidate. Historical tables and the active Site version remain preserved.', tags: ['Sites'], examples: {
           request: { params: { siteId: 's_01' }, body: { version: 1, identity: siteVersionExampleIdentity } },
@@ -3055,6 +3127,7 @@ export function createGscdumpV1Protocol() {
         errors: siteVersionErrors,
         errorResponse: errorEnvelopeSchemas(siteVersionErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.registration', idFrom: 'params.siteId' }], changes: [{ type: 'site.lifecycle', idFrom: 'params.siteId' }, { type: 'site.analytics', idFrom: 'params.siteId' }] },
+        spends: null,
         lifecycle: { introduced: '5.6.0' },
         docs: { summary: 'Roll back registered host correction', description: 'Suspends current analytics for the promoted version. The registered host and collected history remain preserved.', tags: ['Sites'], examples: {
           request: { params: { siteId: 's_01' }, body: { version: 1, identity: {
@@ -3086,6 +3159,7 @@ export function createGscdumpV1Protocol() {
         errors: analyticsFleetErrors,
         errorResponse: errorEnvelopeSchemas(analyticsFleetErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'user.sites', idFrom: 'principal.id' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '7.20.0' },
         docs: {
           summary: 'Query search analytics across a Fleet of Sites',
@@ -3127,6 +3201,7 @@ export function createGscdumpV1Protocol() {
         errors: analyticsRowsErrors,
         errorResponse: errorEnvelopeSchemas(analyticsRowsErrors, realtimeSchemas.publicRequestId),
         resources: { reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }], changes: [] },
+        spends: null,
         lifecycle: { introduced: '7.12.0' },
         docs: { summary: 'Run a retained search evidence report', description: 'Returns deterministic report evidence, coverage, and capture clocks without advice or severity.', tags: ['Analytics reports'], examples: {
           request: { params: { siteId: 's_01' }, body: { reportId: 'health' } },
@@ -3169,6 +3244,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Query analytics rows',
@@ -3229,6 +3305,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Query an analytics report',
@@ -3300,6 +3377,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Query analytics report detail',
@@ -3370,6 +3448,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '8.8.0' },
         docs: {
           summary: 'Run read-only DuckDB SQL against a Site record',
@@ -3449,6 +3528,7 @@ export function createGscdumpV1Protocol() {
           reads: [{ type: 'site.analytics', idFrom: 'params.siteId' }],
           changes: [],
         },
+        spends: null,
         lifecycle: { introduced: '8.8.0' },
         docs: {
           summary: 'List SQL tables, columns, and macros for a Site',
@@ -3528,6 +3608,7 @@ export function createGscdumpV1Protocol() {
           realtimeSchemas.publicRequestId,
         ),
         resources: { reads: [], changes: [] },
+        spends: null,
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Get the inferred stream head',
@@ -3572,6 +3653,7 @@ export function createGscdumpV1Protocol() {
           realtimeSchemas.publicRequestId,
         ),
         resources: { reads: [], changes: [] },
+        spends: null,
         lifecycle: { introduced: '1.0.0' },
         docs: {
           summary: 'Create a realtime ticket',

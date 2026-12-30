@@ -119,7 +119,7 @@ describe('gscdump api', () => {
     for (const operation of callable) {
       const { id, method, semantics, spends } = operation
       const call = documented(operation)
-      const guarded = semantics.kind === 'mutation' || spends !== undefined
+      const guarded = semantics.kind === 'mutation' || spends !== null
       const alone = await run(call)
       if (guarded && (alone.exit !== 1 || alone.requests.length || !alone.stderr.includes('Nothing was sent. If the user agrees, add --yes.')))
         wrong.push(`${id} without --yes: exit ${alone.exit}, ${alone.requests.length} requests, ${alone.stderr}`)
@@ -201,7 +201,7 @@ describe('gscdump api', () => {
   it('says what each operation can use up: in the list, in its description, and before a call', async () => {
     const list = JSON.parse((await run(['api', '--json'], { env: {} })).stdout) as { operations: Array<{ id: string, effect: string }> }
     const effects: Record<string, string> = {}
-    for (const operation of operations.filter(({ spends }) => spends !== undefined)) {
+    for (const operation of operations.filter(({ spends }) => spends !== null)) {
       const { effect, partnerOnly } = JSON.parse((await run(['api', operation.id, '--schema', '--json'], { env: {} })).stdout) as { effect: string, partnerOnly: boolean }
       effects[operation.id] = `${effect}${partnerOnly ? ' (partners)' : ''}`
       const spend = effect.split('can use up ')[1]!
@@ -353,10 +353,11 @@ describe('gscdump api', () => {
     const remove = ['api', 'partner.sites.annotations.delete', '--annotation-id', 'ann_1', '--yes']
     const said = (code: string) => ({ error: { code, message: 'No.', requestId: 'req_no', retryable: false, details: {} } })
     const WARNING = 'The change can have happened. Check the result before you send it again.'
-    for (const [status, reply] of [[200, { data: 'gone' }], [502, { nothing: true }], [500, said('internal_error')], [503, said('service_unavailable')], [403, { nothing: true }]] as const) {
+    // The SDK sends this change again after a 502 that the API did not write.
+    for (const [status, reply, sent] of [[200, { data: 'gone' }, 1], [502, { nothing: true }, 3], [500, said('internal_error'), 1], [503, said('service_unavailable'), 1], [403, { nothing: true }, 1]] as const) {
       const lost = await run(remove, { status, replies: [reply] })
       expect(lost.exit).toBe(1)
-      expect(lost.requests).toHaveLength(1)
+      expect(lost.requests).toHaveLength(sent)
       expect(lost.stderr, `${status} ${JSON.stringify(reply)}`).toContain(WARNING)
       expect(JSON.parse(lost.stdout).error.message).toContain(WARNING)
     }

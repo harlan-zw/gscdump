@@ -14,6 +14,7 @@ import { apiCommandMeta } from '../command-meta'
 import { resolveCliEnvironment } from '../environment'
 import { describeCliError, jsonErrorOf } from '../error-handler'
 import { hostedRequestContext } from '../hosted-context'
+import { sdkOutcomeOf } from '../hosted-session'
 import { HOSTED_ARGS, resolveHostedAuthentication, resolveHostedSite } from '../hosted-site'
 import { jsonText } from '../render/layout'
 import { commandLineError, stopError } from '../stop'
@@ -40,14 +41,10 @@ const WARNING_LIMIT_MS = 500
 /** `--all` stops here. The error names the option that reads on. */
 const PAGE_CAP = 50
 
-/** The SDK stopped these calls before it sent them. */
-const NOT_SENT: ReadonlySet<string> = new Set(['credential_resolution', 'request_validation'])
-/** The API did not refuse these calls in a way that the contract knows, so nobody can say how they ended. */
-const NO_VERDICT: ReadonlySet<string> = new Set(['aborted', 'network_error', 'protocol_error', 'response_validation'])
-
 /** Whether an error says for sure that nothing happened: the call never left, or the API refused it. */
 function nothingHappened({ code, status }: GscdumpV1Error): boolean {
-  return NOT_SENT.has(code) || (!NO_VERDICT.has(code) && status !== undefined && status >= 400 && status < 500)
+  const outcome = sdkOutcomeOf(code)
+  return outcome === null ? status !== undefined && status >= 400 && status < 500 : outcome === 'not-sent'
 }
 
 const PARTNER_ONLY = 'needs a partner key, and the CLI signs in as a user. Partners can call it with @gscdump/sdk'
@@ -116,7 +113,7 @@ function describeOperation(operation: Operation, json: boolean): void {
       description: operation.docs.description,
       effect: effectOf(operation),
       requiresYes: needsYes(operation),
-      spends: operation.spends ?? null,
+      spends: operation.spends,
       requiresSite: needsSite(operation),
       partnerOnly: !isCallable(operation),
       scopes: operation.auth.scopes,

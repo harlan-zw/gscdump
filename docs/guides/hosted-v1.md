@@ -153,29 +153,10 @@ The SDK honors `Retry-After` when the operation descriptor allows a retry.
 ## Idempotency and retries
 
 The OpenAPI `x-gscdump-semantics` object records whether an operation is
-idempotent and whether the SDK may retry it. The current registry contains 62
-idempotent operations: 41 queries and 21 mutations.
+idempotent and whether the SDK may retry it.
 
-Five mutations are non-idempotent and use `retry: "never"`:
-
-- `partner.sites.indexing.inspect.create`
-- `partner.sites.sitemaps.action.create`
-- `partner.teams.create`
-- `partner.users.api_keys.create`
-- `realtime.tickets.create`
-
-The SDK does not automatically retry those five operations. After an ambiguous
-network failure, read authoritative state before deciding whether to issue
-another mutation. A realtime reconnect always requests a new ticket because
-tickets are single-use.
-
-For operations marked `retry: "idempotent"`, the SDK defaults to three total
-attempts and caps configuration at five. It retries network failures and API
-errors whose envelope says `retryable: true`. The backoff starts at 250 ms,
-caps at two seconds, and waits longer when `Retry-After` requires it.
-
-V1 currently has no public result-replay contract for `Idempotency-Key`. A
-client-supplied key does not make a non-idempotent operation safe to retry.
+The [HTTP reference](../gscdump-sdk/api/2.hosted-http.md#idempotency-and-retries)
+lists the mutations that the SDK sends once, and gives the retry rules.
 
 ## Realtime
 

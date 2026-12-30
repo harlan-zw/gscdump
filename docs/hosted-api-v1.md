@@ -120,8 +120,9 @@ A mutation response means its declared synchronous effects completed. If work
 continues asynchronously, the endpoint returns `202` with an explicit job
 resource; it does not return a successful synchronous shape while dropping an
 unawaited effect. Each descriptor declares intrinsic idempotency and retry
-semantics. Current v1 does not define a result-replay contract for
-`Idempotency-Key`.
+semantics. An operation that can use up an allowance is retried automatically
+only when the host recognises the repeat. Current v1 does not define a
+result-replay contract for the `Idempotency-Key` header.
 
 ## HTTP compatibility and errors
 
@@ -614,6 +615,9 @@ cursor is the stream ID plus the highest contiguous durable sequence whose
 base envelope validated and whose required async effect completed. Delivery is
 at least once; event `id` provides idempotent deduplication.
 
+A client MUST ignore a frame field that it does not know, at every depth. A new
+frame `type`, resync reason, or error code needs a new protocol version.
+
 The base server frames are:
 
 ```ts
@@ -764,7 +768,9 @@ Heartbeat payloads are the literal strings `ping` and `pong`, allowing a
 Durable Object hibernation auto-response without waking application code.
 Reconnect uses equal-jitter exponential backoff from 1 to 30 seconds. The
 client obtains a new ticket for every new socket and rotates a healthy socket
-30 seconds before its connection expiry.
+30 seconds before its connection expiry. If the socket does not open within the
+60-second life of its ticket, or `ready` does not arrive 10 seconds after it
+opens, the client reports `handshake_timeout` and reconnects.
 
 Accepted-socket close policy is stable:
 
@@ -777,6 +783,11 @@ Accepted-socket close policy is stable:
 | `1012` | Service restart/deploy | Jittered reconnect with a fresh ticket |
 | `1013` | Overload or hard ACK lag | Honor `retryAfter`; replay or resync if below floor |
 | `4001` | Maximum connection lifetime | Fresh ticket and cursor resume |
+| `1001`, `1005`, `1006`, `1014`, `1015` | The network or a proxy ended the connection | Jittered reconnect with a fresh ticket |
+| Any other | A refusal | Terminal |
+
+A browser cannot send `1011` or another code of the server. The client closes a
+socket that it replaces with `4000`.
 
 A pre-acceptance browser upgrade failure is normally observable only as an
 opaque error/`1006`. The SDK reports `upgrade_rejected`, discards that ticket,

@@ -1,3 +1,4 @@
+import type { GscdumpV1ClientErrorCode } from '@gscdump/sdk/v1'
 import type { StopDetails } from './stop'
 import { z } from 'zod'
 import { quotedText } from './render/layout'
@@ -73,12 +74,25 @@ export function hostedV1UnauthorizedStop(error: unknown): StopDetails | null {
   }
 }
 
-/** The codes that the SDK gives itself. Every other code came with a message from gscdump.com. */
-const SDK_CODES: ReadonlySet<unknown> = new Set(['aborted', 'credential_resolution', 'network_error', 'protocol_error', 'request_validation', 'response_validation'])
+/** What each code that the SDK gives itself says about the call. `unknown`: nobody can say how it ended. */
+const SDK_OUTCOMES = {
+  aborted: 'unknown',
+  credential_resolution: 'not-sent',
+  network_error: 'unknown',
+  protocol_error: 'unknown',
+  request_validation: 'not-sent',
+  response_validation: 'unknown',
+  upstream_unavailable: 'unknown',
+} as const satisfies Record<GscdumpV1ClientErrorCode, 'not-sent' | 'unknown'>
+
+/** Null for a code of gscdump.com, which came with its own message. */
+export function sdkOutcomeOf(code: unknown): 'not-sent' | 'unknown' | null {
+  return typeof code === 'string' && Object.hasOwn(SDK_OUTCOMES, code) ? SDK_OUTCOMES[code as GscdumpV1ClientErrorCode] : null
+}
 
 /** Whether the message of an error is the text of gscdump.com, and not of the CLI or its SDK. */
 export function isServerText(error: Error): boolean {
-  return isHostedV1Error(error) && !SDK_CODES.has((error as { code?: unknown }).code)
+  return isHostedV1Error(error) && sdkOutcomeOf((error as { code?: unknown }).code) === null
 }
 
 /** Why a hosted call failed, for a sentence of the CLI. The words of gscdump.com stay in quotes. */

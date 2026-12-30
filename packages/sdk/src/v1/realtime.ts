@@ -16,6 +16,7 @@ import {
   GSCDUMP_REALTIME_PONG,
   GSCDUMP_REALTIME_PROTOCOL_VERSION,
   GSCDUMP_REALTIME_SUBPROTOCOL,
+  GSCDUMP_REALTIME_TICKET_TTL_SECONDS,
   REALTIME_V1_EVENT_NAMES,
   REALTIME_V1_RESOURCE_TYPES,
 } from '@gscdump/contracts/v1/realtime'
@@ -49,6 +50,7 @@ export type GscdumpRealtimeV1Freshness
 export type GscdumpRealtimeV1ErrorCode
   = | 'cursor_store_failed'
     | 'effect_failed'
+    | 'handshake_timeout'
     | 'heartbeat_stale'
     | 'integration_failed'
     | 'protocol_error'
@@ -217,6 +219,34 @@ function defaultRuntime(): GscdumpRealtimeV1Runtime {
   }
 }
 
+type CloseAction = 'stop' | 'terminal' | 'rotate' | 'reconnect'
+
+type CloseCode = typeof GSCDUMP_REALTIME_CLOSE_CODES[keyof typeof GSCDUMP_REALTIME_CLOSE_CODES]
+
+const CLOSE_ACTIONS: Readonly<Partial<Record<number, CloseAction>>> = {
+  [GSCDUMP_REALTIME_CLOSE_CODES.normal]: 'stop',
+  [GSCDUMP_REALTIME_CLOSE_CODES.protocolError]: 'terminal',
+  [GSCDUMP_REALTIME_CLOSE_CODES.policyViolation]: 'terminal',
+  [GSCDUMP_REALTIME_CLOSE_CODES.internalError]: 'reconnect',
+  [GSCDUMP_REALTIME_CLOSE_CODES.serviceRestart]: 'reconnect',
+  [GSCDUMP_REALTIME_CLOSE_CODES.overloadedOrAckLag]: 'reconnect',
+  [GSCDUMP_REALTIME_CLOSE_CODES.maximumLifetime]: 'rotate',
+  // The network and proxies close with these. None of them is a verdict of the server.
+  1001: 'reconnect', // going away
+  1005: 'reconnect', // no code
+  1006: 'reconnect', // connection lost
+  1014: 'reconnect', // bad gateway
+  1015: 'reconnect', // TLS failure
+} satisfies Record<CloseCode, CloseAction> & Record<number, CloseAction>
+
+/** Any other code is a refusal, such as a frame that is too large. The next socket gets the same answer. */
+function closeActionOf(code: number): CloseAction {
+  return CLOSE_ACTIONS[code] ?? 'terminal'
+}
+
+/** A browser refuses 1011 and the other codes of a server in `close()`, and then the socket stays open. */
+const CLIENT_RECONNECT_CLOSE_CODE = 4000
+
 const UTF8_DECODER = new TextDecoder()
 const REALTIME_EVENT_NAMES = new Set<string>(REALTIME_V1_EVENT_NAMES)
 const REALTIME_RESOURCE_TYPES = new Set<string>(REALTIME_V1_RESOURCE_TYPES)
@@ -270,7 +300,7 @@ function safeRandom(random: () => number): number {
 export function createGscdumpRealtimeV1Client(
   options: CreateGscdumpRealtimeV1ClientOptions,
 ): GscdumpRealtimeV1Client {
-  const schemas = createRealtimeV1Schemas()
+  const schemas = createRealtimeV1Schemas('client')
   const runtime = options.runtime ?? defaultRuntime()
   const cursorStore = options.cursorStore ?? createMemoryCursorStore()
   const sdkVersion = options.sdkVersion ?? GSCDUMP_REALTIME_V1_SDK_VERSION
@@ -281,6 +311,7 @@ export function createGscdumpRealtimeV1Client(
   let running = false
   let epoch = 0
   let reconnectTimer: unknown
+  let handshakeTimer: unknown
   let heartbeatTimer: unknown
   let rotationTimer: unknown
   let current: ConnectionContext | null = null
@@ -345,8 +376,10 @@ export function createGscdumpRealtimeV1Client(
   }
 
   function clearConnectionTimers(): void {
+    clearTimer(handshakeTimer)
     clearTimer(heartbeatTimer)
     clearTimer(rotationTimer)
+    handshakeTimer = undefined
     heartbeatTimer = undefined
     rotationTimer = undefined
   }
@@ -391,7 +424,7 @@ export function createGscdumpRealtimeV1Client(
     if (!running)
       return
     if (context)
-      closeSocket(context, GSCDUMP_REALTIME_CLOSE_CODES.internalError, reason)
+      closeSocket(context, CLIENT_RECONNECT_CLOSE_CODE, reason)
     clearTimer(reconnectTimer)
     attempt++
     const delay = immediate ? minimumDelayMs : Math.max(minimumDelayMs, reconnectBackoff())
@@ -688,6 +721,25 @@ export function createGscdumpRealtimeV1Client(
     observe({ type: 'event', event: effectEvent, cursor: { ...cursor } })
   }
 
+  /** Bounds the states before `ready`, where no heartbeat runs yet. */
+  function scheduleHandshakeDeadline(context: ConnectionContext, delayMs: number): void {
+    clearTimer(handshakeTimer)
+    handshakeTimer = runtime.setTimeout(() => {
+      handshakeTimer = undefined
+      if (!running || current !== context || context.closed)
+        return
+      reportError(new GscdumpRealtimeV1Error({
+        code: 'handshake_timeout',
+        message: context.accepted
+          ? 'The realtime server did not send ready in time.'
+          : 'The realtime socket did not open before its ticket expired.',
+        retryable: true,
+        terminal: false,
+      }))
+      scheduleReconnect(context, 'handshake-timeout')
+    }, delayMs)
+  }
+
   function scheduleHeartbeat(context: ConnectionContext): void {
     clearTimer(heartbeatTimer)
     heartbeatTimer = runtime.setTimeout(() => {
@@ -779,6 +831,8 @@ export function createGscdumpRealtimeV1Client(
     }
 
     context.ready = true
+    clearTimer(handshakeTimer)
+    handshakeTimer = undefined
     context.head = { ...frame.head }
     context.lastPongAt = runtime.now()
     head = { ...frame.head }
@@ -1241,6 +1295,8 @@ export function createGscdumpRealtimeV1Client(
     }
     current = context
     setState('connecting', freshness)
+    // The server refuses the ticket after its lifetime, so a later open cannot succeed.
+    scheduleHandshakeDeadline(context, GSCDUMP_REALTIME_TICKET_TTL_SECONDS * 1_000)
 
     socket.onopen = () => {
       if (!running || current !== context || context.closed)
@@ -1257,6 +1313,7 @@ export function createGscdumpRealtimeV1Client(
         return
       }
       setState('handshaking', cursor ? 'stale' : 'unknown')
+      scheduleHandshakeDeadline(context, GSCDUMP_REALTIME_CONNECTION_POLICY.helloDeadlineMs)
       try {
         const hello = schemas.helloFrame.parse({
           type: 'hello',
@@ -1323,39 +1380,26 @@ export function createGscdumpRealtimeV1Client(
         scheduleReconnect(null, 'upgrade-rejected')
         return
       }
-      if (code === GSCDUMP_REALTIME_CLOSE_CODES.normal) {
-        running = false
-        setState('stopped', 'unknown')
-        return
+      switch (closeActionOf(code)) {
+        case 'stop':
+          running = false
+          setState('stopped', 'unknown')
+          return
+        case 'terminal':
+          terminal(new GscdumpRealtimeV1Error({
+            code: 'protocol_error',
+            message: `The realtime server closed with terminal code ${code}.`,
+            retryable: false,
+            terminal: true,
+            details: { closeCode: code, reason: event.reason },
+          }), null)
+          return
+        case 'rotate':
+          scheduleReconnect(null, 'maximum-lifetime', 0, true)
+          return
+        case 'reconnect':
+          scheduleReconnect(null, `close-${code}`, context.retryAfterMs)
       }
-      if (code === GSCDUMP_REALTIME_CLOSE_CODES.protocolError || code === GSCDUMP_REALTIME_CLOSE_CODES.policyViolation) {
-        terminal(new GscdumpRealtimeV1Error({
-          code: 'protocol_error',
-          message: `The realtime server closed with terminal code ${code}.`,
-          retryable: false,
-          terminal: true,
-          details: { closeCode: code, reason: event.reason },
-        }), null)
-        return
-      }
-      if (code === GSCDUMP_REALTIME_CLOSE_CODES.maximumLifetime) {
-        scheduleReconnect(null, 'maximum-lifetime', 0, true)
-        return
-      }
-      if (code === 1006
-        || code === GSCDUMP_REALTIME_CLOSE_CODES.internalError
-        || code === GSCDUMP_REALTIME_CLOSE_CODES.serviceRestart
-        || code === GSCDUMP_REALTIME_CLOSE_CODES.overloadedOrAckLag) {
-        scheduleReconnect(null, `close-${code}`, context.retryAfterMs)
-        return
-      }
-      terminal(new GscdumpRealtimeV1Error({
-        code: 'protocol_error',
-        message: `The realtime server used an unsupported close code ${code}.`,
-        retryable: false,
-        terminal: true,
-        details: { closeCode: code, reason: event.reason },
-      }), null)
     }
   }
 

@@ -1,4 +1,4 @@
-import type { GscdumpV1OperationInput } from '@gscdump/sdk/v1'
+import type { GscdumpV1Client, GscdumpV1OperationInput } from '@gscdump/sdk/v1'
 import {
   createGscdumpV1Client,
   GscdumpV1Error,
@@ -53,7 +53,7 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 
 function errorResponse(
   status: number,
-  code: 'forbidden' | 'realtime_unavailable',
+  code: 'forbidden' | 'realtime_unavailable' | 'service_unavailable',
   retryable: boolean,
   headers?: HeadersInit,
 ): Response {
@@ -389,6 +389,99 @@ describe('@gscdump/sdk/v1 HTTP executor', () => {
       code: 'protocol_error',
       status: 202,
     })
+  })
+
+  // What a client gets when the answer comes from the edge, or from a crash before the v1 adapter.
+  const unreadable: Array<[string, number, () => Response]> = [
+    ['a Cloudflare HTML 502', 502, () => new Response('<html>Bad gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } })],
+    ['a 503 with another JSON shape', 503, () => jsonResponse({ error: true, status: 503, message: 'Service Unavailable' }, { status: 503, headers: { 'retry-after': '0' } })],
+    ['a Cloudflare text 429', 429, () => new Response('error code: 1015', { status: 429 })],
+    ['an empty 504', 504, () => new Response(null, { status: 504 })],
+  ]
+
+  it.each(unreadable)('reads again after %s', async (_, status, answer) => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockImplementationOnce(async () => answer())
+      .mockImplementationOnce(async () => jsonResponse({
+        data: { head: { streamId: 'user:u_test', sequence: '7' } },
+        meta: successMeta,
+      }))
+    const client = createGscdumpV1Client({ credential: 'user_secret', fetch, retry: { baseDelayMs: 0, maxDelayMs: 0 } })
+    await expect(client.getRealtimeStreamHead()).resolves.toMatchObject({ data: { head: { sequence: '7' } } })
+    expect(fetch).toHaveBeenCalledTimes(2)
+
+    const down = vi.fn<typeof globalThis.fetch>(async () => answer())
+    const failing = createGscdumpV1Client({ credential: 'user_secret', fetch: down, retry: { baseDelayMs: 0, maxDelayMs: 0 } })
+    await expect(failing.getRealtimeStreamHead()).rejects.toMatchObject({ code: 'upstream_unavailable', status, retryable: true })
+    expect(down).toHaveBeenCalledTimes(3)
+  })
+
+  it('reads again when the connection breaks inside the body', async () => {
+    const broken = (): Response => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"data":'))
+        controller.error(new TypeError('terminated'))
+      },
+    }), { status: 200 })
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => broken())
+    const client = createGscdumpV1Client({ credential: 'user_secret', fetch, retry: { baseDelayMs: 0, maxDelayMs: 0 } })
+
+    await expect(client.getRealtimeStreamHead()).rejects.toMatchObject({ code: 'network_error', retryable: true })
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  // The host cannot tell a repeat of these from a new call, so a lost answer must reach the caller.
+  it.each([
+    ['a URL Inspection', (client: GscdumpV1Client) => client.inspectSiteUrls({ params: { siteId: 's_01' }, body: { urls: ['https://example.com/'] } })],
+    ['a Sitemap action', (client: GscdumpV1Client) => client.createSitemapAction({ params: { siteId: 's_01' }, body: { action: 'submit', sitemapUrl: 'https://example.com/sitemap.xml' } })],
+  ])('sends %s once, whatever goes wrong', async (_, call) => {
+    const answers: Array<() => Response> = [
+      ...unreadable.map(([, , answer]) => answer),
+      () => errorResponse(503, 'service_unavailable', true, { 'retry-after': '0' }),
+      () => { throw new TypeError('fetch failed') },
+    ]
+    for (const answer of answers) {
+      const fetch = vi.fn<typeof globalThis.fetch>(async () => answer())
+      const client = createGscdumpV1Client({ credential: 'user_secret', fetch, retry: { maxAttempts: 5, baseDelayMs: 0, maxDelayMs: 0 } })
+      await expect(call(client)).rejects.toBeInstanceOf(GscdumpV1Error)
+      expect(fetch).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  // A caller that sends the Submission again makes a new key, and then the quota goes down twice.
+  it.each([
+    ['an IndexNow Submission', (client: GscdumpV1Client) => client.submitSiteIndexNow({ params: { siteId: 's_01' }, body: { urls: ['https://example.com/'], idempotencyKey: 'key_01' } })],
+    ['a Google Submission', (client: GscdumpV1Client) => client.createSiteGoogleSubmission({ params: { siteId: 's_01' }, body: { url: 'https://example.com/', idempotencyKey: 'key_01' } })],
+  ])('repeats %s with the same key after a lost answer', async (_, call) => {
+    const keys: unknown[] = []
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      keys.push(JSON.parse(String(init?.body)).idempotencyKey)
+      throw new TypeError('fetch failed')
+    })
+    const client = createGscdumpV1Client({ credential: 'user_secret', fetch, retry: { baseDelayMs: 0, maxDelayMs: 0 } })
+
+    await expect(call(client)).rejects.toMatchObject({ code: 'network_error', retryable: true })
+    expect(keys).toEqual(['key_01', 'key_01', 'key_01'])
+  })
+
+  it('stops instead of waiting for a long Retry-After', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('slow down', { status: 429, headers: { 'retry-after': '3600' } }))
+    const client = createGscdumpV1Client({ credential: 'user_secret', fetch })
+
+    await expect(client.getRealtimeStreamHead()).rejects.toMatchObject({
+      code: 'upstream_unavailable',
+      retryable: true,
+      details: { retryAfterMs: 3_600_000 },
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an unreadable refusal a contract failure', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('<html>Forbidden</html>', { status: 403 }))
+    const client = createGscdumpV1Client({ credential: 'user_secret', fetch })
+
+    await expect(client.getRealtimeStreamHead()).rejects.toMatchObject({ code: 'response_validation', status: 403, retryable: false })
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('does not retry an aborted idempotent request', async () => {
