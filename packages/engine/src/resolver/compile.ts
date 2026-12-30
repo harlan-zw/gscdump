@@ -18,6 +18,7 @@ import type {
   LogicalMetricFilter,
   LogicalQueryPlan,
 } from 'gscdump/query/plan'
+import type { ComparisonList, Threshold } from '../comparison-rows'
 import type {
   ComparisonFilter,
   ComparisonOrderBy,
@@ -32,13 +33,40 @@ import type {
 import { sql } from 'drizzle-orm'
 import { and, gte, impressions } from 'gscdump/query'
 import { buildLogicalComparisonPlan, buildLogicalPlan } from 'gscdump/query/plan'
-import { LOST_ROW_SQL } from '../comparison-rows'
+import { comparisonList, LOST_ROW_SQL, thresholdWindow, toThresholds } from '../comparison-rows'
 
 const COMPARISON_FILTER_SQL: Record<ComparisonFilter, SQL> = {
   new: sql`AND COALESCE(p.impressions, 0) = 0 AND COALESCE(c.impressions, 0) > 0`,
   lost: sql.raw(`AND ${LOST_ROW_SQL}`),
   improving: sql`AND COALESCE(c.clicks, 0) > COALESCE(p.clicks, 0)`,
   declining: sql`AND COALESCE(c.clicks, 0) < COALESCE(p.clicks, 0) AND COALESCE(p.clicks, 0) > 0`,
+}
+
+const THRESHOLD_OPERATOR_SQL = {
+  metricGte: '>=',
+  metricGt: '>',
+  metricLte: '<=',
+  metricLt: '<',
+} as const satisfies Record<Threshold['operator'], string>
+
+// Tests the joined columns, never an aggregate. A row that a window's own HAVING
+// removes looks lost to the join.
+function thresholdSql(threshold: Threshold, list: ComparisonList): SQL {
+  const { metric, operator, value } = threshold
+  const test = (alias: 'c' | 'p'): SQL => {
+    const column = metric === 'position' ? `${alias}.position` : `COALESCE(${alias}.${metric}, 0)`
+    return sql`${sql.raw(`${column} ${THRESHOLD_OPERATOR_SQL[operator]}`)} ${value}`
+  }
+  switch (thresholdWindow(threshold, list)) {
+    case 'current':
+      return test('c')
+    case 'previous':
+      return test('p')
+    case 'either':
+      return sql`(${test('c')} OR ${test('p')})`
+    case 'shown':
+      return sql`((${sql.raw(LOST_ROW_SQL)} AND ${test('p')}) OR (NOT (${sql.raw(LOST_ROW_SQL)}) AND ${test('c')}))`
+  }
 }
 
 function collapseWs(s: string): string {
@@ -569,7 +597,7 @@ function buildComparisonQueries<TK extends string>(
 ): { main: SQL, count: SQL } {
   const { adapter } = options
   const windows = buildLogicalComparisonPlan(current, previous, adapter.capabilities)
-  const { tableKey, groupByDims, metrics, tenantPredicates, filterPredicates, having, queryCanonicalUsed } = buildScope(current, options)
+  const { plan, tableKey, groupByDims, metrics, tenantPredicates, filterPredicates, queryCanonicalUsed } = buildScope(current, options)
   const table = adapter.fromSql(tableKey, { queryCanonical: queryCanonicalUsed })
 
   const dimSelectExprs: SQL[] = []
@@ -585,9 +613,6 @@ function buildComparisonQueries<TK extends string>(
     ...dimSelectExprs,
     ...adapter.METRIC_NAMES.map(m => sql`${adapter.metricSql(m, tableKey)} as ${aliasRaw(m)}`),
   ]
-  // The threshold is a column, not a HAVING: a removed row looks lost to the join.
-  if (having.length > 0)
-    windowSelect.push(sql`CASE WHEN ${joinAnd(having)} THEN 1 ELSE 0 END as "__kept"`)
   const groupByExprs = groupByDims.map(d => adapter.dimExprSql(d, tableKey))
 
   // Only the date range differs. A condition on one window alone makes false lost and new rows.
@@ -603,8 +628,10 @@ function buildComparisonQueries<TK extends string>(
     ? sql.raw(groupByDims.map(d => `c.${d.replace(/\W/g, '')} = p.${d.replace(/\W/g, '')}`).join(' AND '))
     : sql.raw('1=1')
 
-  const thresholdClause = having.length > 0
-    ? sql.raw(`AND CASE WHEN ${LOST_ROW_SQL} THEN p."__kept" ELSE c."__kept" END = 1`)
+  const list = comparisonList(comparisonFilter, comparisonOrderBy !== undefined)
+  const thresholds = plan.metricFilters.flatMap(({ metric, operator, expression, expression2 }) => toThresholds({ metric, operator, value: expression, value2: expression2 }))
+  const thresholdClause = thresholds.length > 0
+    ? sql`AND ${joinAnd(thresholds.map(threshold => thresholdSql(threshold, list)))}`
     : sql.raw('')
   const filterClause = comparisonFilter
     ? sql`${thresholdClause} ${COMPARISON_FILTER_SQL[comparisonFilter]}`

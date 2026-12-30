@@ -10,7 +10,7 @@
  */
 
 import type { PackQueryRegex, PackRegexFilter, PreparedPackQueryValue } from './regex'
-import { isLostRow } from '../comparison-rows'
+import { comparisonList, isLostRow, meetsThreshold, toThresholds } from '../comparison-rows'
 import { toPath } from '../ingest'
 import { matchPreparedPackQueryRegex, preparePackQueryValue } from './regex'
 
@@ -653,23 +653,24 @@ export function queryColumnarReadPack(pack: DecodedColumnarReadPack, query: Colu
     }
   }
 
-  const isKept = (eIdx: number) => {
-    if (metricFilters.length === 0)
-      return true
-    const tested = prev && isLostRow(cur.impressions[eIdx]!, prev.impressions[eIdx]!) ? prev : cur
-    return matchesMetricFilters(metricsAt(tested, eIdx), metricFilters)
-  }
-
   let activeIndices: number[]
   if (!prev) {
-    activeIndices = metricFilters.length > 0 ? cur.indices.filter(isKept) : cur.indices
+    activeIndices = metricFilters.length > 0
+      ? cur.indices.filter(eIdx => matchesMetricFilters(metricsAt(cur, eIdx), metricFilters))
+      : cur.indices
   }
   else {
+    const list = comparisonList(query.comparisonFilter, query.comparisonOrderBy !== undefined)
+    const thresholds = metricFilters.flatMap(toThresholds)
     // The SQL twin is the FULL OUTER JOIN of `buildComparisonQueries`.
     const union = [...cur.indices, ...prev.indices.filter(eIdx => !cur.seen[eIdx])]
     activeIndices = union.filter((eIdx) => {
-      if (!isKept(eIdx))
-        return false
+      if (thresholds.length > 0) {
+        const current = metricsAt(cur, eIdx)
+        const previous = metricsAt(prev, eIdx)
+        if (!thresholds.every(threshold => meetsThreshold(threshold, list, current, previous)))
+          return false
+      }
       if (!query.comparisonFilter)
         return true
       const cClicks = cur.clicks[eIdx]!

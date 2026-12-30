@@ -224,7 +224,7 @@ export function createGscdumpV1Protocol() {
     searchType: searchTypeInput,
   })
   const reportState = 'The query, in the form that gscdump/query writes: dimensions, filter, orderBy, rowLimit, startRow, searchType. The filter must hold a date range. All four metrics always come back.'
-  const reportComparison = 'The same query over an earlier window, as a whole query. It is not a name such as prev-period. A metric condition in state tests the current window of a row, or the earlier window of a lost row.'
+  const reportComparison = 'The same query over an earlier window, as a whole query. It is not a name such as prev-period. A metric condition in state tests the current window of a row, or the earlier window of a lost row. In a list of improving or declining rows, or ordered by clicksChange, a minimum of clicks or impressions needs one window only. A lost row meets every maximum of clicks, impressions and CTR.'
   const analyticsListReportState = analyticsReportState.refine(
     state => !state.dimensions.includes('date'),
     { message: 'List reports do not accept the date dimension.', path: ['dimensions'] },

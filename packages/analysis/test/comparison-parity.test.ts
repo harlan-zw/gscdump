@@ -16,7 +16,7 @@ import { runAnalyzerFromSource } from '@gscdump/engine/analyzer'
 import { decodeColumnarReadPack, encodeColumnarReadPack, queryColumnarReadPack } from '@gscdump/engine/columnar-pack'
 import { createNodeDuckDBHandle, resetNodeDuckDB } from '@gscdump/engine/node'
 import { createIcebergResolverAdapter, resolveComparisonSQL, resolveComparisonSQLOptimized } from '@gscdump/engine/resolver'
-import { and, between, clicks, date, extractDateRange, extractMetricFilters, gte, impressions, lte, page, position, query, topLevel } from 'gscdump/query'
+import { and, between, clicks, ctr, date, extractDateRange, extractMetricFilters, gt, gte, impressions, lt, lte, page, position, query, topLevel } from 'gscdump/query'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const SITE = 42
@@ -30,6 +30,8 @@ const QUERIES: Record<string, Fact> = {
   'steady': { now: { clicks: 20, impressions: 200, position: 2 }, before: { clicks: 18, impressions: 180, position: 2 } },
   // Still has traffic, below 100 impressions now.
   'shrunk': { now: { clicks: 9, impressions: 50, position: 4 }, before: { clicks: 10, impressions: 200, position: 4 } },
+  // More clicks from fewer impressions, below 100 impressions now.
+  'sharper': { now: { clicks: 8, impressions: 60, position: 2 }, before: { clicks: 4, impressions: 160, position: 7 } },
   // Still has traffic, below page one now.
   'slipped': { now: { clicks: 5, impressions: 300, position: 14 }, before: { clicks: 30, impressions: 300, position: 3 } },
   'lost big': { before: { clicks: 12, impressions: 240, position: 5 } },
@@ -59,20 +61,59 @@ interface Case {
   total?: number
 }
 
+const byChange = { column: 'clicksChange', dir: 'asc' } as const
+const LOST = ['faded', 'lost big', 'lost small']
+
 const CASES: Case[] = [
-  { name: 'no threshold', rows: ['steady', 'shrunk', 'new big', 'slipped', 'new small', 'faded', 'lost big', 'lost small'] },
-  { name: 'a minimum of impressions', filters: [gte(impressions, 100)], rows: ['steady', 'new big', 'slipped', 'faded', 'lost big'] },
-  { name: 'a minimum of impressions, lost', filters: [gte(impressions, 100)], comparisonFilter: 'lost', rows: ['faded', 'lost big'] },
-  { name: 'a minimum of impressions, new', filters: [gte(impressions, 100)], comparisonFilter: 'new', rows: ['new big'] },
-  { name: 'a minimum of impressions, declining', filters: [gte(impressions, 100)], comparisonFilter: 'declining', rows: ['slipped', 'faded', 'lost big'] },
-  { name: 'a minimum of impressions, improving', filters: [gte(impressions, 100)], comparisonFilter: 'improving', rows: ['steady', 'new big'] },
-  { name: 'a minimum of impressions, largest losses first', filters: [gte(impressions, 100)], comparisonOrderBy: { column: 'clicksChange', dir: 'asc' }, rows: ['slipped', 'lost big', 'faded', 'steady', 'new big'] },
-  { name: 'a maximum position', filters: [lte(position, 10)], rows: ['steady', 'shrunk', 'new big', 'new small', 'faded', 'lost big'] },
-  { name: 'a maximum position, lost', filters: [lte(position, 10)], comparisonFilter: 'lost', rows: ['faded', 'lost big'] },
-  { name: 'a maximum of clicks', filters: [lte(clicks, 5)], rows: ['slipped', 'new small', 'lost small'] },
-  { name: 'a range of impressions', filters: [between(impressions, 100, 250)], rows: ['steady', 'new big', 'faded', 'lost big'] },
-  { name: 'two thresholds', filters: [gte(impressions, 100), lte(position, 10)], rows: ['steady', 'new big', 'faded', 'lost big'] },
-  { name: 'a threshold and a row cap', filters: [gte(impressions, 100)], rowLimit: 2, rows: ['steady', 'new big'], total: 5 },
+  { name: 'no threshold', rows: ['steady', 'shrunk', 'sharper', 'new big', 'slipped', 'new small', ...LOST] },
+
+  // A minimum of clicks or impressions. A list of changes keeps a row that either window lifts over it.
+  { name: 'minimum impressions', filters: [gte(impressions, 100)], rows: ['steady', 'new big', 'slipped', 'faded', 'lost big'] },
+  { name: 'minimum impressions, new', filters: [gte(impressions, 100)], comparisonFilter: 'new', rows: ['new big'] },
+  { name: 'minimum impressions, lost', filters: [gte(impressions, 100)], comparisonFilter: 'lost', rows: ['faded', 'lost big'] },
+  { name: 'minimum impressions, declining', filters: [gte(impressions, 100)], comparisonFilter: 'declining', rows: ['shrunk', 'slipped', 'faded', 'lost big'] },
+  { name: 'minimum impressions, improving', filters: [gte(impressions, 100)], comparisonFilter: 'improving', rows: ['steady', 'sharper', 'new big'] },
+  { name: 'minimum impressions, largest losses first', filters: [gte(impressions, 100)], comparisonOrderBy: byChange, rows: ['slipped', 'lost big', 'faded', 'shrunk', 'steady', 'sharper', 'new big'] },
+  { name: 'minimum impressions, lost, largest losses first', filters: [gte(impressions, 100)], comparisonFilter: 'lost', comparisonOrderBy: byChange, rows: ['lost big', 'faded'] },
+  { name: 'minimum impressions, new, largest losses first', filters: [gte(impressions, 100)], comparisonFilter: 'new', comparisonOrderBy: byChange, rows: ['new big'] },
+  { name: 'minimum impressions and a row cap', filters: [gte(impressions, 100)], rowLimit: 2, rows: ['steady', 'new big'], total: 5 },
+  { name: 'minimum impressions, largest losses first, and a row cap', filters: [gte(impressions, 100)], comparisonOrderBy: byChange, rowLimit: 4, rows: ['slipped', 'lost big', 'faded', 'shrunk'], total: 7 },
+  { name: 'minimum clicks', filters: [gte(clicks, 10)], rows: ['steady', 'lost big'] },
+  { name: 'minimum clicks, declining', filters: [gte(clicks, 10)], comparisonFilter: 'declining', rows: ['shrunk', 'slipped', 'lost big'] },
+  { name: 'more impressions than, declining', filters: [gt(impressions, 200)], comparisonFilter: 'declining', rows: ['slipped', 'lost big'] },
+
+  // A maximum of clicks, impressions, or CTR. A lost row has none now, so it meets every one.
+  { name: 'maximum clicks', filters: [lte(clicks, 5)], rows: ['slipped', 'new small', ...LOST] },
+  { name: 'zero clicks, lost', filters: [lte(clicks, 0)], comparisonFilter: 'lost', rows: LOST },
+  { name: 'zero clicks, declining', filters: [lte(clicks, 0)], comparisonFilter: 'declining', rows: LOST },
+  { name: 'fewer clicks than, lost', filters: [lt(clicks, 1)], comparisonFilter: 'lost', rows: LOST },
+  { name: 'maximum impressions, declining', filters: [lte(impressions, 60)], comparisonFilter: 'declining', rows: ['shrunk', ...LOST] },
+  { name: 'maximum CTR', filters: [lte(ctr, 0.06)], rows: ['new big', 'slipped', ...LOST] },
+  { name: 'maximum CTR, lost', filters: [lte(ctr, 0.01)], comparisonFilter: 'lost', rows: LOST },
+
+  // CTR and position are not amounts. They test the current window, or the earlier one of a lost row.
+  { name: 'minimum CTR', filters: [gte(ctr, 0.09)], rows: ['steady', 'shrunk', 'sharper', 'new small', 'lost small'] },
+  { name: 'minimum CTR, declining', filters: [gte(ctr, 0.09)], comparisonFilter: 'declining', rows: ['shrunk', 'lost small'] },
+  { name: 'maximum position', filters: [lte(position, 10)], rows: ['steady', 'shrunk', 'sharper', 'new big', 'new small', 'faded', 'lost big'] },
+  { name: 'maximum position, lost', filters: [lte(position, 10)], comparisonFilter: 'lost', rows: ['faded', 'lost big'] },
+  { name: 'maximum position, new', filters: [lte(position, 8)], comparisonFilter: 'new', rows: ['new big'] },
+  { name: 'maximum position, declining', filters: [lte(position, 10)], comparisonFilter: 'declining', rows: ['shrunk', 'faded', 'lost big'] },
+  { name: 'maximum position, largest losses first', filters: [lte(position, 10)], comparisonOrderBy: byChange, rows: ['lost big', 'faded', 'shrunk', 'new small', 'steady', 'sharper', 'new big'] },
+  { name: 'minimum position', filters: [gte(position, 10)], rows: ['slipped', 'lost small'] },
+
+  // A range is a minimum and a maximum.
+  ...[
+    { name: 'range of impressions', filters: [between(impressions, 100, 250)] },
+    { name: 'minimum and maximum impressions', filters: [gte(impressions, 100), lte(impressions, 250)] },
+  ].flatMap((range): Case[] => [
+    { ...range, rows: ['steady', 'new big', 'faded', 'lost big'] },
+    { ...range, name: `${range.name}, declining`, comparisonFilter: 'declining', rows: ['shrunk', 'faded', 'lost big'] },
+    { ...range, name: `${range.name}, lost`, comparisonFilter: 'lost', rows: ['faded', 'lost big'] },
+  ]),
+  { name: 'range of positions, declining', filters: [between(position, 4, 14)], comparisonFilter: 'declining', rows: ['shrunk', 'slipped', 'faded', 'lost big'] },
+  { name: 'minimum impressions and maximum position', filters: [gte(impressions, 100), lte(position, 10)], rows: ['steady', 'new big', 'faded', 'lost big'] },
+  { name: 'minimum impressions and maximum position, declining', filters: [gte(impressions, 100), lte(position, 10)], comparisonFilter: 'declining', rows: ['shrunk', 'faded', 'lost big'] },
+
   { name: 'lost pages', dimension: 'page', comparisonFilter: 'lost', rows: ['/old'] },
   { name: 'top level pages', dimension: 'page', filters: [topLevel(page)], rows: ['/docs', '/old'] },
   { name: 'top level pages, lost', dimension: 'page', filters: [topLevel(page)], comparisonFilter: 'lost', rows: ['/old'] },
