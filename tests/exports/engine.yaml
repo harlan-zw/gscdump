@@ -244,6 +244,7 @@
   buildExtrasQueries: function
   buildTotalsSql: function
   canonicalRollupCovers: function
+  comparisonThresholdTest: function
   createIcebergResolverAdapter: function
   createParquetResolverAdapter: function
   createR2SqlResolverAdapter: function
@@ -259,7 +260,6 @@
   inferLogicalDataset: function
   isDatasetResolvable: function
   LOGICAL_DATASETS: object
-  matchesComparisonMetricFilters: function
   matchesDimensionFilter: function
   matchesMetricFilter: function
   matchesTopLevelPage: function

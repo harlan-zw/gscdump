@@ -8,12 +8,12 @@ import { padTimeseries } from '@gscdump/engine/period'
 import {
   buildExtrasQueries,
   buildTotalsSql,
-  matchesComparisonMetricFilters,
+  comparisonThresholdTest,
   mergeExtras,
   resolveComparisonSQL,
   resolveToSQLOptimized,
 } from '@gscdump/engine/resolver'
-import { and, between, date, extractDateRange, extractMetricFilters, normalizeFilter } from 'gscdump/query'
+import { and, between, date, extractDateRange, normalizeFilter } from 'gscdump/query'
 
 export interface QueryAnalyzerExtraQuery {
   name: string
@@ -263,7 +263,7 @@ export function shapeDataQueryRowResults(
     prevByKey.set(keyOf(r as Record<string, unknown>), r as Record<string, unknown>)
 
   const filter = params.comparisonFilter
-  const thresholds = extractMetricFilters(state.filter)
+  const meetsThresholds = comparisonThresholdTest(state.filter, { filter, orderBy: params.comparisonOrderBy })
   const merged: Record<string, unknown>[] = []
   const seen = new Set<string>()
   for (const cur of main) {
@@ -277,7 +277,7 @@ export function shapeDataQueryRowResults(
       prevCtr: Number(prev?.ctr ?? 0),
       prevPosition: Number(prev?.position ?? 0),
     }
-    if (matchesComparisonMetricFilters(cur, prev ?? {}, thresholds)
+    if (meetsThresholds(cur, prev ?? {})
       && passesComparisonFilter(filter, { isNew: !prev, isLost: false, clicksChange: Number(cur.clicks ?? 0) - Number(prev?.clicks ?? 0) })) {
       merged.push(row)
     }
@@ -299,7 +299,7 @@ export function shapeDataQueryRowResults(
       prevCtr: Number(p.ctr ?? 0),
       prevPosition: Number(p.position ?? 0),
     }
-    if (matchesComparisonMetricFilters({}, p, thresholds)
+    if (meetsThresholds({}, p)
       && passesComparisonFilter(filter, { isNew: false, isLost: true, clicksChange: -Number(p.clicks ?? 0) })) {
       merged.push(row)
     }
