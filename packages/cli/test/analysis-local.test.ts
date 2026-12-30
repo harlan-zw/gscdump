@@ -46,6 +46,7 @@ function dispatch(
   const source = createEngineQuerySource({
     engine: harness.engine,
     ctx: { userId: harness.userId, siteId: harness.siteIdFor(SITE) },
+    searchType: 'web',
   })
   return runAnalyzerFromSource(source, params, defaultAnalyzerRegistry)
 }

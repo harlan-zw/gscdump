@@ -159,7 +159,7 @@ describe.skipIf(skip)('analytics pipeline — real API → parquet → query', (
           _filters: [{ dimension: 'date', operator: 'between', expression: startDate, expression2: endDate }],
         } as unknown as BuilderState['filter'],
       }
-      const queried = await engine.query({ userId: 'e2e', siteId: 'e2e-site' }, state)
+      const queried = await engine.query({ userId: 'e2e', siteId: 'e2e-site', searchType: 'web' }, state)
 
       // Parquet objects were written and are all web-typed (default searchType).
       expect(queried.objectKeys.length).toBeGreaterThan(0)
