@@ -82,6 +82,7 @@ const response = await client.searchAnalytics.query(siteUrl, {
 
 If you store refresh tokens, use `refreshAccessTokenResult` and switch on `error.kind`.
 Only `grant-ended` means that the person must sign in again.
+`account-refused` means that Google or a Workspace administrator blocks this one account. Your client works for other people.
 `client-refused` means that your OAuth client has a fault, such as a wrong secret. It fails for all of your users, and they did nothing.
 
 ```ts
@@ -92,6 +93,9 @@ if (!result.ok) {
   switch (result.error.kind) {
     case 'grant-ended':
       await askToSignInAgain(result.error)
+      break
+    case 'account-refused':
+      await tellPersonAccountIsBlocked(result.error.reason)
       break
     case 'client-refused':
       await alertOwnerOfClient(result.error.reason)

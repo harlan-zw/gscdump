@@ -65,16 +65,22 @@ export interface GrantEnded {
   readonly [grantEnded]: true
 }
 
+const ACCOUNT_REFUSALS = ['access_denied', 'admin_policy_enforced'] as const
+type AccountRefusal = typeof ACCOUNT_REFUSALS[number]
+
 /**
  * Why Google gave no token.
  *
  * - `grant-ended`: the person must sign in again.
+ * - `account-refused`: Google or a Workspace administrator blocks this account. The grant did not
+ *   end, and the client works for other people. Tell the person, and count it against nobody.
  * - `client-refused`: any other refusal, such as a wrong client secret or a deleted client.
  *   The person did nothing. Every user of the client fails until its owner repairs it.
  * - `rate-limited` and `transport`: try again later.
  */
 export type OAuthTokenError
   = | GrantEnded
+    | { kind: 'account-refused', reason: AccountRefusal, message: string, cause: GscApiError }
     | {
       kind: 'client-refused'
       /** The OAuth error code of Google, such as `invalid_client`. Null when it named none. */
@@ -219,6 +225,9 @@ function tokenRequestError(cause: GscApiError): OAuthTokenError {
   const said = `${info.reason?.replaceAll('_', ' ') ?? ''} ${info.message}`
   if (classifyError({ status: info.code, message: said }).kind === 'rate-limited')
     return { kind: 'rate-limited', message, cause }
+  const accountRefusal = ACCOUNT_REFUSALS.find(reason => reason === info.reason)
+  if (accountRefusal)
+    return { kind: 'account-refused', reason: accountRefusal, message, cause }
   return info.code === 400 || info.code === 401 || info.code === 403
     ? { kind: 'client-refused', reason: info.reason ?? null, message, cause }
     : { kind: 'transport', message, status: info.code, cause }

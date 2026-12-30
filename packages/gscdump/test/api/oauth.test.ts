@@ -137,6 +137,8 @@ describe('whose fault a refused token request is', () => {
     ['the client secret is wrong', 401, { error: 'invalid_client', error_description: 'The provided client secret is invalid.' }, { kind: 'client-refused', reason: 'invalid_client' }],
     ['the client was deleted', 401, { error: 'deleted_client' }, { kind: 'client-refused', reason: 'deleted_client' }],
     ['the token belongs to another client', 401, { error: 'unauthorized_client' }, { kind: 'client-refused', reason: 'unauthorized_client' }],
+    ['Google blocks this account', 403, { error: 'access_denied', error_description: 'Account restricted' }, { kind: 'account-refused', reason: 'access_denied' }],
+    ['a Workspace administrator blocks the scope', 400, { error: 'admin_policy_enforced' }, { kind: 'account-refused', reason: 'admin_policy_enforced' }],
     ['the request is malformed', 400, { error: 'invalid_request' }, { kind: 'client-refused', reason: 'invalid_request' }],
     ['Google names no reason', 400, 'Bad Request', { kind: 'client-refused', reason: null }],
     ['there are too many requests', 429, { error: 'rate_limit_exceeded' }, { kind: 'rate-limited' }],
