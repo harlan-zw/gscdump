@@ -41,6 +41,12 @@ describe('partner webhooks', () => {
     await expect(verifyWebhookSignature(forged, 'sha256=00', secret as string)).rejects.toThrow('The webhook secret is empty')
   })
 
+  it('names the missing secret when JavaScript passes no options', async () => {
+    const parse = parseWebhookPayload as (payload: string) => Promise<unknown>
+
+    await expect(parse(JSON.stringify(envelopeOf('site.analytics.ready')))).rejects.toThrow('The webhook secret is empty')
+  })
+
   it('rejects a payload without a signature', async () => {
     await expect(parseWebhookPayload(JSON.stringify(envelopeOf('site.analytics.ready')), { secret: SECRET }))
       .rejects

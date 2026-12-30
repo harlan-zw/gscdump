@@ -231,12 +231,21 @@ const CLOSE_ACTIONS: Readonly<Partial<Record<number, CloseAction>>> = {
   [GSCDUMP_REALTIME_CLOSE_CODES.serviceRestart]: 'reconnect',
   [GSCDUMP_REALTIME_CLOSE_CODES.overloadedOrAckLag]: 'reconnect',
   [GSCDUMP_REALTIME_CLOSE_CODES.maximumLifetime]: 'rotate',
-} satisfies Record<CloseCode, CloseAction>
+  // The network and proxies close with these. None of them is a verdict of the server.
+  1001: 'reconnect', // going away
+  1005: 'reconnect', // no code
+  1006: 'reconnect', // connection lost
+  1014: 'reconnect', // bad gateway
+  1015: 'reconnect', // TLS failure
+} satisfies Record<CloseCode, CloseAction> & Record<number, CloseAction>
 
-/** Networks, proxies, and newer servers close with codes that the protocol does not name. None of them is a verdict. */
+/** Any other code is a refusal, such as a frame that is too large. The next socket gets the same answer. */
 function closeActionOf(code: number): CloseAction {
-  return CLOSE_ACTIONS[code] ?? 'reconnect'
+  return CLOSE_ACTIONS[code] ?? 'terminal'
 }
+
+/** A browser refuses 1011 and the other codes of a server in `close()`, and then the socket stays open. */
+const CLIENT_RECONNECT_CLOSE_CODE = 4000
 
 const UTF8_DECODER = new TextDecoder()
 const REALTIME_EVENT_NAMES = new Set<string>(REALTIME_V1_EVENT_NAMES)
@@ -415,7 +424,7 @@ export function createGscdumpRealtimeV1Client(
     if (!running)
       return
     if (context)
-      closeSocket(context, GSCDUMP_REALTIME_CLOSE_CODES.internalError, reason)
+      closeSocket(context, CLIENT_RECONNECT_CLOSE_CODE, reason)
     clearTimer(reconnectTimer)
     attempt++
     const delay = immediate ? minimumDelayMs : Math.max(minimumDelayMs, reconnectBackoff())

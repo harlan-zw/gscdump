@@ -783,7 +783,11 @@ Accepted-socket close policy is stable:
 | `1012` | Service restart/deploy | Jittered reconnect with a fresh ticket |
 | `1013` | Overload or hard ACK lag | Honor `retryAfter`; replay or resync if below floor |
 | `4001` | Maximum connection lifetime | Fresh ticket and cursor resume |
-| Any other | A network, a proxy, or a newer server | Jittered reconnect with a fresh ticket |
+| `1001`, `1005`, `1006`, `1014`, `1015` | The network or a proxy ended the connection | Jittered reconnect with a fresh ticket |
+| Any other | A refusal | Terminal |
+
+A browser cannot send `1011` or another code of the server. The client closes a
+socket that it replaces with `4000`.
 
 A pre-acceptance browser upgrade failure is normally observable only as an
 opaque error/`1006`. The SDK reports `upgrade_rejected`, discards that ticket,

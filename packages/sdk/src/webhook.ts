@@ -55,7 +55,7 @@ function signatureHex(signature: string): string | null {
   return trimmed.startsWith('sha256=') ? trimmed.slice('sha256='.length) : null
 }
 
-function assertSecret(secret: string): void {
+function assertSecret(secret: string | undefined): void {
   // An unset environment variable must not become an empty key that anybody can sign with.
   if (!secret?.trim())
     throw new TypeError('The webhook secret is empty')
@@ -123,6 +123,8 @@ async function parseWebhookPayloadResult<TEnvelope extends WebhookEnvelope>(
   payload: string | object,
   options: ParseWebhookPayloadOptions,
 ): Promise<Result<WebhookPayload<TEnvelope>, PartnerApiError>> {
+  // JavaScript can call this without options.
+  assertSecret(options?.secret)
   const payloadString = toPayloadString(payload)
   const signature = options.signature ?? readWebhookHeaders(options.headers).signature
 
