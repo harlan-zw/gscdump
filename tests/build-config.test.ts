@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { checkPackageTreeShaking } from '../scripts/build-config'
+import { checkEdgeExports, checkPackageTreeShaking } from '../scripts/build-config'
 
 const temporaryDirectories: string[] = []
 
@@ -73,5 +73,38 @@ describe('shared package build config', () => {
     })
 
     expect(result).toEqual({ _tag: 'TreeShakable' })
+  })
+})
+
+describe('exports that must run without Node', () => {
+  async function check(name: string, files: Record<string, string>): Promise<Awaited<ReturnType<typeof checkEdgeExports>>> {
+    const pkgDir = await mkdtemp(join(tmpdir(), 'gscdump-edge-'))
+    temporaryDirectories.push(pkgDir)
+    await mkdir(join(pkgDir, 'dist'))
+    for (const [file, code] of Object.entries(files))
+      await writeFile(join(pkgDir, 'dist', file), `${code}\n`)
+    return checkEdgeExports({
+      pkg: { name, exports: { '.': { import: './dist/index.mjs' }, './node': './dist/node.mjs' } },
+      pkgDir,
+    })
+  }
+  const other = { 'node.mjs': 'export const other = 1' }
+
+  it.each([
+    ['a builtin behind a second file', { 'index.mjs': 'export { read } from \'./read.mjs\'', 'read.mjs': 'import { readFile } from \'node:fs/promises\'\nexport const read = () => readFile(\'a\')' }, 'node:fs/promises'],
+    ['a builtin without the node: prefix', { 'index.mjs': 'import fs from \'fs\'\nexport const read = () => fs' }, 'fs'],
+    ['a builtin that loads later', { 'index.mjs': 'export const read = () => import(\'node:fs\')' }, 'node:fs'],
+    ['an unused builtin', { 'index.mjs': 'import \'node:fs\'\nexport const value = 1' }, 'node:fs'],
+    ['the Node export of another package', { 'index.mjs': 'export * from \'@gscdump/engine/node\'' }, '@gscdump/engine/node'],
+    ['the Node build of DuckDB', { 'index.mjs': 'export const open = () => import(\'@duckdb/node-api\')' }, '@duckdb/node-api'],
+  ])('refuses %s', async (_, files, reached) => {
+    expect(await check('edge-fixture', { ...other, ...files })).toEqual({ _tag: 'NeedsNode', details: `edge-fixture reaches ${reached}` })
+  })
+
+  it('allows a builtin in an export that says it needs Node', async () => {
+    const files = { 'index.mjs': 'export const value = 1', 'node.mjs': 'export * from \'node:fs\'' }
+
+    expect(await check('@gscdump/engine', files)).toEqual({ _tag: 'EdgeSafe' })
+    expect(await check('edge-fixture', files)).toEqual({ _tag: 'NeedsNode', details: 'edge-fixture/node reaches node:fs' })
   })
 })

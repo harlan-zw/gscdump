@@ -124,7 +124,7 @@
   "scripts": {
     "dev": "obuild --stub",
     "build": "obuild",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest",
     "test:run": "vitest run",
     "prepack": "pnpm run build"

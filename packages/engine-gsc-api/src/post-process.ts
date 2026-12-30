@@ -1,61 +1,26 @@
-import type { BuilderState, FilterInput, InternalFilter, JsonInternalFilter } from 'gscdump/query'
-import {
-  dimensionValue,
-  matchesTopLevelPage,
-  metricValue,
-} from '@gscdump/engine/resolver'
-import { normalizeUrl } from 'gscdump/normalize'
-
-import {
-  extractMetricFilters,
-  extractSpecialOperatorFilters,
-} from 'gscdump/query'
-
-const METRIC_NAMES = ['clicks', 'impressions', 'ctr', 'position'] as const
-type LocalFilter = InternalFilter | JsonInternalFilter
-
-function isMetricDimension(dim: string): dim is typeof METRIC_NAMES[number] {
-  return METRIC_NAMES.includes(dim as typeof METRIC_NAMES[number])
-}
-
-function isLocalDimensionFilter(filter: LocalFilter): boolean {
-  return filter.dimension !== 'date'
-    && !isMetricDimension(filter.dimension)
-    && filter.operator !== 'topLevel'
-    && !filter.operator.startsWith('metric')
-}
+import type { BuilderState, FilterInput, InternalFilter } from 'gscdump/query'
+import { getInternalFilters, matchesTopLevelPage, metricValue } from '@gscdump/engine/resolver'
+import { normalizeFilter } from 'gscdump/query'
 
 type Row = Record<string, unknown>
 type RowMatcher = (row: Row) => boolean
 
-function compileDimensionFilter(filter: InternalFilter): RowMatcher {
-  const { dimension, expression } = filter
-  switch (filter.operator) {
-    case 'equals':
-    case 'notEquals': {
-      const value = dimension === 'page' && expression.startsWith('/')
-        ? (row: Row) => normalizeUrl(dimensionValue(row, dimension))
-        : (row: Row) => dimensionValue(row, dimension)
-      return filter.operator === 'equals' ? row => value(row) === expression : row => value(row) !== expression
-    }
-    case 'contains':
-      return row => dimensionValue(row, dimension).includes(expression)
-    case 'notContains':
-      return row => !dimensionValue(row, dimension).includes(expression)
-    case 'includingRegex': {
-      let regex: RegExp | undefined
-      return row => (regex ??= new RegExp(expression)).test(dimensionValue(row, dimension))
-    }
-    case 'excludingRegex': {
-      let regex: RegExp | undefined
-      return row => !(regex ??= new RegExp(expression)).test(dimensionValue(row, dimension))
-    }
-    default:
-      return () => true
-  }
+/**
+ * A filter that Google's API does not have. Google applies every other filter before it
+ * answers, with its own rules: RE2 with `(?i)`, and a `contains` that ignores case. A second
+ * test in JavaScript throws or drops rows, so no other filter can reach the returned rows.
+ */
+export type LocalFilter = InternalFilter & { operator: Extract<InternalFilter['operator'], `metric${string}` | 'topLevel'> }
+
+function isLocalFilter(filter: InternalFilter): filter is LocalFilter {
+  return filter.operator.startsWith('metric') || filter.operator === 'topLevel'
 }
 
-function compileMetricFilter(filter: InternalFilter): RowMatcher {
+export function localFiltersOf(filter: FilterInput | undefined): LocalFilter[] {
+  return getInternalFilters(normalizeFilter(filter)).filter(isLocalFilter)
+}
+
+function compileLocalFilter(filter: LocalFilter): RowMatcher {
   const { dimension } = filter
   const target = Number(filter.expression)
   switch (filter.operator) {
@@ -74,60 +39,8 @@ function compileMetricFilter(filter: InternalFilter): RowMatcher {
         return value >= target && value <= target2
       }
     }
-    default:
-      return () => true
-  }
-}
-
-/**
- * Compile the dimension filters a row can be checked against. Google applies
- * every dimension filter itself, and a row carries only its grouped
- * dimensions. A filter on another dimension has no value to test here, so it
- * is left to Google: a page-scoped `date` series used to lose every row.
- *
- * `null` means "cannot check here". An `and` group drops it; an `or` group
- * that holds one cannot be checked at all, so it passes every row.
- */
-function compileDimensionFilterTree(filter: FilterInput | undefined, grouped: ReadonlySet<string>): RowMatcher | null {
-  if (!filter || !('_filters' in filter))
-    return null
-  const isOr = filter._groupType === 'or'
-  const matchers: RowMatcher[] = []
-  for (const localFilter of filter._filters as LocalFilter[]) {
-    if (!isLocalDimensionFilter(localFilter))
-      continue
-    if (!grouped.has(localFilter.dimension)) {
-      if (isOr)
-        return null
-      continue
-    }
-    matchers.push(compileDimensionFilter(localFilter as InternalFilter))
-  }
-  for (const group of filter._nestedGroups ?? []) {
-    const matcher = compileDimensionFilterTree(group, grouped)
-    if (matcher)
-      matchers.push(matcher)
-    else if (isOr)
-      return null
-  }
-
-  if (matchers.length === 0)
-    return null
-  if (isOr) {
-    return (row) => {
-      for (const matches of matchers) {
-        if (matches(row))
-          return true
-      }
-      return false
-    }
-  }
-  return (row) => {
-    for (const matches of matchers) {
-      if (!matches(row))
-        return false
-    }
-    return true
+    case 'topLevel':
+      return matchesTopLevelPage
   }
 }
 
@@ -187,12 +100,10 @@ function selectTopK(rows: Row[], k: number, compareRows: (a: Row, b: Row) => num
 
 export function applyBuilderStatePostProcessing(
   rows: Row[],
-  state: BuilderState,
+  filters: readonly LocalFilter[],
+  state: Pick<BuilderState, 'dimensions' | 'orderBy' | 'rowLimit' | 'startRow'>,
 ): Row[] {
-  const matchesDimensions = compileDimensionFilterTree(state.filter, new Set(state.dimensions)) ?? (() => true)
-  const metricMatchers = extractMetricFilters(state.filter).map(compileMetricFilter)
-  const hasTopLevelFilter = extractSpecialOperatorFilters(state.filter)
-    .some(filter => filter.operator === 'topLevel')
+  const matchers = filters.map(compileLocalFilter)
   const column = state.orderBy?.column ?? 'clicks'
   const dir = state.orderBy?.dir ?? 'desc'
   const checkFiniteOrderValues = column !== 'date' && state.rowLimit !== undefined
@@ -200,18 +111,7 @@ export function applyBuilderStatePostProcessing(
 
   const filtered: Row[] = []
   for (const row of rows) {
-    if (!matchesDimensions(row))
-      continue
-    let matchesMetrics = true
-    for (const matchesMetric of metricMatchers) {
-      if (!matchesMetric(row)) {
-        matchesMetrics = false
-        break
-      }
-    }
-    if (!matchesMetrics)
-      continue
-    if (hasTopLevelFilter && !matchesTopLevelPage(row))
+    if (!matchers.every(matches => matches(row)))
       continue
     filtered.push(row)
     if (checkFiniteOrderValues && !Number.isFinite(metricValue(row, column)))

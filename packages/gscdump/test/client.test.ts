@@ -189,11 +189,10 @@ describe('googleSearchConsole', () => {
     await client.inspect('sc-domain:example.com', 'https://example.com/p', { languageCode: 'de-CH' })
     expect(customFetch).toHaveBeenCalledWith(
       'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect',
-      {
+      expect.objectContaining({
         method: 'POST',
         body: { inspectionUrl: 'https://example.com/p', siteUrl: 'sc-domain:example.com', languageCode: 'de-CH' },
-        signal: undefined,
-      },
+      }),
     )
   })
 

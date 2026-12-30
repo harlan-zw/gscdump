@@ -3,9 +3,9 @@
 // client builds tokens internally; this module is for callers that manage
 // their own refresh-token storage and need a single-shot exchange.
 
-import type { GscApiErrorInfo, GscError } from '../core/errors'
+import type { GscError } from '../core/errors'
 import type { Result } from '../core/result'
-import { GscApiError, gscErrorToException, parseGoogleError } from '../core/errors'
+import { classifyError, GscApiError, gscErrorToException, parseGoogleError } from '../core/errors'
 import { err, ok, unwrapResult } from '../core/result'
 
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -16,8 +16,7 @@ const OAUTH_REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 // hung connection burns most of an edge worker's CPU budget on one failed
 // call, so use a tighter per-attempt timeout and retry network/timeout
 // failures with backoff. HTTP errors (invalid_grant, 4xx) are returned by
-// Google quickly and surface here as `!res.ok` — never retried, as the
-// refresh token is permanently bad.
+// Google quickly and surface here as `!res.ok`, and are never retried.
 const OAUTH_TIMEOUT_MS = 8_000
 const OAUTH_MAX_ATTEMPTS = 3
 const OAUTH_BACKOFF_MS = [0, 400, 1500]
@@ -51,17 +50,57 @@ interface OAuthTokenEndpointTokens extends OAuthTokens {
   refreshToken?: string
 }
 
+type TransportError = Extract<GscError, { kind: 'transport' }>
+
+declare const grantEnded: unique symbol
+
 /**
- * Errors-as-values core for {@link refreshAccessToken}: returns a classified
- * `GscError` instead of throwing, so token-storage callers can branch on
- * `error.kind` — `auth-expired` (the refresh token is permanently bad, re-auth)
- * vs `transport` (transient, safe to retry later) — rather than string-matching.
+ * Google answered `invalid_grant`: the person revoked access, or the token or code expired.
+ * Only a token request creates one. Require this type where a failure counts against a person.
  */
-async function refreshAccessTokenResult(
+export interface GrantEnded {
+  kind: 'grant-ended'
+  message: string
+  cause: GscApiError
+  readonly [grantEnded]: true
+}
+
+const ACCOUNT_REFUSALS = ['access_denied', 'admin_policy_enforced'] as const
+type AccountRefusal = typeof ACCOUNT_REFUSALS[number]
+
+/**
+ * Why Google gave no token.
+ *
+ * - `grant-ended`: the person must sign in again.
+ * - `account-refused`: Google or a Workspace administrator blocks this account. The grant did not
+ *   end, and the client works for other people. Tell the person, and count it against nobody.
+ * - `client-refused`: any other refusal, such as a wrong client secret or a deleted client.
+ *   The person did nothing. Every user of the client fails until its owner repairs it.
+ * - `rate-limited` and `transport`: try again later.
+ */
+export type OAuthTokenError
+  = | GrantEnded
+    | { kind: 'account-refused', reason: AccountRefusal, message: string, cause: GscApiError }
+    | {
+      kind: 'client-refused'
+      /** The OAuth error code of Google, such as `invalid_client`. Null when it named none. */
+      reason: string | null
+      message: string
+      cause: GscApiError
+    }
+    | { kind: 'rate-limited', message: string, cause: GscApiError }
+    | TransportError
+
+/**
+ * Exchange a refresh token for an access token, with failures as values. Retries
+ * transient network failures. Use it when you store the refresh tokens of other
+ * people, and switch on `error.kind`.
+ */
+export async function refreshAccessTokenResult(
   refreshToken: string,
   clientId: string,
   clientSecret: string,
-): Promise<Result<OAuthTokens, GscError>> {
+): Promise<Result<OAuthTokens, OAuthTokenError>> {
   const body = new URLSearchParams({
     client_id: clientId,
     client_secret: clientSecret,
@@ -79,9 +118,9 @@ async function refreshAccessTokenResult(
 }
 
 /**
- * Exchange a refresh token for an access token. Retries transient network
- * failures; surfaces HTTP failures (invalid_grant, etc.) immediately as
- * `GscApiError` so callers can mark the refresh token as bad.
+ * Throwing convenience wrapper for {@link refreshAccessTokenResult}. An HTTP
+ * failure throws a `GscApiError`, whatever its reason. It does not say on its
+ * own that the refresh token is bad.
  */
 export async function refreshAccessToken(
   refreshToken: string,
@@ -90,21 +129,21 @@ export async function refreshAccessToken(
 ): Promise<OAuthTokens> {
   return unwrapResult(
     await refreshAccessTokenResult(refreshToken, clientId, clientSecret),
-    oauthErrorToException,
+    error => error.kind === 'transport' ? oauthErrorToException(error) : error.cause,
   )
 }
 
 /**
  * Exchange an authorization code (from the OAuth consent redirect) for
- * access + refresh tokens. Same retry / surface model and `auth-expired` vs
- * `transport` classification as {@link refreshAccessTokenResult}.
+ * access + refresh tokens. Same retry model and {@link OAuthTokenError} as
+ * {@link refreshAccessTokenResult}.
  */
 export async function exchangeAuthCodeResult(
   code: string,
   clientId: string,
   clientSecret: string,
   redirectUri: string,
-): Promise<Result<OAuthTokens & { refreshToken?: string }, GscError>> {
+): Promise<Result<OAuthTokens & { refreshToken?: string }, OAuthTokenError>> {
   const body = new URLSearchParams({
     client_id: clientId,
     client_secret: clientSecret,
@@ -126,6 +165,7 @@ export async function introspectAccessTokenResult(
     `${OAUTH_TOKEN_INFO_URL}?access_token=${encodeURIComponent(accessToken)}`,
     { method: 'GET' },
     'introspect',
+    accessTokenError,
   )
   if (!response.ok)
     return response
@@ -165,6 +205,7 @@ export async function revokeOAuthTokenResult(token: string): Promise<Result<void
       body: new URLSearchParams({ token }),
     },
     'revoke',
+    accessTokenError,
   )
   return response.ok ? ok(undefined) : response
 }
@@ -174,21 +215,28 @@ export async function revokeOAuthToken(token: string): Promise<void> {
   return unwrapResult(await revokeOAuthTokenResult(token), oauthErrorToException)
 }
 
-/**
- * Classify a Google token-endpoint HTTP failure. Any non-2xx from the token
- * endpoint means the grant is unusable (the original code never retried them);
- * `invalid_grant` and 4xx are caller-actionable `auth-expired`, the rest stay
- * `transport`. The original `GscApiError` is preserved as `cause` so the throwing
- * wrappers re-raise it unchanged.
- */
 type OAuthOperation = 'refresh' | 'exchange' | 'introspect' | 'revoke'
 
-function oauthHttpError(op: OAuthOperation, info: GscApiErrorInfo): GscError {
-  const message = `Failed to ${op} token: ${info.message}`
-  const cause = new GscApiError(message, info)
-  const isAuthFailure = info.reason === 'invalid_grant' || info.reason === 'invalid_token'
-    || info.code === 400 || info.code === 401 || info.code === 403
-  return isAuthFailure
+/** A refused token request. The reason decides, because Google sends 400, 401 and 403 for faults of either side. */
+function tokenRequestError(cause: GscApiError): OAuthTokenError {
+  const { message, info } = cause
+  if (info.reason === 'invalid_grant')
+    return { kind: 'grant-ended', message, cause } as GrantEnded
+  const said = `${info.reason?.replaceAll('_', ' ') ?? ''} ${info.message}`
+  if (classifyError({ status: info.code, message: said }).kind === 'rate-limited')
+    return { kind: 'rate-limited', message, cause }
+  const accountRefusal = ACCOUNT_REFUSALS.find(reason => reason === info.reason)
+  if (accountRefusal)
+    return { kind: 'account-refused', reason: accountRefusal, message, cause }
+  return info.code === 400 || info.code === 401 || info.code === 403
+    ? { kind: 'client-refused', reason: info.reason ?? null, message, cause }
+    : { kind: 'transport', message, status: info.code, cause }
+}
+
+/** A refused request about one access token. No client secret is part of it, so a refusal is about the token. */
+function accessTokenError(cause: GscApiError): GscError {
+  const { message, info } = cause
+  return info.reason === 'invalid_token' || info.code === 400 || info.code === 401 || info.code === 403
     ? { kind: 'auth-expired', message, cause }
     : { kind: 'transport', message, status: info.code, cause }
 }
@@ -204,7 +252,7 @@ function oauthErrorToException(error: GscError): unknown {
 async function postOAuthTokenResult(
   body: URLSearchParams,
   op: 'refresh' | 'exchange',
-): Promise<Result<OAuthTokenEndpointTokens, GscError>> {
+): Promise<Result<OAuthTokenEndpointTokens, OAuthTokenError>> {
   const response = await requestOAuthResult(
     OAUTH_TOKEN_URL,
     {
@@ -213,6 +261,7 @@ async function postOAuthTokenResult(
       body,
     },
     op,
+    tokenRequestError,
   )
   if (!response.ok)
     return response
@@ -246,11 +295,12 @@ async function postOAuthTokenResult(
   })
 }
 
-async function requestOAuthResult(
+async function requestOAuthResult<TRefusal>(
   url: string,
   init: RequestInit,
   op: OAuthOperation,
-): Promise<Result<Response, GscError>> {
+  refusalOf: (cause: GscApiError) => TRefusal,
+): Promise<Result<Response, TRefusal | TransportError>> {
   let lastError: unknown
   for (let attempt = 0; attempt < OAUTH_MAX_ATTEMPTS; attempt++) {
     if (OAUTH_BACKOFF_MS[attempt])
@@ -270,7 +320,7 @@ async function requestOAuthResult(
     if (!res.ok) {
       const text = await res.text()
       const info = parseGoogleError(text, res.status)
-      return err(oauthHttpError(op, info))
+      return err(refusalOf(new GscApiError(`Failed to ${op} token: ${info.message}`, info)))
     }
 
     return ok(res)
@@ -287,7 +337,7 @@ async function requestOAuthResult(
 async function readOAuthJsonResult<T>(
   response: Response,
   op: OAuthOperation,
-): Promise<Result<T, GscError>> {
+): Promise<Result<T, TransportError>> {
   try {
     const value: unknown = await response.json()
     if (value === null || typeof value !== 'object' || Array.isArray(value))

@@ -44,6 +44,9 @@ const client = googleSearchConsole('ya29.xxx', {
 
 Request hooks run after authentication. The client awaits each hook, including arrays of hooks.
 If you omit retry settings, requests use three retries and respect Google's `Retry-After` header.
+`timeout` is the deadline of each attempt, body included. The default is 30 seconds. A `signal` cancels the whole call and does not replace the deadline.
+All attempts of a call together can take a third more than `timeout`, so 40 seconds by default. A wait that Google asks for between two attempts does not count.
+A URL Inspection, an Indexing API notification, and a Sitemap submission are not repeated when no answer comes back, because Google can have counted them.
 
 Use `gscdump/query` to build a request. `client.query()` paginates through Google's 25,000-row pages and yields each non-empty batch.
 
@@ -74,6 +77,37 @@ const response = await client.searchAnalytics.query(siteUrl, {
   rowLimit: 1000,
 })
 ```
+
+## Refresh the tokens of other people
+
+If you store refresh tokens, use `refreshAccessTokenResult` and switch on `error.kind`.
+Only `grant-ended` means that the person must sign in again.
+`account-refused` means that Google or a Workspace administrator blocks this one account. Your client works for other people.
+`client-refused` means that your OAuth client has a fault, such as a wrong secret. It fails for all of your users, and they did nothing.
+
+```ts
+import { refreshAccessTokenResult } from 'gscdump'
+
+const result = await refreshAccessTokenResult(refreshToken, clientId, clientSecret)
+if (!result.ok) {
+  switch (result.error.kind) {
+    case 'grant-ended':
+      await askToSignInAgain(result.error)
+      break
+    case 'account-refused':
+      await tellPersonAccountIsBlocked(result.error.reason)
+      break
+    case 'client-refused':
+      await alertOwnerOfClient(result.error.reason)
+      break
+    case 'rate-limited':
+    case 'transport':
+      await tryAgainLater()
+  }
+}
+```
+
+The type `GrantEnded` marks an answer of Google that ends the grant. Require it in the function that disconnects a person.
 
 ## Other Google resources
 

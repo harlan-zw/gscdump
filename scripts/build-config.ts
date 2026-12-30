@@ -1,7 +1,21 @@
 import type { BuildConfig } from 'obuild/config'
 import { Buffer } from 'node:buffer'
+import { isBuiltin } from 'node:module'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { rolldown } from 'rolldown'
+
+/**
+ * Every export that needs Node. Each other export must run in a browser and in workerd,
+ * so the build of its package fails when it reaches Node. ARCHITECTURE.md lists them for readers.
+ */
+const NODE_EXPORTS: ReadonlySet<string> = new Set([
+  '@gscdump/devframe',
+  '@gscdump/devframe/nuxt',
+  '@gscdump/devframe/vite',
+  '@gscdump/engine/filesystem',
+  '@gscdump/engine/node',
+  '@gscdump/engine/sink-node',
+])
 
 export interface TreeShakeBuildContext {
   pkg: {
@@ -12,6 +26,10 @@ export interface TreeShakeBuildContext {
   }
   pkgDir: string
 }
+
+type EdgeCheckResult
+  = | { _tag: 'EdgeSafe' }
+    | { _tag: 'NeedsNode', details: string }
 
 type TreeShakeCheckResult
   = | { _tag: 'TreeShakable' }
@@ -47,6 +65,54 @@ function hasBinTarget(value: unknown): boolean {
     .some(target => typeof target === 'string' && target.length > 0)
 }
 
+function isExternal(packageRoot: string, id: string): boolean {
+  if (id[0] === '.')
+    return false
+  if (!isAbsolute(id))
+    return true
+  const child = relative(packageRoot, id)
+  return child === '..' || child.startsWith(`..${sep}`) || isAbsolute(child)
+}
+
+/** Every module outside the package that an entry can load, now or later. */
+async function reachedModules(packageDir: string, target: string): Promise<string[]> {
+  const packageRoot = resolve(packageDir)
+  const reached = new Set<string>()
+  const bundle = await rolldown({
+    cwd: packageRoot,
+    input: resolve(packageRoot, target),
+    logLevel: 'silent',
+    platform: 'neutral',
+    external: (id) => {
+      const external = isExternal(packageRoot, id)
+      if (external)
+        reached.add(id)
+      return external
+    },
+  })
+  await bundle.generate({ codeSplitting: false }).finally(() => bundle.close())
+  return [...reached].sort()
+}
+
+function needsNode(specifier: string): boolean {
+  return isBuiltin(specifier) || specifier.startsWith('@duckdb/node-') || NODE_EXPORTS.has(specifier)
+}
+
+export async function checkEdgeExports(ctx: Pick<TreeShakeBuildContext, 'pkgDir'> & { pkg: { name?: string, exports?: unknown } }): Promise<EdgeCheckResult> {
+  const { exports } = ctx.pkg
+  if (!exports || typeof exports !== 'object' || Array.isArray(exports))
+    return { _tag: 'EdgeSafe' }
+  const checked = await Promise.all(Object.entries(exports).map(async ([subpath, value]) => {
+    const name = `${ctx.pkg.name ?? ctx.pkgDir}${subpath.slice(1)}`
+    const target = runtimeExportTarget(value)
+    if (target === null || NODE_EXPORTS.has(name))
+      return []
+    return (await reachedModules(ctx.pkgDir, target)).filter(needsNode).map(specifier => `${name} reaches ${specifier}`)
+  }))
+  const violations = checked.flat()
+  return violations.length > 0 ? { _tag: 'NeedsNode', details: violations.join('\n') } : { _tag: 'EdgeSafe' }
+}
+
 async function emittedSideEffects(packageDir: string, target: string): Promise<{
   bytes: number
   modules: string[]
@@ -58,14 +124,7 @@ async function emittedSideEffects(packageDir: string, target: string): Promise<{
     input: '#side-effect-entry',
     logLevel: 'silent',
     platform: 'neutral',
-    external: (id) => {
-      if (id[0] === '.')
-        return false
-      if (!isAbsolute(id))
-        return true
-      const child = relative(packageRoot, id)
-      return child === '..' || child.startsWith(`..${sep}`) || isAbsolute(child)
-    },
+    external: id => isExternal(packageRoot, id),
     plugins: [{
       name: 'side-effect-entry',
       resolveId(id) {
@@ -167,6 +226,9 @@ export function defineBuildConfig(config: BuildConfig): BuildConfig {
         const result = await checkPackageTreeShaking(ctx)
         if (result._tag === 'TreeShakeError')
           throw new Error(result.details)
+        const edge = await checkEdgeExports(ctx)
+        if (edge._tag === 'NeedsNode')
+          throw new Error(`${edge.details}\nThese exports must run in a browser and in workerd. Move the code to an export in NODE_EXPORTS (scripts/build-config.ts).`)
       },
     },
   }

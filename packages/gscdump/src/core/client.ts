@@ -1,4 +1,4 @@
-import type { $Fetch, FetchContext, FetchOptions } from 'ofetch'
+import type { $Fetch, FetchContext, FetchHook, FetchOptions } from 'ofetch'
 import type { GscResponseAggregationType, GscSearchAnalyticsMetadata } from '../contracts'
 import type { GSCQueryBuilder } from '../query/builder'
 import type { Dimension, GSCRow } from '../query/types'
@@ -22,7 +22,10 @@ const GSC_API = 'https://searchconsole.googleapis.com'
 const INDEXING_API = 'https://indexing.googleapis.com'
 const SITE_VERIFICATION_API = 'https://www.googleapis.com/siteVerification/v1'
 
-/** Default deadline for each direct Google API request. */
+/**
+ * Default deadline for each attempt of a direct Google API request, body included. A `signal` does
+ * not replace it. All attempts of a call together get a third more, 40 seconds by default.
+ */
 export const DEFAULT_GSC_REQUEST_TIMEOUT_MS = 30_000
 
 /**
@@ -154,6 +157,86 @@ function isQuota403(body: unknown): boolean {
   return classifyError({ status: 403, data: body }).kind === 'rate-limited'
 }
 
+/** What a call carries from one attempt to the next. ofetch copies the options of an attempt into its retry. */
+interface CallState {
+  /** The signal of the caller. Each attempt sends another one, which also has the deadline. */
+  caller: AbortSignal | undefined
+  waitMs: number
+  /** What all attempts together may still take. A wait between them does not count: Google asked for it. */
+  leftMs?: number
+  attempt?: { startedAt: number, limitMs: number }
+}
+
+/** A silent Google gets one full attempt, and then a third of the time for another one. */
+const TOTAL_DEADLINE_FACTOR = 4 / 3
+
+const CALL_STATE = Symbol('gscdump.callState')
+const SENT_ONCE = Symbol('gscdump.sentOnce')
+
+interface GscFetchOptions extends FetchOptions {
+  [CALL_STATE]?: CallState
+  [SENT_ONCE]?: true
+}
+
+/**
+ * For a call that uses up a quota or submits something. A lost answer does not say whether
+ * Google counted it, so only an answer that asks for a retry repeats it.
+ */
+const ONCE = { [SENT_ONCE]: true } as const satisfies GscFetchOptions
+
+function callStateOf(options: GscFetchOptions): CallState {
+  return options[CALL_STATE] ??= { caller: options.signal ?? undefined, waitMs: 0 }
+}
+
+function startAttempt(options: FetchOptions): void {
+  const { signal, timeout } = options
+  if (!timeout)
+    return
+  const call = callStateOf(options)
+  call.leftMs ??= Math.round(timeout * TOTAL_DEADLINE_FACTOR)
+  const limitMs = Math.ceil(Math.min(timeout, call.leftMs))
+  call.attempt = { startedAt: Date.now(), limitMs }
+  const deadline = AbortSignal.timeout(limitMs)
+  options.signal = signal ? AbortSignal.any([signal, deadline]) : deadline
+}
+
+function endAttempt(options: FetchOptions): void {
+  const call = callStateOf(options)
+  if (call.leftMs === undefined || !call.attempt)
+    return
+  const { startedAt, limitMs } = call.attempt
+  call.leftMs -= options.signal?.aborted ? limitMs : Math.min(limitMs, Date.now() - startedAt)
+  if (call.leftMs <= 0)
+    options.retry = false
+}
+
+/** Reads the body inside the attempt, because ofetch does not repeat a call whose body breaks off. */
+async function fetchWithBody(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const response = await globalThis.fetch(input, init)
+  if (!response.body || (init as FetchOptions | undefined)?.responseType === 'stream')
+    return response
+  return new Response(await response.arrayBuffer(), response)
+}
+
+function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', stop)
+      resolve()
+    }, ms)
+    function stop(): void {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    signal?.addEventListener('abort', stop, { once: true })
+  })
+}
+
+async function runHooks<C extends FetchContext>(hooks: FetchHook<C> | FetchHook<C>[] | undefined, context: C): Promise<void> {
+  for (const hook of hooks === undefined ? [] : Array.isArray(hooks) ? hooks : [hooks])
+    await hook(context)
+}
+
 export function createFetch(auth: Auth, options?: FetchOptions): $Fetch {
   // Normalize auth if it's options to ensure stateful client
   const authState = (typeof auth === 'object' && auth !== null && 'clientId' in auth && 'refreshToken' in auth && !('getAccessToken' in auth))
@@ -168,43 +251,58 @@ export function createFetch(auth: Auth, options?: FetchOptions): $Fetch {
 
   const baseRetryStatusCodes = options?.retryStatusCodes ?? [408, 425, 429, 500, 502, 503, 504]
   const retries = options?.retry ?? 3
+  const retryDelay = options?.retryDelay ?? ((ctx: FetchContext) => {
+    // Honour `Retry-After` on 429/503 (RFC 7231): seconds or HTTP-date.
+    // Fall back to 1s for other retryable codes.
+    const status = ctx.response?.status
+    if (status === 429 || status === 503) {
+      const header = ctx.response?.headers.get('retry-after')
+      if (header) {
+        const secs = Number.parseInt(header, 10)
+        if (Number.isFinite(secs))
+          return secs * 1000
+        const when = Date.parse(header)
+        if (Number.isFinite(when))
+          return Math.max(0, when - Date.now())
+      }
+    }
+    // Quota 403s back off 5s, 15s, 45s: Google's load quota refills over minutes.
+    if (status === 403 && typeof ctx.options.retry === 'number' && typeof retries === 'number')
+      return 5000 * 3 ** Math.max(0, retries - ctx.options.retry)
+    return 1000
+  })
   return ofetch.create({
     ...options,
     retry: retries,
-    // Honour `Retry-After` on 429/503 (RFC 7231): seconds or HTTP-date.
-    // Fall back to 1s for other retryable codes.
-    retryDelay: options?.retryDelay ?? ((ctx: FetchContext) => {
-      const status = ctx.response?.status
-      if (status === 429 || status === 503) {
-        const header = ctx.response?.headers.get('retry-after')
-        if (header) {
-          const secs = Number.parseInt(header, 10)
-          if (Number.isFinite(secs))
-            return secs * 1000
-          const when = Date.parse(header)
-          if (Number.isFinite(when))
-            return Math.max(0, when - Date.now())
-        }
-      }
-      // Quota 403s back off 5s, 15s, 45s: Google's load quota refills over minutes.
-      if (status === 403 && typeof ctx.options.retry === 'number' && typeof retries === 'number')
-        return 5000 * 3 ** Math.max(0, retries - ctx.options.retry)
-      return 1000
-    }),
+    // ofetch cannot stop its own wait, so the next attempt waits instead.
+    retryDelay(ctx) {
+      callStateOf(ctx.options).waitMs = typeof retryDelay === 'function' ? retryDelay(ctx) : retryDelay
+      return 0
+    },
     retryStatusCodes: baseRetryStatusCodes,
     timeout: options?.timeout ?? DEFAULT_GSC_REQUEST_TIMEOUT_MS,
     headers,
     async onRequest(ctx) {
+      const call = callStateOf(ctx.options)
+      ctx.options.signal = call.caller
+      call.caller?.throwIfAborted()
+      if (call.waitMs > 0)
+        await wait(call.waitMs, call.caller)
       const token = await resolveToken(authState)
       if (token) {
         ctx.options.headers = new Headers(ctx.options.headers)
         ctx.options.headers.set('Authorization', `Bearer ${token}`)
       }
-      if (options?.onRequest) {
-        const handlers = Array.isArray(options.onRequest) ? options.onRequest : [options.onRequest]
-        for (const handler of handlers)
-          await handler(ctx)
-      }
+      await runHooks(options?.onRequest, ctx)
+      // Last, so that the time of a hook does not count. ofetch starts no deadline when there is a signal.
+      startAttempt(ctx.options)
+    },
+    async onRequestError(ctx) {
+      endAttempt(ctx.options)
+      const callOptions: GscFetchOptions = ctx.options
+      if (callOptions[SENT_ONCE] || callStateOf(callOptions).caller?.aborted)
+        ctx.options.retry = false
+      await runHooks(options?.onRequestError, ctx)
     },
     async onResponseError(ctx) {
       // Google reports Search Analytics load-quota and rate-limit exhaustion
@@ -212,21 +310,14 @@ export function createFetch(auth: Auth, options?: FetchOptions): $Fetch {
       const retryable = new Set(baseRetryStatusCodes)
       if (ctx.response.status === 403 && isQuota403(ctx.response._data))
         retryable.add(403)
-      if (ctx.options)
+      if (ctx.options) {
         ctx.options.retryStatusCodes = [...retryable]
-
-      if (options?.onResponseError) {
-        if (Array.isArray(options.onResponseError)) {
-          for (const handler of options.onResponseError) {
-            await handler(ctx)
-          }
-        }
-        else {
-          await options.onResponseError(ctx)
-        }
+        endAttempt(ctx.options)
       }
+
+      await runHooks(options?.onResponseError, ctx)
     },
-  })
+  }, { fetch: fetchWithBody })
 }
 
 /** Per-call options. `signal` cancels the in-flight request (and, for `query`, the next page too). */
@@ -322,16 +413,7 @@ export function googleSearchConsole(auth: Auth, options: GoogleSearchConsoleClie
         if (ctx.response.status === 429) {
           await options.onRateLimited!({ response: ctx.response })
         }
-        if (originalOnError) {
-          if (Array.isArray(originalOnError)) {
-            for (const handler of originalOnError) {
-              await handler(ctx)
-            }
-          }
-          else {
-            await originalOnError(ctx)
-          }
-        }
+        await runHooks(originalOnError, ctx)
       }
     }
     fetch = createFetch(authState, fetchOptions)
@@ -470,6 +552,7 @@ export function googleSearchConsole(auth: Auth, options: GoogleSearchConsoleClie
 
     inspect: (siteUrl, url, opts) =>
       fetch<InspectUrlIndexResponse>(`${GSC_API}/v1/urlInspection/index:inspect`, {
+        ...ONCE,
         method: 'POST',
         body: opts?.languageCode
           ? { inspectionUrl: url, siteUrl, languageCode: opts.languageCode }
@@ -491,6 +574,7 @@ export function googleSearchConsole(auth: Auth, options: GoogleSearchConsoleClie
 
       submit: (siteUrl, feedpath, opts) =>
         fetch<void>(`${GSC_API}/webmasters/v3/sites/${encodeSiteUrl(siteUrl)}/sitemaps/${encodeURIComponent(feedpath)}`, {
+          ...ONCE,
           method: 'PUT',
           signal: opts?.signal,
         }),
@@ -505,6 +589,7 @@ export function googleSearchConsole(auth: Auth, options: GoogleSearchConsoleClie
     indexing: {
       publish: (url, type, opts) =>
         fetch<PublishUrlNotificationResponse>(`${INDEXING_API}/v3/urlNotifications:publish`, {
+          ...ONCE,
           method: 'POST',
           body: { url, type },
           signal: opts?.signal,

@@ -1,5 +1,5 @@
 import { googleSearchConsole } from 'gscdump'
-import { and, between, brandedClassification, date, eq, gsc, ne, page, query } from 'gscdump/query'
+import { and, between, contains, date, gsc, page, query, regex } from 'gscdump/query'
 import { describe, expect, it, vi } from 'vitest'
 import { createLiveGscSource } from '../src/index'
 
@@ -11,35 +11,28 @@ function emptyRows() {
 
 describe('createLiveGscSource', () => {
   it.each([
-    { operator: eq, expression: 'https://example.com/products', keepsRow: true },
-    { operator: ne, expression: 'https://example.com/products', keepsRow: false },
-    { operator: eq, expression: 'https://other.example/products', keepsRow: false },
-    { operator: eq, expression: 'https://example.com/products/', keepsRow: false },
-  ])('compares branded page rows against the exact full URL: $expression, keepsRow=$keepsRow, $operator', async ({ operator, expression, keepsRow }) => {
-    const url = 'https://example.com/products'
+    ['a regex with a flag', regex(query, '(?i)nuxt'), 'includingRegex', '(?i)nuxt'],
+    ['a case-sensitive exact regex', regex(query, '(?-i)^(?:nuxt seo)$'), 'includingRegex', '(?-i)^(?:nuxt seo)$'],
+    ['contains in another case', contains(query, 'Nuxt'), 'contains', 'Nuxt'],
+  ])('keeps the rows that Google chose for %s', async (_, filter, operator, expression) => {
     const metrics = { clicks: 12, impressions: 80, ctr: 0.15, position: 3 }
     const fetch = vi.fn()
-      .mockResolvedValueOnce({ rows: [{ keys: [url, 'BRANDED'], ...metrics }] })
+      .mockResolvedValueOnce({ rows: [{ keys: ['nuxt seo'], ...metrics }] })
       .mockResolvedValue({ rows: [] })
     const source = createLiveGscSource({
       siteUrl: 'sc-domain:example.com',
       getAccessToken: async () => 'test-token',
       createClient: accessToken => googleSearchConsole(accessToken, { fetch: fetch as any }),
     })
-    const state = gsc.select(page, brandedClassification).where(and(
-      between(date, '2026-06-01', '2026-06-30'),
-      operator(page, expression),
-    )).getState()
 
-    const rows = await source.queryRows(state)
+    const rows = await source.queryRows(gsc.select(query).where(and(between(date, '2026-06-01', '2026-06-30'), filter)).getState())
 
+    expect(rows).toEqual([{ query: 'nuxt seo', ...metrics }])
     expect(fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
       body: expect.objectContaining({
-        dimensions: ['page', 'brandedClassification'],
-        dimensionFilterGroups: [{ filters: [{ dimension: 'page', operator: operator === eq ? 'equals' : 'notEquals', expression }] }],
+        dimensionFilterGroups: [{ filters: [{ dimension: 'query', operator, expression }] }],
       }),
     }))
-    expect(rows).toEqual(keepsRow ? [{ page: url, brandedClassification: 'BRANDED', ...metrics }] : [])
   })
 
   it('scopes searchType on BuilderState and reuses the host-created client', async () => {
