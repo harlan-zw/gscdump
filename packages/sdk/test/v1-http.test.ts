@@ -430,12 +430,10 @@ describe('@gscdump/sdk/v1 HTTP executor', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
   })
 
+  // The host cannot tell a repeat of these from a new call, so a lost answer must reach the caller.
   it.each([
     ['a URL Inspection', (client: GscdumpV1Client) => client.inspectSiteUrls({ params: { siteId: 's_01' }, body: { urls: ['https://example.com/'] } })],
-    ['an IndexNow Submission', (client: GscdumpV1Client) => client.submitSiteIndexNow({ params: { siteId: 's_01' }, body: { urls: ['https://example.com/'], idempotencyKey: 'req_01' } })],
-    ['a Google Submission', (client: GscdumpV1Client) => client.createSiteGoogleSubmission({ params: { siteId: 's_01' }, body: { url: 'https://example.com/', idempotencyKey: 'req_01' } })],
-    ['a Bing Sitemap Submission', (client: GscdumpV1Client) => client.submitSiteBingSitemap({ params: { siteId: 's_01' }, body: {} })],
-    ['a Sitemap Submission', (client: GscdumpV1Client) => client.submitSiteSitemap({ params: { siteId: 's_01' } })],
+    ['a Sitemap action', (client: GscdumpV1Client) => client.createSitemapAction({ params: { siteId: 's_01' }, body: { action: 'submit', sitemapUrl: 'https://example.com/sitemap.xml' } })],
   ])('sends %s once, whatever goes wrong', async (_, call) => {
     const answers: Array<() => Response> = [
       ...unreadable.map(([, , answer]) => answer),
@@ -448,6 +446,22 @@ describe('@gscdump/sdk/v1 HTTP executor', () => {
       await expect(call(client)).rejects.toBeInstanceOf(GscdumpV1Error)
       expect(fetch).toHaveBeenCalledTimes(1)
     }
+  })
+
+  // A caller that sends the Submission again makes a new key, and then the quota goes down twice.
+  it.each([
+    ['an IndexNow Submission', (client: GscdumpV1Client) => client.submitSiteIndexNow({ params: { siteId: 's_01' }, body: { urls: ['https://example.com/'], idempotencyKey: 'key_01' } })],
+    ['a Google Submission', (client: GscdumpV1Client) => client.createSiteGoogleSubmission({ params: { siteId: 's_01' }, body: { url: 'https://example.com/', idempotencyKey: 'key_01' } })],
+  ])('repeats %s with the same key after a lost answer', async (_, call) => {
+    const keys: unknown[] = []
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      keys.push(JSON.parse(String(init?.body)).idempotencyKey)
+      throw new TypeError('fetch failed')
+    })
+    const client = createGscdumpV1Client({ credential: 'user_secret', fetch, retry: { baseDelayMs: 0, maxDelayMs: 0 } })
+
+    await expect(call(client)).rejects.toMatchObject({ code: 'network_error', retryable: true })
+    expect(keys).toEqual(['key_01', 'key_01', 'key_01'])
   })
 
   it('stops instead of waiting for a long Retry-After', async () => {

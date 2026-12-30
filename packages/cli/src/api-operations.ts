@@ -36,7 +36,7 @@ const SPENDS: Readonly<Record<HttpV1Spend, string>> = {
 /** What a call can use up, now or later, in words. Null when it uses up nothing. */
 export function spendOf({ spends }: Operation): string | null {
   // A newer contract can name something that this table does not know.
-  return spends === undefined ? null : SPENDS[spends] ?? spends
+  return spends === null ? null : SPENDS[spends] ?? spends
 }
 
 export function changes({ semantics }: Operation): boolean {

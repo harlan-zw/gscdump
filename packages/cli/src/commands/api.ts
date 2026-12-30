@@ -113,7 +113,7 @@ function describeOperation(operation: Operation, json: boolean): void {
       description: operation.docs.description,
       effect: effectOf(operation),
       requiresYes: needsYes(operation),
-      spends: operation.spends ?? null,
+      spends: operation.spends,
       requiresSite: needsSite(operation),
       partnerOnly: !isCallable(operation),
       scopes: operation.auth.scopes,

@@ -24993,7 +24993,7 @@
           "idempotent": true,
           "kind": "mutation",
           "readConsistency": null,
-          "retry": "never",
+          "retry": "idempotent",
           "sideEffects": "state"
         },
         "x-gscdump-visibility": "public"
@@ -27216,7 +27216,7 @@
           "idempotent": true,
           "kind": "mutation",
           "readConsistency": null,
-          "retry": "never",
+          "retry": "idempotent",
           "sideEffects": "state"
         },
         "x-gscdump-spends": "google-submissions",
@@ -27893,7 +27893,7 @@
           "idempotent": true,
           "kind": "mutation",
           "readConsistency": null,
-          "retry": "never",
+          "retry": "idempotent",
           "sideEffects": "state"
         },
         "x-gscdump-spends": "indexnow-urls",
@@ -29879,7 +29879,7 @@
           "idempotent": true,
           "kind": "mutation",
           "readConsistency": null,
-          "retry": "never",
+          "retry": "idempotent",
           "sideEffects": "state"
         },
         "x-gscdump-spends": "indexnow-urls",
@@ -30527,7 +30527,7 @@
           "idempotent": true,
           "kind": "mutation",
           "readConsistency": null,
-          "retry": "never",
+          "retry": "idempotent",
           "sideEffects": "state"
         },
         "x-gscdump-spends": "indexnow-urls",
@@ -32164,7 +32164,7 @@
           "idempotent": true,
           "kind": "mutation",
           "readConsistency": null,
-          "retry": "never",
+          "retry": "idempotent",
           "sideEffects": "state"
         },
         "x-gscdump-spends": "indexnow-urls",
@@ -35979,7 +35979,7 @@
           "idempotent": true,
           "kind": "mutation",
           "readConsistency": null,
-          "retry": "never",
+          "retry": "idempotent",
           "sideEffects": "state"
         },
         "x-gscdump-spends": "url-inspections",
@@ -52347,7 +52347,7 @@
           "idempotent": true,
           "kind": "mutation",
           "readConsistency": null,
-          "retry": "never",
+          "retry": "idempotent",
           "sideEffects": "state"
         },
         "x-gscdump-visibility": "public"

@@ -119,7 +119,7 @@ describe('gscdump api', () => {
     for (const operation of callable) {
       const { id, method, semantics, spends } = operation
       const call = documented(operation)
-      const guarded = semantics.kind === 'mutation' || spends !== undefined
+      const guarded = semantics.kind === 'mutation' || spends !== null
       const alone = await run(call)
       if (guarded && (alone.exit !== 1 || alone.requests.length || !alone.stderr.includes('Nothing was sent. If the user agrees, add --yes.')))
         wrong.push(`${id} without --yes: exit ${alone.exit}, ${alone.requests.length} requests, ${alone.stderr}`)
@@ -201,7 +201,7 @@ describe('gscdump api', () => {
   it('says what each operation can use up: in the list, in its description, and before a call', async () => {
     const list = JSON.parse((await run(['api', '--json'], { env: {} })).stdout) as { operations: Array<{ id: string, effect: string }> }
     const effects: Record<string, string> = {}
-    for (const operation of operations.filter(({ spends }) => spends !== undefined)) {
+    for (const operation of operations.filter(({ spends }) => spends !== null)) {
       const { effect, partnerOnly } = JSON.parse((await run(['api', operation.id, '--schema', '--json'], { env: {} })).stdout) as { effect: string, partnerOnly: boolean }
       effects[operation.id] = `${effect}${partnerOnly ? ' (partners)' : ''}`
       const spend = effect.split('can use up ')[1]!

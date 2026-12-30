@@ -95,6 +95,7 @@ export interface SiteRead<
     readonly reads: readonly [{ readonly type: TReads, readonly idFrom: 'params.siteId' }]
     readonly changes: readonly []
   }
+  readonly spends: null
   readonly lifecycle: { readonly introduced: `${number}.${number}.${number}` }
   readonly docs: {
     readonly summary: string
@@ -147,6 +148,7 @@ export function defineSiteRead<
     errors: partnerSiteErrors,
     errorResponse,
     resources: { reads: [{ type: read.reads, idFrom: 'params.siteId' }], changes: [] },
+    spends: null,
     lifecycle: { introduced: read.introduced },
     docs: {
       summary,

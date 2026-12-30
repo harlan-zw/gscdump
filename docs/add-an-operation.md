@@ -87,7 +87,7 @@ Define it in `packages/contracts/src/v1/operations.ts` with `defineHttpOperation
 That file says why each GET of one Site in it is not a plain read.
 Do not add an option to `defineSiteRead` for one operation.
 
-A call that can use up an allowance names it in `spends`, also when that happens later:
+Every operation says what it can use up in `spends`, also when that happens later. Write `null` for nothing.
 
 | `spends` | What a call can use up |
 | --- | --- |
@@ -98,8 +98,13 @@ A call that can use up an allowance names it in `spends`, also when that happens
 
 The OpenAPI documents show it as `x-gscdump-spends`. `gscdump api` asks before such a call.
 
-A call that spends anything but `sites` must have `retry: 'never'`, or it does not compile.
-A lost answer does not say whether the quota went down. Give an operation that submits a Sitemap `retry: 'never'` too.
+A lost answer does not say whether the call used something up. So an operation that spends does not compile until it says one of these:
+
+- `repeat: 'idempotency-key'`: the body has an `idempotencyKey`, and the server answers a repeat with the first result.
+- `repeat: 'same-state'`: the call sets a state, and the second call finds it set.
+- `idempotent: false` and `retry: 'never'`: the server cannot recognise a repeat, as for a new URL Inspection.
+
+Read the code of the server before you choose.
 
 ## An operation that exists
 
